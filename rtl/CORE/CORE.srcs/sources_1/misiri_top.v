@@ -94,7 +94,7 @@ module misiri_top #(
     );
 
     // --------------------------------------------------------------
-    // REGISTER FILE (reset adaptado a rst_n)
+    // REGISTER FILE
     // --------------------------------------------------------------
     wire [31:0] rs1_data;
     wire [31:0] rs2_data;
@@ -102,7 +102,7 @@ module misiri_top #(
 
     regfile_32x32 u_regfile (
         .clk      (clk),
-        .rst      (~rst_n),      // temporal, idealmente modificar el módulo a rst_n
+        .rst_n    (rst_n),
         .rs1_addr (rs1),
         .rs2_addr (rs2),
         .rs1_data (rs1_data),
