@@ -2,11 +2,12 @@
 
 `include "common/instructions.v"
 
-module misiri_top (
+module misiri_top #(
+    parameter [31:0] RESET_VECTOR = 32'h0000_0000   // PC despues del reset
+)(
     input  wire         clk,
     input  wire         rst_n,
     input  wire         core_enable,
-    input  wire [31:0]  boot_pc,
 
     // Instruction bus
     output wire [31:0]  i_addr,
@@ -36,13 +37,12 @@ module misiri_top (
 
     assign dbg_pc = pc;
 
-    pc_reg #(.RESET_VECTOR(32'h00000000)) u_pc_reg (
+    pc_reg #(.RESET_VECTOR(RESET_VECTOR)) u_pc_reg (
         .clk     (clk),
         .rst_n   (rst_n),
         .pc_en   (core_enable),
         .pc_next (pc_next),
-        .pc      (pc),
-        .boot_pc (boot_pc)
+        .pc      (pc)
     );
 
     assign i_addr = pc;

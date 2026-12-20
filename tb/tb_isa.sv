@@ -32,8 +32,8 @@ module tb_isa;
 
     always #5 clk = ~clk;
 
-    misiri_top dut (
-        .clk(clk), .rst_n(rst_n), .core_enable(en), .boot_pc(BOOT),
+    misiri_top #(.RESET_VECTOR(BOOT)) dut (
+        .clk(clk), .rst_n(rst_n), .core_enable(en),
         .i_addr(i_addr), .i_req(i_req), .i_rdata(instr),
         .d_addr(d_addr), .d_wdata(d_wdata), .d_we(d_we), .d_req(d_req), .d_rdata(mem_word),
         .irq_vect(8'd0), .irq_ack(irq_ack), .dbg_pc(pc)

@@ -5,12 +5,11 @@ module pc_reg #(
     input  wire        rst_n,
     input  wire        pc_en,
     input  wire [31:0] pc_next,
-    input  wire [31:0] boot_pc,      // Nuevo: valor de reset
     output reg  [31:0] pc
 );
     always @(posedge clk or negedge rst_n) begin
         if (!rst_n)
-            pc <= boot_pc;
+            pc <= RESET_VECTOR;   // constante: cargar un puerto aqui infiere latches
         else if (pc_en)
             pc <= pc_next;
     end
