@@ -1,232 +1,208 @@
 `timescale 1ns / 1ps
+`include "modelo_nucleo.svh"
 // -----------------------------------------------------------------------------
-// tb_isa: cada instruccion RV32I de misiri_top contra un modelo de referencia.
+// tb_isa: misiri_top contra el modelo de referencia, con instrucciones al azar.
 //
-// Cada vector arranca de un reset, carga registros al azar, ejecuta UNA instruccion
-// y compara los 32 registros, el PC y el bus de datos. Las memorias las hace el
-// testbench y contestan en el mismo ciclo (contrato monociclo).
-// Uno de cada cuatro vectores con inmediato opera 0 + 0: un resultado en 0 ya
-// escondio un error del PC.
+// No hay programa: cada vez que el núcleo pide una instrucción recibe otra al azar, sin
+// importar la dirección. En cada ciclo se comparan los pines, el PC, los 32 registros y los
+// CSR. También al azar llegan interrupciones, errores de los buses, instrucciones con un bit
+// cambiado, core_enable = 0 y resets a media instrucción.
 //
-// Termina con "RESULTADO: OK" o "RESULTADO: FALLA"; scripts/vivado/build.tcl lo busca.
+// El bus de datos contesta X hasta medio ciclo, y también cuando no se le pidió nada: si
+// el núcleo usara el dato antes de tiempo o sin pedirlo, se notaría.
 // -----------------------------------------------------------------------------
-module tb_isa;
-    localparam        VECTORES = 500;
-    localparam [31:0] BOOT     = 32'h0000_0100;
+module tb_isa #(parameter FPU = 1);
+    import modelo_fp::*;
+    import modelo_nucleo::*;
+    localparam            INSTRUCCIONES = 120000;
+    localparam            MINIMO        = 300;          // Veces que debe terminar cada instrucción
+    localparam bit [31:0] BOOT          = 32'h0000_0100;
 
-    // Indices de las instrucciones, en el orden de nombre[]
-    localparam LUI=0, AUIPC=1, JAL=2, JALR=3, BEQ=4, BGEU=9, LB=10, LH=11, LW=12, LBU=13, LHU=14,
-               SB=15, SH=16, SW=17, ADDI=18, ANDI=23, FENCE=37, ECALL=38, EBREAK=39, ILEGAL_R=40,
-               TOTAL=41;
-    string nombre [0:TOTAL-1] = '{
-        "LUI","AUIPC","JAL","JALR","BEQ","BNE","BLT","BGE","BLTU","BGEU",
-        "LB","LH","LW","LBU","LHU","SB","SH","SW","ADDI","SLTI","SLTIU","XORI","ORI","ANDI",
-        "SLLI","SRLI","SRAI","ADD","SUB","SLL","SLT","SLTU","XOR","SRL","SRA","OR","AND",
-        "FENCE","ECALL","EBREAK","R ilegal"};
-
-    reg         clk = 0, rst_n = 0, en = 1;
-    reg  [31:0] instr = 32'h0000_0013, mem_word = 0;
-    wire [31:0] i_addr, d_addr, d_wdata, pc;
+    reg         clk = 0, rst_n = 0, en = 1, i_err = 0;
+    reg  [31:0] instr = 'x, d_rdata = 'x;
+    reg  [7:0]  irq = 0;
+    wire [31:2] i_addr, d_addr;
+    wire [31:0] d_wdata;
     wire [3:0]  d_we;
-    wire        i_req, d_req, irq_ack;
+    wire [7:0]  irq_ack;
+    wire        i_req, d_req;
+    always #10 clk = ~clk;
 
-    always #5 clk = ~clk;
+    // Una de cada ocho regiones de datos no existe
+    function automatic bit no_existe(bit [31:2] dir); return dir[31:29] == 3'b101; endfunction
+    wire d_err = d_req & no_existe(d_addr);
 
-    misiri_top #(.RESET_VECTOR(BOOT)) dut (
+    misiri_top #(.RESET_VECTOR(BOOT), .FPU(FPU)) dut (
         .clk(clk), .rst_n(rst_n), .core_enable(en),
-        .i_addr(i_addr), .i_req(i_req), .i_rdata(instr),
-        .d_addr(d_addr), .d_wdata(d_wdata), .d_we(d_we), .d_req(d_req), .d_rdata(mem_word),
-        .irq_vect(8'd0), .irq_ack(irq_ack), .dbg_pc(pc)
+        .i_addr(i_addr), .i_req(i_req), .i_rdata(instr), .i_err(i_err),
+        .d_addr(d_addr), .d_wdata(d_wdata), .d_we(d_we), .d_req(d_req), .d_rdata(d_rdata), .d_err(d_err),
+        .irq_vect(irq), .irq_ack(irq_ack)
     );
 
-    // ------------------------------------------------------------------ estado
-    reg  [31:0] x [0:31];
-    integer     mal_rd, mal_pc, mal_mem, fallos_total = 0, instr_ok = 0;
-    string      primer_fallo;
+    localparam ULTIMA = FPU ? TOTAL : PRIMERA_FP;        // Cuántas instrucciones de la tabla hay
+    nucleo m = new();
+    int    total = 0, congelados = 0, resets = 0, esperas = 0, vectorizadas = 0;
+    int    veces [0:TOTAL-1], tomados [0:TOTAL-1], causas [0:63];
+    int    k_actual = -1;                                // TOTAL: con algún bit cambiado
+    bit [31:0] op_a, op_b, op_c;                         // Operandos, para describir un fallo
 
-    // Valores de borde la mitad de las veces
-    function automatic [31:0] al_azar();
+    // ------------------------------------------------------------------ azar
+    function automatic bit [31:0] valor_al_azar();
         case ($urandom_range(0, 9))
-            0: return 32'h0000_0000;
+            0: return 0;
             1: return 32'h8000_0000;
             2: return 32'h7fff_ffff;
             3: return 32'hffff_ffff;
-            4: return $urandom_range(0, 8);
+            4: return $urandom_range(0, 40);
+            5, 6, 7: return fp_al_azar();
             default: return $urandom();
         endcase
     endfunction
 
-    task reiniciar();
-        @(negedge clk) rst_n = 0;
-        @(negedge clk) rst_n = 1;
-    endtask
+    function automatic bit [11:0] csr_al_azar();
+        bit [11:0] conocidos [0:19] = '{12'h001, 12'h002, 12'h003, 12'h300, 12'h300, 12'h301, 12'h304, 12'h304, 12'h305,
+            12'h340, 12'h341, 12'h342, 12'h343, 12'h344, 12'hb00, 12'hb02, 12'hb80, 12'hb82, 12'hf14, 12'h323};
+        return ($urandom_range(0, 15) == 0) ? $urandom() : conocidos[$urandom_range(0, 19)];
+    endfunction
 
-    // ---------------------------------------- un vector de la instruccion k
-    task automatic probar(input integer k);
-        reg [4:0]  rs1, rs2, rd, sh;
-        reg [11:0] i12; reg [12:0] b13; reg [20:0] j21; reg [19:0] u20; reg [6:0] f7;
-        reg [31:0] a, b, imm, dir, dato, rd_ok, pc_ok, wdata_ok, mascara;
-        reg [3:0]  we_ok;
-        reg        escribe, salta, es_load, es_store;
-        begin
-            rs1 = $urandom(); rs2 = $urandom(); rd = $urandom(); sh = $urandom();
-            i12 = $urandom(); u20 = $urandom(); mem_word = $urandom();
-            b13 = $urandom(); b13[1:0] = 0;
-            j21 = $urandom(); j21[1:0] = 0;
-            for (int j = 0; j < 32; j++) x[j] = al_azar();
-            if ($urandom_range(0, 3) == 0) x[rs2] = x[rs1];
-            x[0] = 0;
-
-            es_load  = (k >= LB && k <= LHU);
-            es_store = (k >= SB && k <= SW);
-            // Accesos alineados
-            if (k == LH || k == LHU || k == SH) i12[0]   = x[rs1][0];
-            if (k == LW || k == SW)             i12[1:0] = -x[rs1][1:0];
-            // Caso 0 + 0
-            if ((k == JALR || (k >= LB && k <= ANDI)) && $urandom_range(0, 3) == 0) begin
-                x[rs1] = 0; i12 = 0;
-            end
-
-            a = x[rs1]; b = x[rs2];
-            imm  = {{20{i12[11]}}, i12};
-            dir  = a + imm;
-            dato = mem_word >> {dir[1:0], 3'b000};
-            escribe = 1; salta = 0; rd_ok = 0; pc_ok = BOOT + 4; we_ok = 0; wdata_ok = 0;
-
-            case (nombre[k])
-                "LUI":   begin instr = {u20, rd, 7'h37}; rd_ok = {u20, 12'd0}; end
-                "AUIPC": begin instr = {u20, rd, 7'h17}; rd_ok = BOOT + {u20, 12'd0}; end
-                "JAL":   begin instr = {j21[20], j21[10:1], j21[11], j21[19:12], rd, 7'h6f};
-                               rd_ok = BOOT + 4; pc_ok = BOOT + {{11{j21[20]}}, j21}; end
-                "JALR":  begin instr = {i12, rs1, 3'd0, rd, 7'h67};
-                               rd_ok = BOOT + 4; pc_ok = dir & ~32'd1; end
-
-                "BEQ":   begin instr[14:12] = 3'd0; salta = (a == b); end
-                "BNE":   begin instr[14:12] = 3'd1; salta = (a != b); end
-                "BLT":   begin instr[14:12] = 3'd4; salta = ($signed(a) <  $signed(b)); end
-                "BGE":   begin instr[14:12] = 3'd5; salta = ($signed(a) >= $signed(b)); end
-                "BLTU":  begin instr[14:12] = 3'd6; salta = (a <  b); end
-                "BGEU":  begin instr[14:12] = 3'd7; salta = (a >= b); end
-
-                "LB":    begin instr = {i12, rs1, 3'd0, rd, 7'h03}; rd_ok = {{24{dato[7]}},  dato[7:0]};  end
-                "LH":    begin instr = {i12, rs1, 3'd1, rd, 7'h03}; rd_ok = {{16{dato[15]}}, dato[15:0]}; end
-                "LW":    begin instr = {i12, rs1, 3'd2, rd, 7'h03}; rd_ok = mem_word; end
-                "LBU":   begin instr = {i12, rs1, 3'd4, rd, 7'h03}; rd_ok = {24'd0, dato[7:0]};  end
-                "LHU":   begin instr = {i12, rs1, 3'd5, rd, 7'h03}; rd_ok = {16'd0, dato[15:0]}; end
-
-                "SB":    begin instr[14:12] = 3'd0; we_ok = 4'b0001 << dir[1:0]; end
-                "SH":    begin instr[14:12] = 3'd1; we_ok = 4'b0011 << dir[1:0]; end
-                "SW":    begin instr[14:12] = 3'd2; we_ok = 4'b1111; end
-
-                "ADDI":  begin instr = {i12, rs1, 3'd0, rd, 7'h13}; rd_ok = a + imm; end
-                "SLTI":  begin instr = {i12, rs1, 3'd2, rd, 7'h13}; rd_ok = ($signed(a) < $signed(imm)); end
-                "SLTIU": begin instr = {i12, rs1, 3'd3, rd, 7'h13}; rd_ok = (a < imm); end
-                "XORI":  begin instr = {i12, rs1, 3'd4, rd, 7'h13}; rd_ok = a ^ imm; end
-                "ORI":   begin instr = {i12, rs1, 3'd6, rd, 7'h13}; rd_ok = a | imm; end
-                "ANDI":  begin instr = {i12, rs1, 3'd7, rd, 7'h13}; rd_ok = a & imm; end
-                "SLLI":  begin instr = {7'h00, sh, rs1, 3'd1, rd, 7'h13}; rd_ok = a << sh; end
-                "SRLI":  begin instr = {7'h00, sh, rs1, 3'd5, rd, 7'h13}; rd_ok = a >> sh; end
-                "SRAI":  begin instr = {7'h20, sh, rs1, 3'd5, rd, 7'h13}; rd_ok = $signed(a) >>> sh; end
-
-                "ADD":   begin instr = {7'h00, rs2, rs1, 3'd0, rd, 7'h33}; rd_ok = a + b; end
-                "SUB":   begin instr = {7'h20, rs2, rs1, 3'd0, rd, 7'h33}; rd_ok = a - b; end
-                "SLL":   begin instr = {7'h00, rs2, rs1, 3'd1, rd, 7'h33}; rd_ok = a << b[4:0]; end
-                "SLT":   begin instr = {7'h00, rs2, rs1, 3'd2, rd, 7'h33}; rd_ok = ($signed(a) < $signed(b)); end
-                "SLTU":  begin instr = {7'h00, rs2, rs1, 3'd3, rd, 7'h33}; rd_ok = (a < b); end
-                "XOR":   begin instr = {7'h00, rs2, rs1, 3'd4, rd, 7'h33}; rd_ok = a ^ b; end
-                "SRL":   begin instr = {7'h00, rs2, rs1, 3'd5, rd, 7'h33}; rd_ok = a >> b[4:0]; end
-                "SRA":   begin instr = {7'h20, rs2, rs1, 3'd5, rd, 7'h33}; rd_ok = $signed(a) >>> b[4:0]; end
-                "OR":    begin instr = {7'h00, rs2, rs1, 3'd6, rd, 7'h33}; rd_ok = a | b; end
-                "AND":   begin instr = {7'h00, rs2, rs1, 3'd7, rd, 7'h33}; rd_ok = a & b; end
-
-                // Sin efecto: solo avanza el PC (MCW, decisiones)
-                "FENCE":    begin instr = 32'h0ff0_000f; escribe = 0; end
-                "ECALL":    begin instr = 32'h0000_0073; escribe = 0; end
-                "EBREAK":   begin instr = 32'h0010_0073; escribe = 0; end
-                // funct7 que RV32I no define (01 es la extension M)
-                "R ilegal": begin f7 = $urandom(); if (f7 == 7'h00 || f7 == 7'h20) f7 = 7'h01;
-                                  instr = {f7, rs2, rs1, sh[2:0], rd, 7'h33}; escribe = 0; end
-            endcase
-            if (k >= BEQ && k <= BGEU) begin
-                instr   = {b13[12], b13[10:5], rs2, rs1, instr[14:12], b13[4:1], b13[11], 7'h63};
-                escribe = 0;
-                if (salta) pc_ok = BOOT + {{19{b13[12]}}, b13};
-            end
-            if (es_store) begin
-                instr    = {i12[11:5], rs2, rs1, instr[14:12], i12[4:0], 7'h23};
-                escribe  = 0;
-                wdata_ok = b << {dir[1:0], 3'b000};
-            end
-
-            reiniciar();
-            for (int j = 1; j < 32; j++) dut.u_regfile.regs[j] = x[j];
-            #4; // antes del flanco: lo combinacional ya esta listo
-            mascara = {{8{we_ok[3]}}, {8{we_ok[2]}}, {8{we_ok[1]}}, {8{we_ok[0]}}};
-            if (d_req !== (es_load | es_store) || d_we !== we_ok ||
-                ((es_load | es_store) && d_addr !== dir) || ((d_wdata ^ wdata_ok) & mascara) !== 0) begin
-                mal_mem++;
-                if (primer_fallo == "") primer_fallo = $sformatf(
-                    "instr=%08h: bus d_req=%b d_we=%b d_addr=%08h d_wdata=%08h", instr, d_req, d_we, d_addr, d_wdata);
-            end
-
-            @(posedge clk) #1;
-            if (escribe && rd != 0) x[rd] = rd_ok;
-            for (int j = 0; j < 32; j++) if (dut.u_regfile.regs[j] !== x[j]) begin
-                mal_rd++;
-                if (primer_fallo == "") primer_fallo = $sformatf(
-                    "instr=%08h a=%08h b=%08h: x%0d=%08h, debe ser %08h", instr, a, b, j, dut.u_regfile.regs[j], x[j]);
-                break;
-            end
-            if (pc !== pc_ok) begin
-                mal_pc++;
-                if (primer_fallo == "") primer_fallo = $sformatf(
-                    "instr=%08h a=%08h b=%08h: pc=%08h, debe ser %08h", instr, a, b, pc, pc_ok);
-            end
+    // Escoge la siguiente instrucción conociendo el estado, para que la mayoría no termine en trampa
+    task automatic elegir();
+        bit [31:0] w, fijos;
+        bit [1:0]  base;                                 // Dos bits bajos del registro base
+        string     n;
+        int        k, bit_malo;
+        // Valores nuevos en uno o dos registros, en el núcleo y en el modelo
+        repeat ($urandom_range(0, 2)) begin
+            int j = $urandom_range(1, 8);
+            m.x[j] = valor_al_azar();
+            dut.u_regfile.regs[j] = m.x[j];
         end
-    endtask
-
-    task comprobar(input string que, input bit bien);
-        begin
-            $display("%-58s %s", que, bien ? "ok" : "FALLA");
-            if (!bien) fallos_total++;
+        i_err = $urandom_range(0, 149) == 0;
+        k = $urandom_range(0, TOTAL - 1);               // Sin FPU, las de punto flotante son ilegales
+        n = TABLA[k].nombre; fijos = TABLA[k].mascara;
+        w = TABLA[k].fija | ($urandom() & ~fijos);
+        // Casi siempre, registros del 0 al 8: así unas usan el resultado de otras
+        if (fijos[11:7]  == 0 && n[0] != "B" && $urandom_range(0, 7)) w[11:7] = $urandom_range(0, 8);
+        if (fijos[19:15] == 0 && $urandom_range(0, 7)) w[19:15] = $urandom_range(0, 8);
+        if (fijos[24:20] == 0 && n != "JAL" && n != "JALR" && n.substr(n.len()-1, n.len()-1) != "I" && $urandom_range(0, 7))
+            w[24:20] = $urandom_range(0, 8);
+        // Redondeo: casi siempre uno que existe
+        if (k >= PRIMERA_FP && fijos[14:12] == 0 && $urandom_range(0, 15)) begin
+            w[14:12] = $urandom_range(0, 5); if (w[14:12] == 5) w[14:12] = 7;
         end
+        base = m.x[w[19:15]];
+        if ($urandom_range(0, 7)) case (n)               // Destinos y direcciones alineados
+            "JAL":                                        w[21] = 0;
+            "BEQ", "BNE", "BLT", "BGE", "BLTU", "BGEU":   w[8]  = 0;
+            "JALR", "LW":                                 w[21:20] = -base;
+            "LH", "LHU":                                  w[20] = base[0];
+            "SW":                                         w[8:7] = -base;
+            "SH":                                         w[7] = base[0];
+            default: ;
+        endcase
+        if (n.substr(0, 2) == "CSR") w[31:20] = csr_al_azar();
+        k_actual = k;
+        // Una de cada siete lleva un bit cambiado: queda justo al lado de una válida y casi siempre
+        // es ilegal. Los bits que más importan son funct3 (12 a 14) y del 20 al 31
+        if ($urandom_range(0, 6) == 0) begin
+            bit_malo = $urandom_range(17, 31);
+            if (bit_malo < 20) bit_malo -= 5;
+            if ($urandom_range(0, 3) == 0) bit_malo = $urandom_range(0, 31);
+            w[bit_malo] = ~w[bit_malo]; k_actual = TOTAL;
+        end
+        instr = w;
+        op_a = m.x[w[19:15]]; op_b = m.x[w[24:20]]; op_c = m.x[w[31:27]];
     endtask
 
-    // ----------------------------------------------------------------- pruebas
+    function automatic string contexto();
+        return $sformatf("%s %08h con rs1=%08h rs2=%08h rs3=%08h", k_actual < 0 ? "reset" :
+            k_actual == TOTAL ? "con un bit cambiado," : TABLA[k_actual].nombre, instr, op_a, op_b, op_c);
+    endfunction
+    `define NUCLEO dut
+    `include "comparar.svh"
+
+    // ------------------------------------------------------------------ prueba
+    int esperando = 0, peor;
     initial begin
-        $display("instruccion  vectores  mal_reg   mal_pc  mal_bus  primer fallo");
-        for (int k = 0; k < TOTAL; k++) begin
-            mal_rd = 0; mal_pc = 0; mal_mem = 0; primer_fallo = "";
-            repeat (VECTORES) probar(k);
-            if (mal_rd + mal_pc + mal_mem == 0) instr_ok++;
-            else fallos_total++;
-            $display("%-11s  %8d  %7d  %7d  %7d  %s", nombre[k], VECTORES, mal_rd, mal_pc, mal_mem, primer_fallo);
+        m.arranque = BOOT; m.con_fpu = FPU;
+        for (int j = 1; j < 32; j++) begin m.x[j] = valor_al_azar(); dut.u_regfile.regs[j] = m.x[j]; end
+        dut.u_csr_file.mscratch = 0; dut.u_csr_file.mepc = 0; dut.u_csr_file.mtval = 0;
+        {dut.u_csr_file.cause_irq, dut.u_csr_file.cause_code} = 0;
+        m.reiniciar();
+        @(posedge clk) #1 rst_n = 1;
+
+        while (total < INSTRUCCIONES && errores < 50) begin
+            // 1 ns después del flanco: empieza un ciclo
+            comparar_estado();
+            d_rdata = 'x;
+            if (!m.valido) k_actual = -1;
+            else if (m.hecha >= 0 || m.causa >= 0 || k_actual == -1) elegir();
+            en = $urandom_range(0, 15) != 0;
+            if ($urandom_range(0, 11) == 0)
+                irq = $urandom_range(0, 2) ? 0 : (1 << $urandom_range(0, 7)) | (1 << $urandom_range(0, 7));
+            if ($urandom_range(0, 49) == 0) begin        // Permitir interrupciones más seguido
+                m.mie_g = 1;         dut.u_csr_file.mie_bit = 1;
+                m.mie = $urandom();  dut.u_csr_file.mie = m.mie;
+            end
+            if (esperando > 30) begin                    // Un WFI sin nada que lo despierte
+                m.mie = 8'hff; dut.u_csr_file.mie = 8'hff; irq = 8'h10; esperando = 0;
+            end
+
+            // A medio ciclo contesta el bus de datos
+            @(negedge clk) #1;
+            if (d_req && d_we == 0) d_rdata = d_err ? 'x : valor_al_azar();
+            #5;
+            if ($urandom_range(0, 4999) == 0) begin      // Reset asíncrono, lejos de cualquier flanco
+                resets++;
+                rst_n = 0; m.reiniciar(); m.hecha = -1; m.causa = -1; k_actual = -1;
+                #1 comparar_estado();
+                @(posedge clk) #1 rst_n = 1;
+                continue;
+            end
+            m.ciclo(en, instr, i_err, d_rdata, no_existe(m.direccion(instr) >> 2), irq);
+            comparar_pines();
+            if (!en) congelados++;
+            if (m.hecha >= 0) begin veces[m.hecha]++; tomados[m.hecha] += m.tomado; total++; end
+            if (m.causa >= 0) begin causas[m.causa]++; total++; if (m.causa >= 32 && m.mtvec[0]) vectorizadas++; end
+            if (m.i_req) esperando = 0;
+            else if (en && m.paso == 0) begin esperando++; esperas++; end       // Solo WFI se queda sin avanzar
+            @(posedge clk) #1;
         end
-        $display("Sin fallos: %0d de %0d", instr_ok, TOTAL);
 
-        // core_enable = 0 congela todo el estado
-        reiniciar(); en = 0;
-        dut.u_regfile.regs[1] = 32'd10;
-        instr = 32'h0010_8093;                       // ADDI x1, x1, 1
-        repeat (3) @(posedge clk); #1;
-        comprobar("core_enable=0: el PC no avanza",             pc === BOOT);
-        comprobar("core_enable=0: no se escriben registros",    dut.u_regfile.regs[1] === 32'd10);
-        instr = 32'h0010_a023; #1;                   // SW x1, 0(x1)
-        comprobar("core_enable=0: no se escribe en memoria",    d_req === 1'b0 && d_we === 4'b0000);
-        comprobar("core_enable=0: no se piden instrucciones",   i_req === 1'b0);
-        en = 1; #1;
-        comprobar("core_enable=1: el mismo SW si llega al bus", d_req === 1'b1 && d_we === 4'b1111);
+        // ------------------------------------------------------------------ resumen
+        $display("ciclos  terminadas  instruccion");
+        for (int k = 0; k < ULTIMA; k++) $display("%6d  %10d  %s", TABLA[k].ciclos, veces[k], TABLA[k].nombre);
+        $display("");
+        $display("Trampas: salto desalineado %0d, sin programa %0d, ilegal %0d, EBREAK %0d, ECALL %0d",
+                 causas[0], causas[1], causas[2], causas[3], causas[11]);
+        $display("         carga desalineada %0d, sin memoria %0d; almacenamiento desalineado %0d, sin memoria %0d",
+                 causas[4], causas[5], causas[6], causas[7]);
+        $write("Interrupciones por linea:");
+        for (int j = 0; j < 8; j++) $write(" %0d", causas[48 + j]);
+        $display("; %0d con entrada propia", vectorizadas);
+        $display("Ciclos congelados %0d, ciclos en WFI %0d, resets %0d", congelados, esperas, resets);
+        $display("");
 
-        // Reset asincrono: sin esperar un flanco de reloj
-        instr = 32'h0000_0013;
-        reiniciar(); @(posedge clk); #1;
-        dut.u_regfile.regs[5] = 32'hdead_beef;
-        rst_n = 0; #1;
-        comprobar("rst_n=0 sin flanco: el PC vuelve al arranque", pc === BOOT);
-        comprobar("rst_n=0 sin flanco: los registros quedan en 0", dut.u_regfile.regs[5] === 32'd0);
+        if (primero != "") $display("Primer fallo: %s", primero);
+        comprobar($sformatf("%0d instrucciones sin diferencias con el modelo", total), errores == 0);
+        peor = INSTRUCCIONES;
+        for (int k = 0; k < ULTIMA; k++)
+            if (TABLA[k].nombre != "ECALL" && TABLA[k].nombre != "EBREAK" && veces[k] < peor) peor = veces[k];
+        comprobar($sformatf("cada instruccion termino al menos %0d veces (%0d)", MINIMO, peor), peor >= MINIMO);
+        peor = INSTRUCCIONES;
+        for (int k = 0; k < ULTIMA; k++) if (TABLA[k].fija[6:0] == 7'h63) begin
+            if (tomados[k] < peor) peor = tomados[k];
+            if (veces[k] - tomados[k] < peor) peor = veces[k] - tomados[k];
+        end
+        comprobar($sformatf("cada salto condicional se tomo y no se tomo al menos 50 veces (%0d)", peor), peor >= 50);
+        peor = INSTRUCCIONES;
+        foreach (causas[j]) if (j < 8 || j == 11 || (j >= 48 && j < 56)) if (causas[j] < peor) peor = causas[j];
+        comprobar($sformatf("cada causa de trampa ocurrio al menos 50 veces (%0d)", peor), peor >= 50);
+        comprobar("hubo congelamientos, esperas, resets y entradas propias",
+                  congelados > 100 && esperas > 100 && resets > 10 && vectorizadas > 100);
 
-        if (fallos_total == 0) $display("RESULTADO: OK");
-        else                   $display("RESULTADO: FALLA (%0d pruebas)", fallos_total);
+        if (errores == 0) $display("RESULTADO: OK");
+        else              $display("RESULTADO: FALLA (%0d diferencias)", errores);
         $finish;
     end
 endmodule

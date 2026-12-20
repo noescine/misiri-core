@@ -36,7 +36,7 @@
     },
     {
       "label": "Vivado: Revisar RTL (rápido)",
-      "detail": "Elabora el diseño sin sintetizar; no usa el proyecto",
+      "detail": "Elabora el diseño sin sintetizar; falla con cualquier aviso o puerto que sobre",
       "type": "shell",
       "command": "(if not exist build mkdir build) & %VIVADO_BIN%\\vivado.bat -mode batch -nojournal -log build/vivado_check.log -notrace -source scripts/vivado/build.tcl -tclargs check",
       "group": "build",
@@ -63,6 +63,13 @@
           "severity": 1, "code": 2, "message": 3, "file": 4, "line": 5
         }
       }
+    },
+    {
+      "label": "Vivado: Medir reloj y tamaño",
+      "detail": "Rutea el sistema fuera de la placa, con FPU y sin ella; diez minutos",
+      "type": "shell",
+      "command": "(if not exist build mkdir build) & %VIVADO_BIN%\\vivado.bat -mode batch -nojournal -log build/vivado_measure.log -notrace -source scripts/vivado/build.tcl -tclargs measure",
+      "problemMatcher": []
     },
     {
       "label": "Vivado: Actualizar el proyecto",

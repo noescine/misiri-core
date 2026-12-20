@@ -1,0 +1,98 @@
+<h2 id="tiempo">3. El tiempo: qué pasa en cada ciclo</h2>
+<p>Un ciclo va de una subida del reloj a la siguiente. En la FPGA, a 59 MHz, dura 16.9 ns. Las memorias son síncronas, como las de cualquier chip: solo responden en un flanco. Por eso cada una usa el flanco que le conviene, y así una carga completa cabe en un ciclo.</p>
+
+<h3>Tres instrucciones seguidas que usan la memoria</h3>
+<p>Valores de la simulación: <code>lb</code> lee un byte, <code>sh</code> escribe dos en la misma palabra y <code>lw</code> la lee completa. <code>x6</code> = <code>10000000</code> y <code>x7</code> = <code>1234abcd</code>.</p>
+<figure><ondas ciclos="3" nombres="112" titulo="Carga, almacenamiento y carga seguidos">
+clk
+*i_rdata | lb x5, 3(x6) @0 | sh x7, 2(x6) @1 | lw x17, 0(x6) @2
+i_addr | 108 @0 | 10c @1 | 110 @2
+d_addr | 10000000 @0 | 10000000 @1 | 10000000 @2
+d_we | 0000 @0 | !1100 @1 | 0000 @2
+d_wdata | - @0 | !abcdabcd @1 | - @2
+*d_rdata | - @0 | 80ff7f01 @0.5 | - @1.5 | abcd7f01 @2.5
+rd_data | - @0 | ffffff80 @0.6 | - @1 | abcd7f01 @2.6
+*dmem[0] | 80ff7f01 @0 | !abcd7f01 @2
+marca 1 "sube: se guarda x5|y entra sh"
+marca 0.5 "baja: dmem lee"
+marca 2 "sube: dmem escribe el dato de sh|e imem entrega lw"
+</ondas></figure>
+<tabla>
+Momento | Programa (<code>imem</code>) | Datos (<code>dmem</code>) | Núcleo
+**Subida** | Toma la dirección que sigue y entrega esa instrucción | Escribe el dato del almacenamiento que acaba de terminar | Guarda <code>rd</code>, el PC y los CSR
+Primera mitad | | | Decodifica, lee registros y <code>agu</code> suma la dirección
+**Bajada** | Entrega una constante, si la dirección es suya | Entrega el dato pedido | 
+Segunda mitad | | | <code>lsu</code> acomoda el dato y el multiplexor WB lo lleva a <code>rd</code>
+</tabla>
+
+<h3>Por qué escribir un dato y cargar una instrucción no chocan</h3>
+<p>En la última subida marcada pasan las dos cosas. No hay conflicto porque <strong>cada una usa su propio bus y su propia memoria</strong>, o su propio puerto cuando la memoria es la misma: <code>imem</code> tiene uno para instrucciones y otro para constantes. Y el <code>lw</code> que entra en ese flanco ya ve lo que <code>sh</code> escribió, porque lee medio ciclo después. No hace falta adelantar datos ni esperar.</p>
+
+<h3 class="pagina">Instrucciones de dos y de seis ciclos</h3>
+<p>Dividir 32 bits en un solo ciclo obligaría a poner todas las restas en fila, y el reloj tendría que bajar para todas las instrucciones. Por eso las pocas que no caben se reparten en varios ciclos, siempre los mismos. Aquí, <code>div</code> calcula −100 ÷ 7 = −14 y <code>fmadd.s</code>, 1.5 × 2.25 − 0.5 = 2.875.</p>
+<figure><ondas ciclos="8" nombres="112" titulo="Una división y una multiplicación con suma">
+clk
+*i_rdata | div x10, x11, x12 @0 | fmadd.s x16, x13, x14, x15 @6
+step | 0 @0 | 1 @1 | 2 @2 | 3 @3 | 4 @4 | 5 @5 | 0 @6 | 1 @7
+last | 0 @0 | !1 @5 | 0 @6 | !1 @7
+quo | - @0 | 00000064 @1 | 00006400 @2 | 00640000 @3 | 64000000 @4 | 0000000e @5 | - @6
+mag, exp | - @0 | 2.875 exacto @7
+rd_data | - @0 | fffffff2 @5 | - @6 | 40380000 @7
+i_addr | 124 @0 | 128 @6
+marca 6 "se guarda x10 y entra fmadd.s"
+marca 8 "se guarda x16" end
+</ondas></figure>
+<p><code>step</code> cuenta los ciclos de la instrucción y <code>last</code> marca el último. Mientras <code>last</code> vale 0 el PC no avanza, <code>imem</code> conserva la instrucción y no se escribe ningún registro. El registro <code>quo</code> entrega por arriba los bits del dividendo y recibe por abajo los del cociente, ocho en cada ciclo; en el último solo falta ponerle el signo.</p>
+
+<h3>Una interrupción a media división</h3>
+<p>La línea <code>irq_vect[3]</code> sube cuando la división va en su segundo ciclo. Pasa por dos registros, porque puede venir de otro reloj, y entra. La división se abandona sin dejar rastro y se repite completa al volver.</p>
+<figure><ondas ciclos="7" nombres="112" titulo="Una interrupción a media división">
+clk
+irq_vect[3] | 0 @0 | 1 @0.6 | 0 @3.15
+mip[3] | 0 @0 | 1 @2 | 0 @5
+*i_rdata | div x10, x11, x12 @0 | addi x21, x21, 1 @3 | mret @4 | div x10, x11, x12 @5
+step | 1 @0 | 2 @1 | 3 @2 | 0 @3 | 0 @4 | 0 @5 | 1 @6
+trap | 0 @0 | !1 @2 | 0 @3
+irq_ack[3] | 0 @0 | !1 @2 | 0 @3
+pc | 40 @0 | !80 @3 | 84 @4 | 40 @5
+mepc | - @0 | 40 @3
+marca 1 "el núcleo ve la línea"
+marca 3 "entra el manejador"
+</ondas></figure>
+<p><strong>El manejador empieza dos ciclos después del flanco que ve la línea</strong>, sin importar qué instrucción esté en curso ni cuánto le falte. Esperar a que terminara haría que ese tiempo cambiara de una vez a otra.</p>
+
+<h3 class="pagina">Cuánto tarda cada instrucción</h3>
+<tabla>
+Ciclos | Instrucciones | Cuántas
+**1** | Todas las de enteros, incluidas cargas, almacenamientos, saltos, MUL y sus variantes, y las de CSR; las de punto flotante que no redondean | 63
+**2** | FADD, FSUB, FMUL, FMADD, FMSUB, FNMSUB, FNMADD, FCVT.S.W y FCVT.S.WU | 9
+**6** | DIV, DIVU, REM, REMU, FDIV y FSQRT | 6
+</tabla>
+<p>Un salto tarda lo mismo si se toma o no. Una división tarda lo mismo con cualquier par de números, también entre cero. El número sale de <code>decode</code> y es una constante: no hay ningún camino por el que un dato pueda cambiarlo.</p>
+<p>Con esa tabla, la duración de un programa se calcula sumando. Solo hay tres cosas más que contar:</p>
+<tabla>
+Qué | Cuántos ciclos
+Arranque, después del reset | 1, mientras <code>imem</code> entrega la primera instrucción
+Trampa o interrupción | 1 para entrar, más los que llevara la instrucción que se abandona
+<code>wfi</code> | 1 al menos; espera hasta que haya una interrupción
+</tabla>
+
+<h3>En qué se va un ciclo</h3>
+<p>Estos son los tramos de una carga dentro de la FPGA, después del ruteo. Es la única instrucción que usa las dos mitades del ciclo: la dirección debe llegar a <code>dmem</code> antes de la bajada, y el dato, a los registros antes de la subida.</p>
+<div class="junto"><h4>De la subida a la bajada: la dirección, 8.4 ns</h4>
+<figure><barras en_serie="1" nombres="250" titulo="Primera mitad del ciclo de una carga, en nanosegundos">
+imem entrega la instrucción | 2.13 | 2.1 ns
+leer los registros | 2.46 | 2.5
+agu suma la dirección | 1.07 | 1.1
+viaje hasta dmem | 2.08 | 2.1
+margen que dmem necesita antes del flanco | 0.71 | 0.7
+</barras></figure></div>
+<div class="junto"><h4>De la bajada a la subida: el dato, 8.2 ns</h4>
+<figure><barras en_serie="1" nombres="250" titulo="Segunda mitad del ciclo de una carga, en nanosegundos">
+dmem entrega la palabra | 2.13 | 2.1 ns
+viaje al núcleo y elección de memoria | 1.98 | 2.0
+lsu acomoda el byte | 1.52 | 1.5
+multiplexor WB y viaje a los registros | 2.27 | 2.3
+margen que los registros necesitan | 0.26 | 0.3
+</barras></figure></div>
+<p>El reloj lo fija la mitad más larga: 2 × 8.45 ns = 16.9 ns, o sea 59 MHz. Los otros dos recorridos largos, el valor exacto de la FPU y una etapa del divisor, usan el ciclo completo y tardan 16.5 ns. Que los tres queden parejos significa que ninguna instrucción está frenando a las demás. La placa tiene un reloj de 50 MHz, que deja 20 ns por ciclo.</p>

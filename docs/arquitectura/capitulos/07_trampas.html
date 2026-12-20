@@ -1,0 +1,132 @@
+<h2 id="trampas">7. Trampas, interrupciones y CSR</h2>
+<p>Una trampa corta el programa y manda el PC al <strong>manejador</strong>, la rutina que la atiende. Hay tres motivos: un error, una petición del propio programa (<code>ecall</code>, <code>ebreak</code>) o una línea de interrupción que sube. Los tres siguen el mismo mecanismo.</p>
+<figure><esquema titulo="Qué pasa al entrar a una trampa y al volver">
+caja p 4 42 128 92 "programa|interrupciones|encendidas" alrededor
+caja e 206 4 200 168 "en la subida del reloj, a la vez|`mepc ← pc|`mcause ← causa|`mtval ← dato del error|`MPIE ← MIE, MIE ← 0|`pc ← mtvec" nucleo
+caja m 480 42 128 92 "manejador|interrupciones|apagadas" alrededor
+caja r 206 196 200 78 "en la subida del reloj, a la vez|`MIE ← MPIE, MPIE ← 1|`pc ← mepc" nucleo
+cable p.r46 e.l84 t=trampa en=169,82,middle
+cable e.r84 m.l46
+cable m.b64 r.r39 t=mret en=470,229,middle
+cable r.l39 p.b64
+</esquema></figure>
+<p>La instrucción que se corta no deja ningún efecto. Si fue una interrupción, <code>mret</code> regresa a ella y se ejecuta completa. Si fue un error o un <code>ecall</code>, el manejador suma 4 a <code>mepc</code> cuando quiere seguir con la siguiente.</p>
+
+<h3>Qué puede causar una trampa</h3>
+<tabla>
+<code>mcause</code> | Qué pasó | Qué queda en <code>mtval</code>
+0 | Salto a una dirección que no es múltiplo de 4 | El destino del salto
+1 | No hay memoria de programa en la dirección del PC | Esa dirección
+2 | La instrucción no existe, o usa un CSR que no existe o que es de solo lectura | La instrucción
+3 | <code>ebreak</code> | La dirección del <code>ebreak</code>
+4 | Carga con dirección mal alineada | La dirección
+5 | Carga de una dirección donde no hay nada | La dirección
+6 | Almacenamiento con dirección mal alineada | La dirección
+7 | Almacenamiento donde no hay nada, o en la memoria de programa | La dirección
+11 | <code>ecall</code> | 0
+<code>80000010</code> a <code>80000017</code> | Interrupción de la línea 0 a la 7 | 0
+</tabla>
+<p>Dividir entre 0 y las operaciones de punto flotante no causan trampas. RISC-V define qué resultado dan, y la FPU avisa con banderas.</p>
+
+<h3>Las interrupciones</h3>
+<p>Hay ocho líneas. Para que una entre se deben cumplir tres cosas: que esté arriba, que su bit de <code>mie</code> la habilite y que <code>mstatus.MIE</code> permita interrupciones. Si hay varias, gana la de número más bajo.</p>
+<figure><esquema titulo="El camino de una interrupción">
+texto 66 34 "`irq_vect" fin
+cable 72,30 s1.l16
+reg s1 116 14 84 32 "`irq_meta"
+reg s2 232 14 84 32 "`mip"
+cable s1 s2
+texto 216 66 "dos registros, porque la línea|puede venir de otro reloj"
+op y1 366 30 "y"
+cable s2 y1.l
+reg en 324 92 84 32 "`mie"
+cable en.t42 y1.b
+caja pr 420 14 92 32 "la más baja"
+cable y1.r pr.l16
+op y2 590 30 "y"
+cable pr.r16 y2.l
+reg mi 548 92 84 32 "`MIE"
+cable mi.t42 y2.b 1
+caja tr 644 14 84 32 "trampa"
+cable y2.r tr.l16 1
+caja wf 420 92 92 32 "wfi despierta"
+cable 530,30v wf.r16 via=530,108 1
+</esquema></figure>
+<ul>
+<li><strong>La línea se sostiene hasta que el núcleo contesta.</strong> Al entrar, sube un ciclo el bit de <code>irq_ack</code> con el mismo número; entonces el aparato ya puede bajarla. Si la baja antes, la interrupción puede perderse.</li>
+<li><strong>Una interrupción le gana a un error.</strong> Si coinciden, entra la interrupción; al volver, la instrucción se repite y el error aparece de nuevo.</li>
+<li><strong>Dentro del manejador no entra otra</strong>, porque <code>MIE</code> queda en 0. El manejador puede encenderlo si quiere permitirlo, después de guardar <code>mepc</code> y <code>mcause</code>.</li>
+<li><strong>El manejador debe tener al menos dos instrucciones.</strong> La bajada de la línea también tarda dos ciclos en llegar a <code>mip</code>; con un <code>mret</code> solo, entraría otra vez.</li>
+</ul>
+<p>La sección 3 muestra el tiempo: el manejador empieza dos ciclos después del flanco que ve la línea.</p>
+
+<h3>A dónde va el PC</h3>
+<p>El bit 0 de <code>mtvec</code> elige entre dos formas. Con 0, todo llega al mismo lugar y el manejador lee <code>mcause</code> para saber qué pasó. Con 1, cada interrupción tiene su propia entrada, en la base más cuatro veces su causa, y ahí se pone un salto a su rutina.</p>
+<figure><esquema titulo="Las dos formas de mtvec">
+grupo 0 0 330 214 "modo 0: una sola entrada" alrededor
+texto 18 60 "error, ecall|o interrupción" inicio
+cable 112,64 u.l17
+mem u 176 47 134 34 "`base" nucleo
+grupo 346 0 390 214 "modo 1: una entrada por interrupción" alrededor
+texto 364 53 "error o ecall" inicio
+cable 460,49 v0.l17
+mem v0 552 32 166 34 "`base" nucleo
+mem v1 552 84 166 34 "`base + 40: j linea0" nucleo
+mem v2 552 118 166 34 "`base + 44: j linea1" nucleo
+texto 635 168 "⋮"
+mem v3 552 174 166 34 "`base + 5c: j linea7" nucleo
+texto 364 105 "interrupción 0" inicio
+cable 460,101 v1.l17
+texto 364 139 "interrupción 1" inicio
+cable 460,135 v2.l17
+texto 364 195 "interrupción 7" inicio
+cable 460,191 v3.l17
+</esquema></figure>
+<p>En el segundo modo la base es múltiplo de 128: así, sumar cuatro veces la causa es solo poner sus bits en la parte baja, sin sumador.</p>
+
+<h3>Esperar sin hacer nada: <code>wfi</code></h3>
+<p>Detiene el programa hasta que haya una interrupción pendiente y habilitada en <code>mie</code>. Despierta aunque <code>mstatus.MIE</code> esté en 0, y entonces simplemente sigue. Así un programa puede apagar las interrupciones, revisar si ya llegó lo que espera y dormir, sin riesgo de que llegue justo entre las dos cosas.</p>
+
+<h3>Cómo se usa desde un programa</h3>
+<pre>static volatile u32 veces;
+
+static void __attribute__((interrupt("machine"), aligned(4))) atender(void) {
+    veces++;                                   // El compilador guarda los registros y termina con mret
+}
+
+escribir_csr(mtvec, (u32)atender);             // A dónde ir
+escribir_csr(mie, 1 &lt;&lt; 16);                    // Qué líneas se aceptan: la 0
+poner_csr(mstatus, 1 &lt;&lt; 3);                    // Permitir interrupciones: MIE</pre>
+
+<h3 class="pagina">Los registros de control, uno por uno</h3>
+<p>Se leen y se escriben con las seis instrucciones CSR, que entregan el valor anterior y guardan el nuevo en el mismo ciclo. <code>csrrs</code> y <code>csrrc</code> con <code>x0</code> solo leen.</p>
+<tabla>
+Dirección | Nombre | Qué guarda | Después del reset
+<code>300</code> | <code>mstatus</code> | Si se permiten interrupciones, y si se permitían antes de la trampa | Apagadas
+<code>301</code> | <code>misa</code> | Qué es el núcleo: 32 bits, con I y M. Escribirlo no cambia nada | <code>40001100</code>
+<code>304</code> | <code>mie</code> | Qué líneas de interrupción se aceptan | Ninguna
+<code>305</code> | <code>mtvec</code> | Dirección del manejador y modo | 0
+<code>340</code> | <code>mscratch</code> | Un lugar libre para el manejador | Sin definir
+<code>341</code> | <code>mepc</code> | A dónde volver | Sin definir
+<code>342</code> | <code>mcause</code> | Por qué se entró | Sin definir
+<code>343</code> | <code>mtval</code> | El dato que ayuda a entender el error | Sin definir
+<code>344</code> | <code>mip</code> | Qué líneas están arriba. Lo mueven las líneas; escribirlo no cambia nada | Según las líneas
+<code>b00</code>, <code>b80</code> | <code>mcycle</code>, <code>mcycleh</code> | Ciclos desde el reset, en 64 bits | 0
+<code>b02</code>, <code>b82</code> | <code>minstret</code>, <code>minstreth</code> | Instrucciones terminadas, en 64 bits | 0
+<code>001</code> | <code>fflags</code> | Banderas de la FPU. Se quedan puestas hasta que el programa las borre | 0
+<code>002</code> | <code>frm</code> | Redondeo que usan las instrucciones que no piden uno | 0: al más cercano
+<code>003</code> | <code>fcsr</code> | Las dos anteriores juntas | 0
+</tabla>
+<p>El estándar pide otros que aquí no aplican, y se leen como 0: identificación (<code>f11</code> a <code>f15</code>, de solo lectura), <code>mstatush</code> (<code>310</code>), <code>mcountinhibit</code> (<code>320</code>) y los contadores de eventos (<code>323</code> a <code>33f</code>, <code>b03</code> a <code>b1f</code> y <code>b83</code> a <code>b9f</code>). Cualquier otra dirección es una instrucción ilegal, y también escribir en una de solo lectura, que son las que empiezan con <code>c</code> a <code>f</code>.</p>
+<h4><code>mstatus</code></h4>
+<campos min="3" def="0:19:relleno 11:2:fijo 0:3:relleno MPIE:1:inm 0:3:relleno MIE:1:inm 0:3:relleno"></campos>
+<p><code>MIE</code> permite las interrupciones y <code>MPIE</code> guarda cómo estaba antes de la trampa. Los dos bits fijos dicen que el programa siempre corre en modo máquina.</p>
+<h4><code>mie</code> y <code>mip</code></h4>
+<campos def="0:8:relleno líneas_7_a_0:8:inm 0:16:relleno"></campos>
+<h4><code>mtvec</code></h4>
+<campos min="2" def="base:30:inm 0:1:relleno modo:1:reg"></campos>
+<h4><code>mcause</code></h4>
+<campos min="5" def="interrupción:1:inm 0:26:relleno causa:5:reg"></campos>
+<h4><code>fcsr</code></h4>
+<campos min="2" def="0:24:relleno frm:3:reg NV:1:inm DZ:1:inm OF:1:inm UF:1:inm NX:1:inm"></campos>
+<p>La sección 8 explica cuándo se levanta cada bandera.</p>

@@ -1,0 +1,127 @@
+<div class="apaisada">
+<h2 id="camino">2. El camino de datos</h2>
+<p>Línea continua: datos. Punteada: control. Azul: núcleo. Verde: memorias. Relleno oscuro: guarda estado y cambia con el reloj; lo demás responde dentro del ciclo.</p>
+<figure id="camino_de_datos"><camino>
+grupo 10 4 1220 666 "" nucleo
+grupo 10 690 1220 124 "" memoria
+texto 108 604 "núcleo|misiri_top"
+texto 560 766 "memorias|memory_controller"
+
+# PC
+sub pc_mux 46 66 124 160 "pc_mux"
+reg pc_reg 46 300 124 60 "pc_reg"
+reg sequencer 46 440 124 54 "sequencer"
+cable pc_mux.b24 pc_reg.t24 id=pc_next t=pc_next en=76,268
+cable pc_reg.t100 pc_mux.b100 id=pc t=pc en=152,268
+cable sequencer.t62 pc_reg.b62 id=last 1 c t=last en=114,404
+cable sequencer.b62 108,518 id=step c t="step, a divider y fpu" en=108,536,middle
+
+# Memoria de programa
+mem imem 60 728 190 66 "imem" memoria
+cable 70,252 imem.l34 via=28,252;28,762 id=i_addr t=i_addr en=34,718
+cable imem.t150 decode.l30 id=instr t=i_rdata en=216,716
+
+# Decodificacion y registros
+sub decode 270 250 160 112 "decode"
+sub imm_gen 318 316 100 36 "imm_gen"
+mem regfile 270 440 160 150 "regfile_32x32"
+cable decode.b40 regfile.t40 id=indices t="rs1 rs2 rs3 rd" en=318,405
+cable decode.t20 290,230 id=control c t="control, a todos" en=298,241
+cable decode.l90 sequencer.r20 x=236 id=extra c t=extra en=241,408
+
+# Operandos
+mux mux_b 530 262 28 76 2
+texto 544 356 "B"
+cable regfile.r20 606,460 id=rs1 t=rs1 en=462,454
+cable 606,460 alu.l30 via=606,276 id=rs1_alu
+cable regfile.r60 492,500 id=rs2 t=rs2 en=462,494
+cable 492,500 mux_b.0 via=492,281 id=rs2_b
+cable 492,500 628,500 id=rs2_t
+cable imm_gen.r18 466,334 id=imm
+cable 466,334 mux_b.1 via=466,319 id=imm_b t=imm en=432,328
+cable mux_b.r alu.l54 id=b
+
+# Operaciones
+sub alu 650 246 124 96 "alu"
+sub multiplier 650 362 124 44 "multiplier"
+reg divider 650 424 124 52 "divider"
+reg fpu 650 510 124 74 "fpu"
+sub agu 650 604 124 42 "agu"
+cable 606,460 multiplier.l14 via=606,376 id=rs1_mul
+cable 606,460 divider.l14 via=606,438 id=rs1_div
+cable 606,460 fpu.l14 via=606,524 id=rs1_fpu
+cable 606,460 agu.l14 via=606,618 id=rs1_agu
+cable 628,500 multiplier.l32 via=628,394 id=rs2_mul
+cable 628,500 divider.l34 via=628,458 id=rs2_div
+cable 628,500 fpu.l36 via=628,546 id=rs2_fpu
+cable regfile.r128 fpu.l58 id=rs3 t=rs3 en=462,562
+cable decode.r96 agu.l30 via=452,346;452,634 id=offset t=offset en=458,630
+cable divider.b62 fpu.t62 id=fp_div doble
+
+# Memoria de datos
+sub lsu 850 572 124 74 "lsu"
+cable agu.r21 lsu.l53 id=addr t=addr en=782,619
+cable 628,500 lsu.l66 via=628,658;826,658;826,638 id=store t=rs2 en=786,654
+caja reparto 850 704 124 34 "por dirección" memoria
+mem dmem 850 754 124 46 "dmem" memoria
+caja externo 1066 754 150 46 "bus externo" memoria
+cable lsu.b30 reparto.t30 id=d_bus t="d_addr d_wdata d_we" en=872,686,end
+cable reparto.t100 lsu.b100 id=d_rdata t=d_rdata en=958,686
+cable reparto.b30 dmem.t30 id=a_dmem
+cable dmem.t100 reparto.b100 id=de_dmem
+cable reparto.r17 externo.t75 id=a_externo
+cable reparto.l17 imem.t60 id=a_imem t="constantes del programa" en=560,715,middle
+
+# Saltos, trampas y CSR
+sub branch_unit 650 148 124 46 "branch_unit"
+cable alu.t62 branch_unit.b62 id=flags t="eq lt ltu" en=720,210
+cable branch_unit.l23 pc_mux.r105 id=taken 1 t=branch_taken en=540,165
+sub trap_unit 812 92 118 92 "trap_unit"
+reg csr_file 1010 76 100 128 "csr_file"
+cable trap_unit.l18 pc_mux.r44 id=trap_vector t=trap_vector en=540,104
+cable csr_file.t50 pc_mux.t92 y=52 id=mepc t=mepc en=540,46
+cable csr_file.l38 trap_unit.r22 id=irq t="irq, mtvec" en=937,103
+cable trap_unit.r62 csr_file.l78 id=causa t="causa" en=938,148
+cable 466,334 pc_mux.r128 via=466,194 id=imm_pc
+cable 466,334 csr_file.b28 via=466,222;1038,222 id=imm_csr t="rs1, imm" en=1028,216,end
+cable agu.t62 pc_mux.r150 via=712,592;804,592;804,216 id=jalr t="rs1 + offset (JALR)" en=540,210
+
+# Que se escribe en rd
+mux mux_wb 1146 64 34 560 8
+texto 1163 642 "WB"
+cable pc_mux.t30 mux_wb.0 via=76,32;1126,32;1126,99 id=pc4 t="pc + 4, pc + imm" en=540,26
+cable csr_file.r93 mux_wb.1 id=csr_rd
+cable alu.r63 mux_wb.3 id=alu_y t="result" en=1060,303
+cable multiplier.r22 mux_wb.4 x=1100 id=mul_y
+cable divider.r27 mux_wb.5 x=1100 id=div_y
+cable fpu.r38 mux_wb.6 x=1100 id=fpu_y
+cable lsu.r22 mux_wb.7 x=1100 id=load t=load_data en=984,588
+cable mux_wb.r regfile.l130 via=1204,344;1204,664;246,664;246,570 id=rd t=rd_data en=1140,658
+</camino></figure>
+</div>
+
+<h3 style="margin-top:0">Cómo fluye la información</h3>
+<ol>
+<li><strong>Cargar.</strong> <code>pc_mux</code> calcula la dirección de la siguiente instrucción y la manda al mismo tiempo a <code>pc_reg</code> y a <code>imem</code>. En el flanco, los dos la toman: el PC y su instrucción aparecen juntos al empezar el ciclo.</li>
+<li><strong>Decodificar.</strong> <code>decode</code> convierte la instrucción en números de registro, un inmediato y las señales de control. Ningún otro módulo vuelve a mirar qué instrucción es.</li>
+<li><strong>Leer registros.</strong> <code>regfile_32x32</code> entrega hasta tres a la vez. El tercero es para las instrucciones que multiplican y suman.</li>
+<li><strong>Operar.</strong> Todas las unidades reciben los operandos y trabajan a la vez: <code>alu</code>, <code>multiplier</code>, <code>divider</code>, <code>fpu</code> y <code>agu</code>, que calcula direcciones. Solo se usa el resultado de una.</li>
+<li><strong>Leer o escribir un dato.</strong> <code>lsu</code> acomoda los bytes. La memoria lee a medio ciclo y escribe al final.</li>
+<li><strong>Guardar.</strong> El multiplexor WB elige uno de ocho resultados y lo escribe en <code>rd</code>.</li>
+<li><strong>Decidir qué sigue.</strong> Mientras tanto, <code>branch_unit</code> y <code>trap_unit</code> le dicen a <code>pc_mux</code> si hay que saltar. Y el recorrido empieza otra vez.</li>
+</ol>
+<p>El dibujo deja fuera, para que se lea, algunas conexiones secundarias, como las banderas de la FPU o el PC que guarda una trampa. Las tablas de la sección 6 las tienen todas.</p>
+
+<h3>Dónde hay estado</h3>
+<p>Estas son las únicas piezas que recuerdan algo de un ciclo a otro. El resto es lógica combinacional: sus salidas dependen solo de lo que tiene en la entrada.</p>
+<tabla>
+Qué se guarda | Dónde | Tamaño | Cuándo cambia
+Dirección de la instrucción y si ya hay una | <code>pc_reg</code> | 31 bits | Al terminar cada instrucción
+Los 32 registros | <code>regfile_32x32</code> | 1,024 bits | Al terminar una instrucción que escribe <code>rd</code>
+Ciclo en el que va la instrucción | <code>sequencer</code> | 3 bits | En cada flanco de subida
+Registros de control, contadores e interrupciones | <code>csr_file</code> | 293 bits | Al terminar una instrucción o entrar a una trampa
+Residuo, cociente y divisor | <code>divider</code> | 130 bits | En cada flanco de subida
+Valor exacto que falta redondear, y la raíz en curso | <code>fpu</code> | 169 bits | En cada flanco de subida
+El programa | <code>imem</code> | 64 KiB | No cambia mientras corre
+Los datos | <code>dmem</code> | 64 KiB | Al terminar un almacenamiento
+</tabla>

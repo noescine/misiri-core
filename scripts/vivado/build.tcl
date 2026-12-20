@@ -6,9 +6,11 @@
 #          -source scripts/vivado/build.tcl -tclargs <modo>
 #
 # Modos sin proyecto (se pueden usar con la GUI abierta):
-#   check    Elabora el RTL (rápido). Solo revisa errores.
+#   check    Elabora el RTL (medio minuto). Falla si hay algún aviso o si algún puerto sobra.
 #   sim      Simula todos los testbenches de tb/ con xsim, en build/sim.
 #            Falla si alguno no termina con "RESULTADO: OK".
+#   measure  Rutea el sistema fuera de la placa y dice su reloj máximo y su tamaño, con FPU
+#            y sin ella (diez minutos). Los reportes quedan en build/measure.
 #
 # Modos con proyecto (cerrar antes el proyecto en la GUI):
 #   project  Pone al día rtl/CORE/CORE.xpr con los archivos del repo.
@@ -24,12 +26,15 @@
 # -----------------------------------------------------------------------------
 
 set PART    xc7a35tfgg484-2   ;# la del proyecto; check la necesita aparte
-set TOP     misiri_top
+set TOP     misiri_soc
 set TOP_SIM tb_isa
 
 set mode [expr {[llength $argv] > 0 ? [lindex $argv 0] : "synth"}]
 set repo [file normalize [file join [file dirname [info script]] .. ..]]
 set xpr  [file join $repo rtl CORE CORE.xpr]
+# Lo que lleva la memoria de programa: sin programa, la síntesis borraría el núcleo completo.
+# La ruta se cuenta desde rtl/memory/imem.v, que es quien lo lee
+set PROGRAMA ../../sw/hex/basico.hex
 
 proc jobs {} {
     if {[info exists ::env(NUMBER_OF_PROCESSORS)]} { return $::env(NUMBER_OF_PROCESSORS) }
@@ -72,6 +77,7 @@ proc open_synced_project {} {
     sync_fileset utils_1   {}
     set_property top $::TOP     [get_filesets sources_1]
     set_property top $::TOP_SIM [get_filesets sim_1]
+    set_property generic "IMEM_FILE=$::PROGRAMA" [get_filesets sources_1]
     update_compile_order -fileset sources_1
     update_compile_order -fileset sim_1
 }
@@ -87,19 +93,23 @@ proc echo_run_messages {run} {
     close $fh
 }
 
-# Imprime las filas principales de un reporte de utilización.
-proc echo_utilization {run pattern} {
-    set rpts [glob -nocomplain [file join [get_property DIRECTORY [get_runs $run]] $pattern]]
-    if {[llength $rpts] == 0} { return }
-    set rpt [lindex $rpts 0]
-    puts "\n== Utilizacion ($run): $rpt"
+# Imprime las filas principales de un reporte de utilización, cada una una sola vez.
+proc echo_report {rpt} {
+    set seen {}
     set fh [open $rpt r]
     while {[gets $fh line] >= 0} {
-        if {[regexp {^\|\s+(Slice LUTs\*?|Slice Registers|Register as Latch|Block RAM Tile|DSPs|Bonded IOB)\s} $line]} {
+        if {[regexp {^\|\s+(Slice LUTs\*?|LUT as Memory|Slice Registers|Register as Latch|Block RAM Tile|DSPs|Bonded IOB)\s} $line -> name] && $name ni $seen} {
             puts $line
+            lappend seen $name
         }
     }
     close $fh
+}
+proc echo_utilization {run pattern} {
+    set rpts [glob -nocomplain [file join [get_property DIRECTORY [get_runs $run]] $pattern]]
+    if {[llength $rpts] == 0} { return }
+    puts "\n== Utilizacion ($run): [lindex $rpts 0]"
+    echo_report [lindex $rpts 0]
 }
 
 proc run_and_check {run args} {
@@ -116,44 +126,115 @@ proc run_and_check {run args} {
     }
 }
 
+# Corre un programa, repite sus WARNING/ERROR en la consola y devuelve todo lo que escribió.
+proc run_tool {args} {
+    set status [catch {exec {*}[auto_execok [lindex $args 0]] {*}[lrange $args 1 end] 2>@1} out]
+    foreach line [split $out "\n"] {
+        if {[regexp {^(ERROR|CRITICAL WARNING|WARNING):} $line]} { puts $line }
+    }
+    if {$status} { error $out }
+    return $out
+}
+
 proc simulate {} {
     set dir [file join $::repo build sim]
     file mkdir $dir
     cd $dir
+    if {[catch {run_tool xvlog -nolog -sv {*}[rtl_files] {*}[tb_files]}]} { error "no compila" }
     set failed {}
-    # -debug typical: sin esta opcion, xsim 2026.1 puede dejar en X la salida de lsu_align
-    # con todas sus entradas conocidas (docs/evidencia/2026-12-20_hilos).
     foreach tb [tb_files] {
         set name [file rootname [file tail $tb]]
         puts "\n== sim: $name"
-        set out ""
-        foreach step [list \
-            [concat xvlog -nolog -sv [rtl_files] [list $tb]] \
-            [list xelab -nolog -debug typical -timescale 1ns/1ps $name -s $name] \
-            [list xsim -nolog $name -runall]] {
-            set status [catch {exec {*}[auto_execok [lindex $step 0]] {*}[lrange $step 1 end] 2>@1} out]
-            foreach line [split $out "\n"] {
-                if {[regexp {^(ERROR|CRITICAL WARNING|WARNING):} $line]} { puts $line }
-            }
-            if {$status} { break }
+        if {$name eq "tb_oficiales" && ![file exists [file join $::repo build oficiales lista.txt]]} {
+            puts "no se corre: faltan las pruebas; las prepara scripts/sw/oficiales.py"
+            continue
         }
+        set ok [expr {![catch {
+            # Sin -debug typical, xsim 2026.1 puede dejar en X una señal con todas sus entradas conocidas
+            run_tool xelab -nolog -debug typical -timescale 1ns/1ps $name -s $name
+            run_tool xsim -nolog $name -runall
+        } out]}]
         # Lo que escribe el testbench va después de "run -all"
-        puts [string trim [regsub {^.*?run -all\n} $out ""]]
-        if {$status || ![regexp -line {^RESULTADO: OK\s*$} $out]} { lappend failed $name }
+        set text [regsub {^.*?run -all\n} $out ""]
+        puts [string trim [regsub -all -line {^(exit|INFO:.*|\$finish .*)$} $text ""]]
+        if {!$ok || ![regexp -line {^RESULTADO: OK\s*$} $out]} { lappend failed $name }
     }
     if {[llength $failed] > 0} { error "simulacion con fallos: $failed" }
     puts "\n== sim: todo OK"
 }
 
+# Elabora el RTL y falla si la herramienta avisa de algo o si sobra un bit de algún puerto: una
+# entrada que el módulo no usa (lo dice un aviso), una salida que nadie lee o una que no cambia.
+proc check {} {
+    read_verilog [rtl_files]
+    synth_design -rtl -name rtl_check -top $::TOP -part $::PART -generic IMEM_FILE=$::PROGRAMA
+    set pins [get_pins -of_objects [get_cells -hierarchical -filter {IS_PRIMITIVE == 0}]]
+    set loose [filter $pins {IS_CONNECTED == 0 || (IS_TIED == 1 && DIRECTION == OUT)}]
+    foreach p $loose { puts "ERROR: puerto que nadie usa o que nunca cambia: $p" }
+    set warnings [expr {[get_msg_config -severity WARNING -count] +
+                        [get_msg_config -severity {CRITICAL WARNING} -count]}]
+    if {$warnings > 0 || [llength $loose] > 0} {
+        error "$warnings avisos y [llength $loose] puertos que sobran"
+    }
+    puts "\n== check: sin avisos; los [llength $pins] bits de los puertos se usan"
+}
+
+# Mide el reloj máximo y el tamaño. Son las cifras del README y de la sección 10 del PDF.
+proc measure {} {
+    set dir [file join $::repo build measure]
+    file mkdir $dir
+    cd $dir
+    # Un programa que llena la memoria: con uno corto, la herramienta podría recortar el circuito
+    set hex [file join $dir lleno.hex]
+    set fh [open $hex w]
+    for {set i 1} {$i <= 16384} {incr i} { puts $fh [format %08x [expr {$i * 2654435769 & 0xffffffff}]] }
+    close $fh
+    # Un periodo que no se alcanza: la herramienta deja de mejorar en cuanto cumple
+    set T 16.0
+    set fh [open [file join $dir reloj.xdc] w]
+    puts $fh "create_clock -period $T \[get_ports clk\]"
+    close $fh
+    read_verilog [rtl_files]
+    read_xdc -mode out_of_context [file join $dir reloj.xdc]
+    set synth [list synth_design -top $::TOP -part $::PART -mode out_of_context -generic IMEM_FILE=$hex]
+
+    # Sin mezclar módulos, para saber cuánto ocupa cada uno
+    {*}$synth -flatten_hierarchy none
+    report_utilization -hierarchical -hierarchical_depth 6 -file [file join $dir modulos.rpt]
+    close_design
+
+    set result {}
+    foreach fpu {1 0} {
+        {*}$synth -generic FPU=$fpu
+        opt_design
+        place_design
+        phys_opt_design
+        route_design
+        phys_opt_design
+        set rpt [file join $dir fpu$fpu.rpt]
+        report_utilization -file $rpt
+        # Hay recorridos de medio ciclo (los de dmem) y de ciclo completo: manda el que pida más
+        set period 0
+        foreach {from to} {rise rise  rise fall  fall rise} {
+            set path [get_timing_paths -setup -${from}_from [get_clocks clk] -${to}_to [get_clocks clk]]
+            report_timing -of_objects $path -file [file join $dir fpu$fpu.$from.$to.rpt]
+            set p [expr {$T * (1 - [get_property SLACK $path] / [get_property REQUIREMENT $path])}]
+            if {$p > $period} { set period $p }
+        }
+        lappend result $fpu $rpt $period
+        close_design
+    }
+    foreach {fpu rpt period} $result {
+        puts "\n== measure, FPU = $fpu: [format %.1f [expr {1000 / $period}]] MHz ([format %.2f $period] ns)"
+        echo_report $rpt
+    }
+}
+
 proc main {mode} {
     switch -- $mode {
-        check {
-            read_verilog [rtl_files]
-            read_xdc [constr_files]
-            synth_design -rtl -name rtl_check -top $::TOP -part $::PART
-            puts "\n== check: RTL elaborado sin errores"
-        }
-        sim { simulate }
+        check   { check }
+        sim     { simulate }
+        measure { measure }
         project {
             open_synced_project
             puts "\n== project: $::xpr"
@@ -184,7 +265,7 @@ proc main {mode} {
             }
         }
         default {
-            error "Modo desconocido '$mode'. Usa: check | sim | project | synth | impl | bit"
+            error "Modo desconocido '$mode'. Usa: check | sim | measure | project | synth | impl | bit"
         }
     }
 }

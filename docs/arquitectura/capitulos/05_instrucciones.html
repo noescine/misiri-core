@@ -1,0 +1,139 @@
+<h2 id="isa">5. El set de instrucciones</h2>
+<p>RISC-V es modular: hay una base y cada extensión agrega una familia. MISIRI implementa estas:</p>
+<tabla>
+Parte del estándar | Qué agrega | Instrucciones
+**RV32I** | La base: enteros de 32 bits, memoria y saltos | 40
+**M** | Multiplicar y dividir enteros | 8
+**Zicsr** | Leer y escribir los registros de control | 6
+**Modo máquina** | Volver de una trampa y esperar una interrupción | 2
+**Zfinx** | Punto flotante de 32 bits, sobre los mismos 32 registros que los enteros | 22
+</tabla>
+<p>Cualquier otra combinación de bits es una instrucción ilegal y produce una trampa: nada se ignora en silencio. La única que no necesita circuito propio es <code>fence</code>. Pide que los accesos anteriores a la memoria hayan terminado, y aquí siempre es cierto, porque cada uno termina en su ciclo.</p>
+<p>Zfinx es la extensión F sin su segundo juego de registros. La aritmética es la misma, pero los números se cargan, se copian y se guardan con las instrucciones de enteros. Así la FPU se agrega sin tocar los registros, la memoria ni el cambio de contexto.</p>
+
+<h3>Las siete formas</h3>
+<p>Todas miden 32 bits. El <code>opcode</code> y los números de registro están siempre en el mismo lugar, así que los registros se pueden leer antes de saber qué instrucción es. <span class="dato">Gris: qué operación es. Azul: registros. Naranja: inmediato.</span></p>
+<div class="forma"><p><strong>R</strong> · dos registros entran y uno sale: <code>add</code>, <code>mul</code>, <code>fadd.s</code></p>
+<campos def="funct7:7:fijo rs2:5:reg rs1:5:reg funct3:3:fijo rd:5:reg opcode:7:fijo"></campos></div>
+<div class="forma"><p><strong>R4</strong> · tres registros entran: solo las que multiplican y suman, como <code>fmadd.s</code></p>
+<campos def="rs3:5:reg fmt:2:fijo rs2:5:reg rs1:5:reg rm:3:fijo rd:5:reg opcode:7:fijo"></campos></div>
+<div class="forma"><p><strong>I</strong> · un registro y un número de 12 bits: <code>addi</code>, cargas, <code>jalr</code>. En las de CSR, el número dice qué CSR</p>
+<campos def="imm[11:0]:12:inm rs1:5:reg funct3:3:fijo rd:5:reg opcode:7:fijo"></campos></div>
+<div class="forma"><p><strong>S</strong> · almacenamientos: no hay <code>rd</code>, y su lugar lo ocupa parte del inmediato</p>
+<campos def="imm[11:5]:7:inm rs2:5:reg rs1:5:reg funct3:3:fijo imm[4:0]:5:inm opcode:7:fijo"></campos></div>
+<div class="forma"><p><strong>B</strong> · saltos condicionales: como la S, con alcance de ±4 KiB</p>
+<campos def="12:1:inm imm[10:5]:6:inm rs2:5:reg rs1:5:reg funct3:3:fijo imm[4:1]:4:inm 11:1:inm opcode:7:fijo"></campos></div>
+<div class="forma"><p><strong>U</strong> · un número de 20 bits que va a la parte alta: <code>lui</code>, <code>auipc</code></p>
+<campos def="imm[31:12]:20:inm rd:5:reg opcode:7:fijo"></campos></div>
+<div class="forma"><p><strong>J</strong> · <code>jal</code>: como la U, con alcance de ±1 MiB</p>
+<campos def="20:1:inm imm[10:1]:10:inm 11:1:inm imm[19:12]:8:inm rd:5:reg opcode:7:fijo"></campos></div>
+
+<h3 class="pagina">Cómo se arma el inmediato</h3>
+<p>Los pedazos parecen desordenados por una razón: cada bit de la instrucción va casi siempre al mismo lugar del inmediato, y el circuito es más chico. Arriba, el bit del inmediato; dentro, de qué bit de la instrucción sale. El tono claro repite el signo, que siempre es el bit 31, y el gris es un 0 fijo. La fila Z es el número de 5 bits de las instrucciones de CSR.</p>
+<figure><inmediatos></inmediatos></figure>
+
+<h3>Las 78 instrucciones</h3>
+<p><code>M[d]</code> es la memoria en la dirección <code>d</code>; (s) es con signo y (u), sin signo. La columna «Bits fijos» da <code>funct7</code>, <code>funct3</code> y <code>opcode</code>, los que distinguen a cada una.</p>
+<h4>Constantes y saltos</h4>
+<tabla clase="isa">
+Instrucción | Forma | Bits fijos | Ciclos | Qué hace
+<code>lui rd, imm</code> | U | <code>0110111</code> | 1 | rd = imm &lt;&lt; 12
+<code>auipc rd, imm</code> | U | <code>0010111</code> | 1 | rd = pc + (imm &lt;&lt; 12)
+<code>jal rd, imm</code> | J | <code>1101111</code> | 1 | rd = pc + 4; pc = pc + imm
+<code>jalr rd, imm(rs1)</code> | I | <code>000 1100111</code> | 1 | rd = pc + 4; pc = (rs1 + imm) con el bit 0 en 0
+<code>beq rs1, rs2, imm</code> | B | <code>000 1100011</code> | 1 | si rs1 = rs2, pc = pc + imm
+<code>bne rs1, rs2, imm</code> | B | <code>001 1100011</code> | 1 | si rs1 ≠ rs2, pc = pc + imm
+<code>blt rs1, rs2, imm</code> | B | <code>100 1100011</code> | 1 | si rs1 &lt; rs2 (s), pc = pc + imm
+<code>bge rs1, rs2, imm</code> | B | <code>101 1100011</code> | 1 | si rs1 ≥ rs2 (s), pc = pc + imm
+<code>bltu rs1, rs2, imm</code> | B | <code>110 1100011</code> | 1 | si rs1 &lt; rs2 (u), pc = pc + imm
+<code>bgeu rs1, rs2, imm</code> | B | <code>111 1100011</code> | 1 | si rs1 ≥ rs2 (u), pc = pc + imm
+</tabla>
+<h4>Memoria</h4>
+<tabla clase="isa">
+Instrucción | Forma | Bits fijos | Ciclos | Qué hace
+<code>lb rd, imm(rs1)</code> | I | <code>000 0000011</code> | 1 | rd = byte en M[rs1 + imm] (s)
+<code>lh rd, imm(rs1)</code> | I | <code>001 0000011</code> | 1 | rd = 16 bits en M[rs1 + imm] (s)
+<code>lw rd, imm(rs1)</code> | I | <code>010 0000011</code> | 1 | rd = 32 bits en M[rs1 + imm]
+<code>lbu rd, imm(rs1)</code> | I | <code>100 0000011</code> | 1 | rd = byte en M[rs1 + imm] (u)
+<code>lhu rd, imm(rs1)</code> | I | <code>101 0000011</code> | 1 | rd = 16 bits en M[rs1 + imm] (u)
+<code>sb rs2, imm(rs1)</code> | S | <code>000 0100011</code> | 1 | M[rs1 + imm] = 8 bits bajos de rs2
+<code>sh rs2, imm(rs1)</code> | S | <code>001 0100011</code> | 1 | M[rs1 + imm] = 16 bits bajos de rs2
+<code>sw rs2, imm(rs1)</code> | S | <code>010 0100011</code> | 1 | M[rs1 + imm] = rs2
+<code>fence</code> | I | <code>000 0001111</code> | 1 | Garantiza que los accesos anteriores ya terminaron
+</tabla>
+<h4>Enteros</h4>
+<tabla clase="isa">
+Instrucción | Forma | Bits fijos | Ciclos | Qué hace
+<code>addi rd, rs1, imm</code> | I | <code>000 0010011</code> | 1 | rd = rs1 + imm
+<code>slti rd, rs1, imm</code> | I | <code>010 0010011</code> | 1 | rd = 1 si rs1 &lt; imm (s); si no, 0
+<code>sltiu rd, rs1, imm</code> | I | <code>011 0010011</code> | 1 | rd = 1 si rs1 &lt; imm (u); si no, 0
+<code>xori rd, rs1, imm</code> | I | <code>100 0010011</code> | 1 | rd = rs1 XOR imm
+<code>ori rd, rs1, imm</code> | I | <code>110 0010011</code> | 1 | rd = rs1 OR imm
+<code>andi rd, rs1, imm</code> | I | <code>111 0010011</code> | 1 | rd = rs1 AND imm
+<code>slli rd, rs1, n</code> | I | <code>0000000 001 0010011</code> | 1 | rd = rs1 &lt;&lt; n
+<code>srli rd, rs1, n</code> | I | <code>0000000 101 0010011</code> | 1 | rd = rs1 &gt;&gt; n; entran ceros
+<code>srai rd, rs1, n</code> | I | <code>0100000 101 0010011</code> | 1 | rd = rs1 &gt;&gt; n; entra el signo
+<code>add rd, rs1, rs2</code> | R | <code>0000000 000 0110011</code> | 1 | rd = rs1 + rs2
+<code>sub rd, rs1, rs2</code> | R | <code>0100000 000 0110011</code> | 1 | rd = rs1 − rs2
+<code>sll rd, rs1, rs2</code> | R | <code>0000000 001 0110011</code> | 1 | rd = rs1 &lt;&lt; rs2[4:0]
+<code>slt rd, rs1, rs2</code> | R | <code>0000000 010 0110011</code> | 1 | rd = 1 si rs1 &lt; rs2 (s); si no, 0
+<code>sltu rd, rs1, rs2</code> | R | <code>0000000 011 0110011</code> | 1 | rd = 1 si rs1 &lt; rs2 (u); si no, 0
+<code>xor rd, rs1, rs2</code> | R | <code>0000000 100 0110011</code> | 1 | rd = rs1 XOR rs2
+<code>srl rd, rs1, rs2</code> | R | <code>0000000 101 0110011</code> | 1 | rd = rs1 &gt;&gt; rs2[4:0]; entran ceros
+<code>sra rd, rs1, rs2</code> | R | <code>0100000 101 0110011</code> | 1 | rd = rs1 &gt;&gt; rs2[4:0]; entra el signo
+<code>or rd, rs1, rs2</code> | R | <code>0000000 110 0110011</code> | 1 | rd = rs1 OR rs2
+<code>and rd, rs1, rs2</code> | R | <code>0000000 111 0110011</code> | 1 | rd = rs1 AND rs2
+</tabla>
+<h4>Multiplicar y dividir</h4>
+<tabla clase="isa">
+Instrucción | Forma | Bits fijos | Ciclos | Qué hace
+<code>mul rd, rs1, rs2</code> | R | <code>0000001 000 0110011</code> | 1 | rd = 32 bits bajos de rs1 × rs2
+<code>mulh rd, rs1, rs2</code> | R | <code>0000001 001 0110011</code> | 1 | rd = 32 bits altos de rs1 (s) × rs2 (s)
+<code>mulhsu rd, rs1, rs2</code> | R | <code>0000001 010 0110011</code> | 1 | rd = 32 bits altos de rs1 (s) × rs2 (u)
+<code>mulhu rd, rs1, rs2</code> | R | <code>0000001 011 0110011</code> | 1 | rd = 32 bits altos de rs1 (u) × rs2 (u)
+<code>div rd, rs1, rs2</code> | R | <code>0000001 100 0110011</code> | 6 | rd = cociente (s), recortado hacia cero
+<code>divu rd, rs1, rs2</code> | R | <code>0000001 101 0110011</code> | 6 | rd = cociente (u)
+<code>rem rd, rs1, rs2</code> | R | <code>0000001 110 0110011</code> | 6 | rd = residuo (s), con el signo de rs1
+<code>remu rd, rs1, rs2</code> | R | <code>0000001 111 0110011</code> | 6 | rd = residuo (u)
+</tabla>
+<h4>Sistema y registros de control</h4>
+<tabla clase="isa">
+Instrucción | Forma | Bits fijos | Ciclos | Qué hace
+<code>ecall</code> | I | toda: <code>00000073</code> | 1 | Trampa con causa 11
+<code>ebreak</code> | I | toda: <code>00100073</code> | 1 | Trampa con causa 3
+<code>mret</code> | I | toda: <code>30200073</code> | 1 | Vuelve de una trampa: pc = mepc
+<code>wfi</code> | I | toda: <code>10500073</code> | 1 | Espera a que haya una interrupción pendiente; un ciclo si ya la hay
+<code>csrrw rd, csr, rs1</code> | I | <code>001 1110011</code> | 1 | rd = csr; csr = rs1
+<code>csrrs rd, csr, rs1</code> | I | <code>010 1110011</code> | 1 | rd = csr; pone en 1 los bits de rs1
+<code>csrrc rd, csr, rs1</code> | I | <code>011 1110011</code> | 1 | rd = csr; pone en 0 los bits de rs1
+<code>csrrwi rd, csr, n</code> | I | <code>101 1110011</code> | 1 | Como csrrw, con un número de 5 bits
+<code>csrrsi rd, csr, n</code> | I | <code>110 1110011</code> | 1 | Como csrrs, con un número de 5 bits
+<code>csrrci rd, csr, n</code> | I | <code>111 1110011</code> | 1 | Como csrrc, con un número de 5 bits
+</tabla>
+<h4>Punto flotante de 32 bits</h4>
+<p>En las que redondean, <code>rm</code> ocupa el lugar de <code>funct3</code> y elige cómo. Las que solo tienen un operando usan el campo <code>rs2</code> para distinguirse.</p>
+<tabla clase="isa">
+Instrucción | Forma | Bits fijos | Ciclos | Qué hace
+<code>fmadd.s rd, rs1, rs2, rs3</code> | R4 | <code>00 rm 1000011</code> | 2 | rd = (rs1 × rs2) + rs3
+<code>fmsub.s rd, rs1, rs2, rs3</code> | R4 | <code>00 rm 1000111</code> | 2 | rd = (rs1 × rs2) − rs3
+<code>fnmsub.s rd, rs1, rs2, rs3</code> | R4 | <code>00 rm 1001011</code> | 2 | rd = −(rs1 × rs2) + rs3
+<code>fnmadd.s rd, rs1, rs2, rs3</code> | R4 | <code>00 rm 1001111</code> | 2 | rd = −(rs1 × rs2) − rs3
+<code>fadd.s rd, rs1, rs2</code> | R | <code>0000000 rm 1010011</code> | 2 | rd = rs1 + rs2
+<code>fsub.s rd, rs1, rs2</code> | R | <code>0000100 rm 1010011</code> | 2 | rd = rs1 − rs2
+<code>fmul.s rd, rs1, rs2</code> | R | <code>0001000 rm 1010011</code> | 2 | rd = rs1 × rs2
+<code>fdiv.s rd, rs1, rs2</code> | R | <code>0001100 rm 1010011</code> | 6 | rd = rs1 ÷ rs2
+<code>fsqrt.s rd, rs1</code> | R | <code>0101100 00000 rm 1010011</code> | 6 | rd = raíz cuadrada de rs1
+<code>fcvt.s.w rd, rs1</code> | R | <code>1101000 00000 rm 1010011</code> | 2 | rd = el entero rs1 (s), como flotante
+<code>fcvt.s.wu rd, rs1</code> | R | <code>1101000 00001 rm 1010011</code> | 2 | rd = el entero rs1 (u), como flotante
+<code>fcvt.w.s rd, rs1</code> | R | <code>1100000 00000 rm 1010011</code> | 1 | rd = el flotante rs1, como entero (s)
+<code>fcvt.wu.s rd, rs1</code> | R | <code>1100000 00001 rm 1010011</code> | 1 | rd = el flotante rs1, como entero (u)
+<code>fsgnj.s rd, rs1, rs2</code> | R | <code>0010000 000 1010011</code> | 1 | rd = rs1 con el signo de rs2
+<code>fsgnjn.s rd, rs1, rs2</code> | R | <code>0010000 001 1010011</code> | 1 | rd = rs1 con el signo contrario al de rs2
+<code>fsgnjx.s rd, rs1, rs2</code> | R | <code>0010000 010 1010011</code> | 1 | rd = rs1 con el XOR de los dos signos
+<code>fmin.s rd, rs1, rs2</code> | R | <code>0010100 000 1010011</code> | 1 | rd = el menor
+<code>fmax.s rd, rs1, rs2</code> | R | <code>0010100 001 1010011</code> | 1 | rd = el mayor
+<code>feq.s rd, rs1, rs2</code> | R | <code>1010000 010 1010011</code> | 1 | rd = 1 si rs1 = rs2; si no, 0
+<code>flt.s rd, rs1, rs2</code> | R | <code>1010000 001 1010011</code> | 1 | rd = 1 si rs1 &lt; rs2; si no, 0
+<code>fle.s rd, rs1, rs2</code> | R | <code>1010000 000 1010011</code> | 1 | rd = 1 si rs1 ≤ rs2; si no, 0
+<code>fclass.s rd, rs1</code> | R | <code>1110000 00000 001 1010011</code> | 1 | rd = de qué clase es rs1, un bit por clase
+</tabla>

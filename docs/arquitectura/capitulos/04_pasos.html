@@ -1,0 +1,107 @@
+<h2 id="pasos">4. Una instrucción, paso a paso</h2>
+<p>Siete instrucciones, una por cada tipo de recorrido. En naranja, lo que cada una usa; los números del dibujo son los de la tabla. Los valores salen de simular este programa en <code>misiri_soc</code> y están en hexadecimal, salvo los que llevan signo.</p>
+
+<h3>Sumar dos registros: <code>add x3, x1, x2</code></h3>
+<p>Está en la dirección <code>100</code>. Antes: <code>x1</code> = 5 y <code>x2</code> = 10.</p>
+<campos def="funct7:7:fijo rs2=x2:5:reg rs1=x1:5:reg funct3:3:fijo rd=x3:5:reg opcode:7:fijo" valor="002081b3"></campos>
+<figure><camino titulo="Recorrido de add" activo="pc_reg i_addr imem instr decode indices regfile rs1 rs1_alu rs2 rs2_b mux_b b alu alu_y mux_wb rd pc_mux pc pc_next" pasos="imem.t150 decode.l60 regfile.t100 alu.t20 mux_wb.r regfile.l130"></camino></figure>
+<tabla clase="pasos">
+# | Dónde | Qué pasa | Valores
+1 | <code>imem</code> | Entrega la instrucción al empezar el ciclo | <code>i_rdata</code> = <code>002081b3</code>
+2 | <code>decode</code> | Es una suma entre registros: el operando B es <code>rs2</code> y el resultado saldrá de la ALU | <code>alu_op</code> = 0000, <code>alu_src</code> = 0, <code>wb_sel</code> = 0, <code>extra</code> = 0
+3 | <code>regfile_32x32</code> | Entrega los dos operandos | <code>rs1_data</code> = 5, <code>rs2_data</code> = 10
+4 | <code>alu</code> | Suma | <code>result</code> = <code>0000000f</code>
+5 | Multiplexor WB | Deja pasar el resultado de la ALU | <code>rd_data</code> = <code>0000000f</code>
+6 | Subida del reloj | Se guarda el registro. A la vez avanza el PC y llega la instrucción siguiente | <code>x3</code> = 15, <code>pc</code> = <code>104</code>
+</tabla>
+
+<h3 class="pagina">Cargar un byte: <code>lb x5, 3(x6)</code></h3>
+<p>Lee un byte y le extiende el signo. Antes: <code>x6</code> = <code>10000000</code>, donde empieza <code>dmem</code>, y ahí está la palabra <code>80ff7f01</code>.</p>
+<campos def="imm[11:0]=3:12:inm rs1=x6:5:reg funct3:3:fijo rd=x5:5:reg opcode:7:fijo" valor="00330283"></campos>
+<figure><camino titulo="Recorrido de lb" activo="pc_reg i_addr imem instr decode indices offset regfile rs1 rs1_agu agu addr lsu d_bus reparto a_dmem dmem de_dmem d_rdata load mux_wb rd pc_mux pc pc_next" pasos="imem.t150 decode.l60 regfile.t100 agu.t20 lsu.l20 dmem.l lsu.r60 mux_wb.r regfile.l130"></camino></figure>
+<tabla clase="pasos">
+# | Dónde | Qué pasa | Valores
+1 | <code>imem</code> | Entrega la instrucción | <code>i_rdata</code> = <code>00330283</code>
+2 | <code>decode</code> | Es una carga de un byte con signo | <code>mem_read</code> = 1, <code>mem_size</code> = 0, <code>mem_signed</code> = 1, <code>offset</code> = <code>003</code>
+3 | <code>regfile_32x32</code> | Entrega la base | <code>rs1_data</code> = <code>10000000</code>
+4 | <code>agu</code> | Suma base y desplazamiento | <code>addr</code> = <code>10000003</code>
+5 | <code>lsu</code> | Pide la palabra que contiene ese byte | <code>d_addr</code> = <code>10000000</code>, <code>d_req</code> = 1, <code>d_we</code> = 0000
+6 | Bajada del reloj | <code>dmem</code> entrega la palabra completa | <code>d_rdata</code> = <code>80ff7f01</code>
+7 | <code>lsu</code> | Toma el byte 3, <code>80</code>, y repite su signo hacia arriba | <code>load_data</code> = <code>ffffff80</code>
+8 | Multiplexor WB | Deja pasar el dato de memoria | <code>wb_sel</code> = 1
+9 | Subida del reloj | Se guarda el registro | <code>x5</code> = −128, <code>pc</code> = <code>108</code>
+</tabla>
+
+<h3 class="pagina">Guardar dos bytes: <code>sh x7, 2(x6)</code></h3>
+<p>Escribe los 16 bits bajos de un registro en la mitad alta de la misma palabra, sin tocar la otra mitad. Antes: <code>x7</code> = <code>1234abcd</code>.</p>
+<campos def="imm[11:5]:7:inm rs2=x7:5:reg rs1=x6:5:reg funct3:3:fijo imm[4:0]=2:5:inm opcode:7:fijo" valor="00731123"></campos>
+<figure><camino titulo="Recorrido de sh" activo="pc_reg i_addr imem instr decode indices offset regfile rs1 rs1_agu rs2 rs2_t store agu addr lsu d_bus reparto a_dmem dmem pc_mux pc pc_next" pasos="imem.t150 decode.l60 regfile.t100 agu.t20 lsu.l20 dmem.l imem.l34"></camino></figure>
+<tabla clase="pasos">
+# | Dónde | Qué pasa | Valores
+1 | <code>imem</code> | Entrega la instrucción | <code>i_rdata</code> = <code>00731123</code>
+2 | <code>decode</code> | Es un almacenamiento de media palabra; junta los dos pedazos del desplazamiento | <code>mem_write</code> = 1, <code>mem_size</code> = 1, <code>offset</code> = <code>002</code>, <code>reg_write</code> = 0
+3 | <code>regfile_32x32</code> | Entrega la base y el dato | <code>rs1_data</code> = <code>10000000</code>, <code>rs2_data</code> = <code>1234abcd</code>
+4 | <code>agu</code> | Calcula la dirección | <code>addr</code> = <code>10000002</code>
+5 | <code>lsu</code> | Repite los 16 bits en las dos mitades y marca cuáles bytes valen | <code>d_wdata</code> = <code>abcdabcd</code>, <code>d_we</code> = 1100
+6 | Subida del reloj | <code>dmem</code> escribe solo los bytes marcados | <code>80ff7f01</code> pasa a <code>abcd7f01</code>
+7 | La misma subida | <code>imem</code> entrega la instrucción siguiente | <code>pc</code> = <code>10c</code>
+</tabla>
+<p>Los pasos 6 y 7 ocurren en el mismo instante, por buses distintos.</p>
+
+<h3 class="pagina">Saltar si es menor: <code>blt x8, x9, +16</code></h3>
+<p>Está en la dirección <code>110</code>. Antes: <code>x8</code> = −3 y <code>x9</code> = 5.</p>
+<campos def="imm[12,10:5]:7:inm rs2=x9:5:reg rs1=x8:5:reg funct3:3:fijo imm[4:1,11]:5:inm opcode:7:fijo" valor="00944863"></campos>
+<figure><camino titulo="Recorrido de blt" activo="pc_reg i_addr imem instr decode imm_gen imm imm_pc indices regfile rs1 rs1_alu rs2 rs2_b mux_b b alu flags branch_unit taken pc_mux pc pc_next" pasos="imem.t150 decode.l60 regfile.t100 alu.t20 branch_unit.l5 pc_mux.l80 pc_reg.l30"></camino></figure>
+<tabla clase="pasos">
+# | Dónde | Qué pasa | Valores
+1 | <code>imem</code> | Entrega la instrucción | <code>i_rdata</code> = <code>00944863</code>
+2 | <code>decode</code>, <code>imm_gen</code> | Es un salto «menor que, con signo»; arma la distancia | <code>is_branch</code> = 1, <code>branch_type</code> = 100, <code>imm</code> = 16
+3 | <code>regfile_32x32</code> | Entrega lo que se compara | <code>rs1_data</code> = −3, <code>rs2_data</code> = 5
+4 | <code>alu</code> | Resta y deduce las comparaciones | <code>eq</code> = 0, <code>lt</code> = 1, <code>ltu</code> = 0
+5 | <code>branch_unit</code> | Elige <code>lt</code>: el salto se toma | <code>branch_taken</code> = 1
+6 | <code>pc_mux</code> | La siguiente es PC + distancia | <code>pc_next</code> = <code>110</code> + <code>10</code> = <code>120</code>
+7 | Subida del reloj | El PC y la instrucción de destino llegan juntos | <code>pc</code> = <code>120</code>
+</tabla>
+<p><code>imem</code> recibe la dirección ya decidida, así que nunca carga una instrucción equivocada: saltar no cuesta ciclos. <code>ltu</code> vale 0 porque, sin signo, <code>fffffffd</code> es un número enorme.</p>
+
+<h3 class="pagina">Dividir: <code>div x10, x11, x12</code></h3>
+<p>Tarda seis ciclos. Antes: <code>x11</code> = −100 y <code>x12</code> = 7.</p>
+<campos def="funct7:7:fijo rs2=x12:5:reg rs1=x11:5:reg funct3:3:fijo rd=x10:5:reg opcode:7:fijo" valor="02c5c533"></campos>
+<figure><camino titulo="Recorrido de div" activo="pc_reg i_addr imem instr decode indices extra sequencer step last regfile rs1 rs1_div rs2 rs2_t rs2_div divider div_y mux_wb rd pc_mux pc pc_next" pasos="decode.l60 regfile.t100 sequencer.l27 divider.t20 mux_wb.r regfile.l130"></camino></figure>
+<tabla clase="pasos">
+# | Dónde | Qué pasa | Valores
+1 | <code>decode</code> | Es una división con signo: pide 5 ciclos además del primero | <code>extra</code> = 5, <code>wb_sel</code> = 6
+2 | <code>regfile_32x32</code> | Entrega los operandos durante los seis ciclos | <code>rs1_data</code> = −100, <code>rs2_data</code> = 7
+3 | <code>sequencer</code> | Cuenta de 0 a 5. Hasta el último, el PC no avanza | <code>step</code> = 0 … 5
+4 | <code>divider</code> | Ciclo 0: quita los signos. Ciclos 1 a 4: ocho bits del cociente en cada uno. Ciclo 5: devuelve el signo | <code>quo</code> = <code>0000000e</code> (14), <code>rem</code> = 2
+5 | Multiplexor WB | Deja pasar el resultado | <code>rd_data</code> = <code>fffffff2</code>
+6 | Subida del reloj | Con <code>last</code> en 1, se guarda y se sigue | <code>x10</code> = −14, <code>pc</code> = <code>124</code>
+</tabla>
+
+<h3 class="pagina">Multiplicar y sumar en punto flotante: <code>fmadd.s x16, x13, x14, x15</code></h3>
+<p>Calcula <code>x13</code> × <code>x14</code> + <code>x15</code> con un solo redondeo. Tarda dos ciclos. Antes: 1.5, 2.25 y −0.5.</p>
+<campos def="rs3=x15:5:reg fmt:2:fijo rs2=x14:5:reg rs1=x13:5:reg rm:3:fijo rd=x16:5:reg opcode:7:fijo" valor="78e6f843"></campos>
+<figure><camino titulo="Recorrido de fmadd.s" activo="pc_reg i_addr imem instr decode indices extra sequencer last regfile rs1 rs1_fpu rs2 rs2_t rs2_fpu rs3 fpu fpu_y mux_wb rd pc_mux pc pc_next" pasos="decode.l60 regfile.t100 fpu.t20 fpu.r10 mux_wb.r regfile.l130"></camino></figure>
+<tabla clase="pasos">
+# | Dónde | Qué pasa | Valores
+1 | <code>decode</code> | Tres operandos; un ciclo además del primero. El redondeo <code>rm</code> = 111 significa «el de <code>frm</code>» | <code>fp_op</code> = 000000, <code>fp_rm</code> = 0, <code>extra</code> = 1
+2 | <code>regfile_32x32</code> | Es la única familia que usa la tercera lectura | <code>3fc00000</code>, <code>40100000</code>, <code>bf000000</code>
+3 | <code>fpu</code>, ciclo 0 | Multiplica y suma sin redondear nada; el valor exacto queda en un registro | 3.375 − 0.5 = 2.875
+4 | <code>fpu</code>, ciclo 1 | Normaliza, redondea y empaca. Aquí cabe exacto y no levanta ninguna bandera | <code>result</code> = <code>40380000</code>, <code>flags</code> = 00000
+5 | Multiplexor WB | Deja pasar el resultado de la FPU | <code>wb_sel</code> = 7
+6 | Subida del reloj | Se guarda el registro | <code>x16</code> = 2.875, <code>pc</code> = <code>128</code>
+</tabla>
+
+<h3 class="pagina">Llamar al sistema: <code>ecall</code></h3>
+<p>Es una trampa a propósito. Las interrupciones y los errores siguen el mismo recorrido. Antes: <code>mtvec</code> = <code>180</code>.</p>
+<campos def="000000000000:12:fijo 00000:5:fijo 000:3:fijo 00000:5:fijo opcode:7:fijo" valor="00000073"></campos>
+<figure><camino titulo="Recorrido de ecall" activo="pc_reg i_addr imem instr decode control trap_unit irq causa csr_file trap_vector pc_mux pc pc_next" pasos="decode.l60 trap_unit.t20 csr_file.t20 pc_mux.l80 pc_reg.l30"></camino></figure>
+<tabla clase="pasos">
+# | Dónde | Qué pasa | Valores
+1 | <code>decode</code> | Reconoce la instrucción | <code>is_ecall</code> = 1
+2 | <code>trap_unit</code> | Declara la trampa y su causa. Desde ese momento la instrucción no puede escribir nada | <code>trap</code> = 1, <code>cause</code> = 11
+3 | <code>csr_file</code> | En la subida del reloj guarda dónde fue y por qué, y apaga las interrupciones | <code>mepc</code> = <code>128</code>, <code>mcause</code> = 11, <code>mstatus.MIE</code> = 0
+4 | <code>pc_mux</code> | La trampa tiene prioridad sobre cualquier otra dirección | <code>trap_vector</code> = <code>180</code>
+5 | Subida del reloj | Empieza el manejador | <code>pc</code> = <code>180</code>
+</tabla>
+<p>Al terminar, el manejador ejecuta <code>mret</code>, que hace el camino inverso: <code>pc_mux</code> elige <code>mepc</code> y <code>mstatus</code> recupera lo que tenía. La sección 7 explica el mecanismo completo.</p>

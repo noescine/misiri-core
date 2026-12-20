@@ -1,87 +1,83 @@
 `timescale 1ns / 1ps
-`ifndef MISIRI_MEMORY_CONTROLLER_V
-`define MISIRI_MEMORY_CONTROLLER_V
-
-// Memory controller simple y síncrono
-// - Region IMEM: 0x0000 .. 0x1FFF  (8192 bytes -> 2048 words)
-// - Region DMEM: 0x2000 .. 0x23FF  (1024 bytes -> 256 words)
-// - mem_read: LOAD request (only valid for DMEM reads)  -- controller decide region
-// - mem_write: STORE request (only for DMEM) with byte enables from size+addr
-// - rdata: registered read data (returned next cycle)
-
-module memory_controller (
+// -----------------------------------------------------------------------------
+// memory_controller: conecta los dos buses del núcleo con las memorias y con el bus externo.
+//
+// Los dos lados trabajan a la vez y nunca se estorban, porque cada uno usa un puerto
+// distinto. En el flanco de subida que termina una instrucción, dmem escribe su dato y
+// imem toma la dirección de la siguiente.
+//
+//   0x0000_0000   imem: programa y constantes; desde el bus de datos, solo lectura
+//   0x1000_0000   dmem: datos
+//   0x2000_0000   bus externo, hasta 0x2FFF_FFFF
+//
+// Cualquier otra dirección es un error, que el núcleo convierte en una trampa.
+// -----------------------------------------------------------------------------
+module memory_controller #(
+    parameter IMEM_WORDS = 16384,      // Potencias de 2
+    parameter DMEM_WORDS = 16384,
+    parameter IMEM_FILE  = ""
+)(
     input  wire        clk,
-    input  wire [31:0] addr,       // byte address (core space)
-    input  wire [31:0] wdata,      // data to write (word aligned)
-    input  wire        mem_read,   // load request (DMEM)
-    input  wire        mem_write,  // store request (DMEM)
-    input  wire [1:0]  size,       // 00=byte,01=half,10=word (affects write BE)
-    output reg  [31:0] rdata       // registered output (available next cycle)
+
+    // Bus de instrucciones
+    input  wire [31:2] i_addr,         // La de la siguiente instrucción
+    input  wire        i_req,
+    output wire [31:0] i_rdata,
+    output reg         i_err,
+
+    // Bus de datos
+    input  wire [31:2] d_addr,
+    input  wire [31:0] d_wdata,
+    input  wire [3:0]  d_we,
+    input  wire        d_req,
+    output wire [31:0] d_rdata,
+    output wire        d_err,
+
+    // Bus externo: lo que se lea debe llegar en el mismo ciclo
+    output wire [27:2] x_addr,
+    output wire [31:0] x_wdata,
+    output wire [3:0]  x_we,
+    output wire        x_req,
+    input  wire [31:0] x_rdata
 );
+    localparam IW = $clog2(IMEM_WORDS);
+    localparam DW = $clog2(DMEM_WORDS);
 
-    // address ranges (byte)
-    localparam IMEM_LIMIT = 32'h00002000; // 8192
-    localparam DMEM_BASE  = 32'h00002000; // start of DMEM
-    localparam DMEM_LIMIT = 32'h00002400; // 9216
+    // ---- Lado de instrucciones
+    always @(posedge clk) if (i_req) i_err <= |i_addr[31:IW+2];
 
-    wire is_imem = (addr < IMEM_LIMIT);
-    wire is_dmem = (addr >= DMEM_BASE) && (addr < DMEM_LIMIT);
+    // ---- Lado de datos
+    wire in_imem = ~|d_addr[31:IW+2];
+    wire in_dmem = (d_addr[31:28] == 4'h1) & ~|d_addr[27:DW+2];
+    wire in_ext  = (d_addr[31:28] == 4'h2);
+    wire reading = ~|d_we;
 
-    // IMEM instance
-    wire [31:0] imem_rdata;
-    imem u_imem (
-        .clk(clk),
-        .addr(addr),    // imem takes full byte addr; it uses [11:2]
-        .rdata(imem_rdata)
+    assign d_err = d_req & ~((in_imem & reading) | in_dmem | in_ext);
+
+    wire [31:0] imem_data, dmem_data;
+    assign d_rdata = in_dmem ? dmem_data : in_ext ? x_rdata : imem_data;
+
+    imem #(.WORDS(IMEM_WORDS), .FILE(IMEM_FILE)) u_imem (
+        .clk     (clk),
+        .i_en    (i_req),
+        .i_index (i_addr[IW+1:2]),
+        .i_rdata (i_rdata),
+        .d_en    (d_req),
+        .d_index (d_addr[IW+1:2]),
+        .d_rdata (imem_data)
     );
 
-    // DMEM instance -- provide offset inside DMEM (0 .. 1023 bytes)
-    wire [31:0] dmem_addr_off;
-    assign dmem_addr_off = addr - DMEM_BASE;
-    
-    wire [9:0] dmem_word_idx; // 256 words
-    assign dmem_word_idx = dmem_addr_off[11:2];
-    
-
-    // form byte-enable for writes based on size and addr[1:0]
-    reg [3:0] be;
-    always @(*) begin
-        be = 4'b0000;
-        if (mem_write && is_dmem) begin
-            case (size)
-                2'b10: be = 4'b1111; // SW
-                2'b01: begin // SH
-                    if (addr[1] == 1'b0) be = 4'b0011; else be = 4'b1100;
-                end
-                2'b00: begin // SB
-                    case (addr[1:0])
-                        2'b00: be = 4'b0001;
-                        2'b01: be = 4'b0010;
-                        2'b10: be = 4'b0100;
-                        2'b11: be = 4'b1000;
-                    endcase
-                end
-                default: be = 4'b1111;
-            endcase
-        end
-    end
-
-    dmem u_dmem (
-        .clk(clk),
-        .we(mem_write && is_dmem),
-        .be(be),
-        .addr(dmem_word_idx),
-        .wdata(wdata),
-        .rdata(dmem_rdata)
+    dmem #(.WORDS(DMEM_WORDS)) u_dmem (
+        .clk      (clk),
+        .index    (d_addr[DW+1:2]),
+        .read_en  (d_req),
+        .rdata    (dmem_data),
+        .write_en (d_we & {4{in_dmem}}),
+        .wdata    (d_wdata)
     );
 
-    // registered multiplex: IMEM has priority for fetch (when addr in imem)
-    always @(posedge clk) begin
-        if (is_imem) rdata <= imem_rdata;
-        else if (is_dmem) rdata <= dmem_rdata;
-        else rdata <= 32'd0;
-    end
-
+    assign x_addr  = d_addr[27:2];
+    assign x_wdata = d_wdata;
+    assign x_we    = d_we & {4{in_ext}};
+    assign x_req   = d_req & in_ext;
 endmodule
-
-`endif

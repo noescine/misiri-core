@@ -1,0 +1,108 @@
+<h2 id="flotante">8. Cómo se calcula en punto flotante</h2>
+<p>Un flotante es notación científica en binario: un signo, un número que empieza con 1 y una potencia de 2. En 32 bits caben 24 bits de precisión, unas siete cifras decimales, y tamaños de 10<sup>−38</sup> a 10<sup>38</sup>. La regla de IEEE 754 es simple de decir: <strong>el resultado es el exacto, redondeado una sola vez</strong>. Casi todo el circuito existe para cumplirla.</p>
+
+<h3>Qué guarda un flotante</h3>
+<campos min="3" def="signo:1:fijo exponente:8:reg fracción:23:inm" valor="40380000"></campos>
+<p>Vale 1.fracción × 2<sup>exponente − 127</sup>. Aquí el exponente es 128 y la fracción empieza con 0111: 1.0111 en binario por 2<sup>1</sup> es 10.111, o sea 2.875. El primer 1 no se guarda, porque siempre está.</p>
+<p>La distancia entre un flotante y el siguiente crece con el número, y por eso casi toda cuenta necesita redondear:</p>
+<tabla clase="mitad">
+Cerca de | El siguiente flotante está a
+1 | 0.00000012
+1,000 | 0.00006
+16,777,216 | 2: los enteros impares ya no existen
+</tabla>
+
+<h3>Sumar y multiplicar: primero, el valor exacto</h3>
+<p>Una sola operación, a × b + c, sirve para sumar, restar y multiplicar. El dibujo, a escala, sigue el ejemplo de la sección 4: 1.5 × 2.25 − 0.5.</p>
+<figure><esquema titulo="Recorrido de a por b más c por la casilla de 77 bits">
+texto 0 10 "1. Las dos partes entran en una casilla de 77 bits: c arriba; el producto, siempre en el mismo lugar" inicio
+caja c1 0 18 228 28 "c: 24 bits" nucleo
+caja h1 228 18 19 28 "" alrededor
+caja p1 247 18 456 28 "a × b: 48 bits" alrededor
+caja z1 703 18 28.5 28 "" alrededor
+texto 20 74 "2. c baja hasta que cada lugar vale lo mismo en los dos; aquí, 29 lugares" inicio
+caja p2 247 82 456 28 "a × b" alrededor
+caja c2 275.5 114 228 28 "c" nucleo
+cable c1.b8 c2.l14
+texto 0 170 "3. Se suman o se restan completos" inicio
+caja r3 256.5 178 475 28 "el valor exacto" alrededor
+texto 0 234 "4. Sube hasta que su primer 1 queda arriba; aquí, 27 lugares, y el exponente baja lo mismo" inicio
+caja m4 0 242 228 28 "los 24 bits que quedan" nucleo
+caja g4 228 242 9.5 28 "" alrededor
+caja q4 237.5 242 9.5 28 "" alrededor
+caja s4 247 242 484.5 28 "lo demás" alrededor
+texto 233 284 "g"
+texto 243 284 "r"
+texto 489 284 "s: ¿hay algún 1 aquí?"
+</esquema></figure>
+<p>Con los números del ejemplo, estos son los lugares de en medio de la casilla:</p>
+<tabla clase="num">
+Lugar de la casilla | 50 | 49 | 48 | 47 | 46 | 45
+Cuánto vale | 4 | 2 | 1 | 1/2 | 1/4 | 1/8
+1.5 × 2.25 = 3.375 | 0 | 1 | 1 | 0 | 1 | 1
+c = 0.5, después de bajar 29 lugares | 0 | 0 | 0 | 1 | 0 | 0
+La resta: 2.875 | 0 | 1 | 0 | 1 | 1 | 1
+</tabla>
+<p>El primer 1 quedó en el lugar 49, y 76 − 49 = 27. El exponente de la casilla era 127 + 128 − 100 = 155; al subir 27 lugares queda en 128, y sale <code>40380000</code>.</p>
+<p>Si c es muchísimo menor que el producto, baja hasta salirse por la derecha; entonces solo se recuerda si era distinto de 0. Si es muchísimo mayor, se queda arriba y manda su exponente. Los tres lugares de abajo dan margen para redondear bien cuando un factor es subnormal.</p>
+
+<h3>Por qué importa redondear una sola vez</h3>
+<p>Con a = 1 + 2<sup>−12</sup>, el valor exacto de a × a − 1 es 2<sup>−11</sup> + 2<sup>−24</sup>.</p>
+<tabla>
+Cómo se calcula | Resultado | Ciclos
+<code>fmul.s</code> y luego <code>fadd.s</code> | 2<sup>−11</sup>: la multiplicación ya había perdido el último bit (<code>3a000000</code>) | 4
+<code>fmadd.s</code> | 2<sup>−11</sup> + 2<sup>−24</sup>, exacto (<code>3a000400</code>) | 2
+</tabla>
+
+<h3>Redondear</h3>
+<p>De la casilla se quedan 24 bits. Para decidir si al último se le suma 1 bastan tres datos de lo que se pierde: el primer bit, <code>g</code>; el segundo, <code>r</code>; y si hay algún 1 después, <code>s</code>. Con <code>g</code> = 0 se pierde menos de la mitad; con <code>g</code> = 1 y lo demás en 0, justo la mitad; con <code>g</code> = 1 y algo más, más de la mitad.</p>
+<p>Los cinco modos del estándar, con los mismos tres números:</p>
+<tabla>
+Modo | 1 ÷ 3 | −1 ÷ 3 | 16,777,217 como flotante
+Al más cercano; en empate, al par | <code>3eaaaaab</code> | <code>beaaaaab</code> | 16,777,216
+Hacia cero | <code>3eaaaaaa</code> | <code>beaaaaaa</code> | 16,777,216
+Hacia abajo | <code>3eaaaaaa</code> | <code>beaaaaab</code> | 16,777,216
+Hacia arriba | <code>3eaaaaab</code> | <code>beaaaaaa</code> | 16,777,218
+Al más cercano; en empate, lejos de cero | <code>3eaaaaab</code> | <code>beaaaaab</code> | 16,777,218
+</tabla>
+<p>El último número cae justo a la mitad entre dos flotantes: por eso los dos modos «al más cercano» no coinciden. El modo viene en la instrucción, o ella pide el que diga <code>frm</code>, que es lo que el compilador hace en casi todas.</p>
+
+<h3>Dividir y sacar raíz</h3>
+<p>No hay una cuenta directa: los bits del resultado salen uno tras otro, de arriba hacia abajo, como en la división a mano. Antes se separa lo fácil. En la división, los signos se combinan y los exponentes se restan; en la raíz, el exponente se divide entre 2. Solo las mantisas pasan por el ciclo largo.</p>
+<tabla>
+ | División | Raíz
+Quién la hace | <code>divider</code>, el mismo de los enteros | <code>fpu_sqrt</code>
+Primer ciclo | Prepara las mantisas para que empiecen con 1 | Lo mismo, y saca el primer bit
+Ciclos 2 a 5 | 8 bits del cociente en cada uno | 6 bits de la raíz en cada uno
+Bits que entrega | 32, de los que se usan 24 y los de redondear | 25: los 24 y <code>g</code>
+Para <code>s</code> | Si sobró residuo | Si sobró residuo
+Último ciclo | Redondea y empaca | Redondea y empaca
+</tabla>
+
+<h3 class="pagina">Casos especiales y banderas</h3>
+<p>Nada de esto detiene el programa. El resultado es el que pide el estándar y <code>fflags</code> recuerda qué pasó. Valores de la simulación:</p>
+<tabla>
+Operación | Resultado | Qué es | Banderas
+1 ÷ 0 | <code>7f800000</code> | Infinito | DZ
+0 ÷ 0 | <code>7fc00000</code> | NaN, «no es un número» | NV
+√−1 | <code>7fc00000</code> | NaN | NV
+∞ − ∞ | <code>7fc00000</code> | NaN | NV
+El mayor × 2 | <code>7f800000</code> | Infinito | OF, NX
+1 ÷ ∞ | <code>00000000</code> | Cero, exacto | ninguna
+El menor normal ÷ 2 | <code>00400000</code> | Subnormal, exacto | ninguna
+El menor normal ÷ 3 | <code>002aaaab</code> | Subnormal, redondeado | UF, NX
+0.1 + 0.2 | <code>3e99999a</code> | 0.3, redondeado | NX
+3,000,000,000 como entero con signo | <code>7fffffff</code> | El mayor que cabe | NV
+</tabla>
+<tabla>
+Bandera | Se levanta cuando
+**NV**, inválida | La cuenta no tiene sentido, el entero no cabe, o se usó un NaN que señala
+**DZ**, división entre cero | Un número distinto de 0 se dividió entre 0
+**OF**, desborde | El resultado es mayor que el mayor flotante
+**UF**, subdesborde | El resultado es más chico que el menor normal y además no es exacto
+**NX**, inexacta | Se perdió algo al redondear
+</tabla>
+<p>Los subnormales cubren el hueco entre el menor número normal y el 0: pierden precisión poco a poco, en vez de saltar a 0 de golpe. Aquí tardan lo mismo que cualquier otro número.</p>
+
+<h3>Entre enteros y flotantes</h3>
+<p>De entero a flotante, el entero sin signo entra en la casilla donde iría el producto, con exponente 158 para su bit más alto, que vale 2<sup>31</sup> (158 − 127 = 31). Luego se normaliza y se redondea como cualquier otro resultado, en dos ciclos. Al revés, <code>fpu_to_int</code> baja la mantisa a su lugar y redondea en un solo ciclo, porque no hay nada que normalizar.</p>

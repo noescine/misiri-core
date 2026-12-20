@@ -1,55 +1,26 @@
 `timescale 1ns / 1ps
-`ifndef MISIRI_DMEM_V
-`define MISIRI_DMEM_V
-
 // -----------------------------------------------------------------------------
-// DMEM: 1024 bytes (1 KiB)
-// - 256 palabras de 32 bits
-// - Escritura con byte-enable (SB / SH / SW)
-// - Lectura síncrona (registered read)
-// - Implementable en BRAM
+// dmem: memoria de datos, con un permiso de escritura por byte.
+//
+// Lee a medio ciclo, en el flanco de bajada, y escribe al final, en el de subida. Así una
+// carga termina en su propio ciclo y siempre ve lo que guardó la instrucción anterior.
 // -----------------------------------------------------------------------------
-
-module dmem (
-    input  wire        clk,
-    input  wire        we,         // write enable
-    input  wire [3:0]  be,         // byte enables
-    input  wire [9:0]  addr,       // word index (0..255)
-    input  wire [31:0] wdata,
-    output reg  [31:0] rdata
+module dmem #(
+    parameter WORDS = 16384
+)(
+    input  wire                     clk,
+    input  wire [$clog2(WORDS)-1:0] index,
+    input  wire                     read_en,
+    output reg  [31:0]              rdata,
+    input  wire [3:0]               write_en,
+    input  wire [31:0]              wdata
 );
+    (* ram_style = "block" *) reg [31:0] mem [0:WORDS-1];
 
-    localparam WORDS = 256;
+    integer k;
+    always @(posedge clk)
+        for (k = 0; k < 4; k = k + 1)
+            if (write_en[k]) mem[index][8*k +: 8] <= wdata[8*k +: 8];
 
-    (* ram_style = "block" *)
-    reg [31:0] mem [0:WORDS-1];
-
-    reg [31:0] cur;   // ✅ DECLARADO FUERA (legal en Verilog)
-
-    integer i;
-    initial begin
-        for (i = 0; i < WORDS; i = i + 1)
-            mem[i] = 32'd0;
-    end
-
-    // ------------------------------------------------------------------
-    // Synchronous read + write
-    // Read-first behavior (RISC-V friendly)
-    // ------------------------------------------------------------------
-    always @(posedge clk) begin
-        // lectura registrada
-        rdata <= mem[addr];
-
-        if (we) begin
-            cur = mem[addr];
-            if (be[0]) cur[7:0]   = wdata[7:0];
-            if (be[1]) cur[15:8]  = wdata[15:8];
-            if (be[2]) cur[23:16] = wdata[23:16];
-            if (be[3]) cur[31:24] = wdata[31:24];
-            mem[addr] <= cur;
-        end
-    end
-
+    always @(negedge clk) if (read_en) rdata <= mem[index];
 endmodule
-
-`endif

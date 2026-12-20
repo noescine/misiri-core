@@ -1,0 +1,216 @@
+<h3 class="grupo pagina">Memoria: lo que está del otro lado de los buses</h3>
+<p>Estos tres módulos no son parte del núcleo. Contestan a sus dos buses y no saben nada de instrucciones.</p>
+<section class="modulo mem">
+<h3><code>rtl/memory/memory_controller.v</code></h3>
+<div class="lugar"><lugar archivo="rtl/memory/memory_controller.v"></lugar></div>
+<p>Conecta los dos buses del núcleo con las memorias y con el bus externo. El de instrucciones va siempre a <code>imem</code>; el de datos, a donde diga la dirección.</p>
+<p>Los dos trabajan a la vez y nunca se estorban, porque cada uno usa un puerto distinto. <strong>En la subida que termina un almacenamiento, <code>dmem</code> escribe el dato e <code>imem</code> entrega la instrucción siguiente.</strong> En una prueba de 100,000 ciclos con accesos al azar pasó 15,220 veces, sin una sola diferencia con el modelo.</p>
+<figure><esquema archivo="rtl/memory/memory_controller.v">
+ent i_addr 92 40
+ent i_req 92 62
+ent clk 92 84
+ent d_addr 92 176
+ent d_req 92 198
+ent d_wdata 92 220
+ent d_we 92 242
+ent x_rdata 92 416
+reg er 300 -50 130 40 "¿fuera de imem?"
+cable 108,40 er.l10 via=108,-40
+cable 122,62 er.l26 via=122,-24 1
+cable 136,84 er.clk via=136,0;311,0 reloj
+sub im 300 10 130 116 "imem"
+cable i_addr im.l30
+cable i_req im.l52
+cable clk im.l74
+caja de 170 160 92 98 "¿a quién|le toca?"
+cable d_addr de.l16
+cable d_req de.l38
+cable d_wdata de.l60
+cable d_we de.l82
+cable de.t46 im.l98 via=216,108 t="constantes" en=222,124
+sub dm 300 160 130 60 "dmem"
+cable de.r30 dm.l30
+cable 150,84 dm.t100 via=150,142;400,142 reloj
+mux mr 490 140 38 120 3 "imem,dmem,ext"
+cable im.r102 mr.0 x=456
+cable dm.r40 mr.1
+cable x_rdata mr.2 via=470,416;470,240
+cable de.b76 mr.s via=246,304;509,304 c
+caja no 300 262 130 30 "¿de nadie?"
+cable de.r87 no.l15
+caja ex 300 318 130 80 "salida al|bus externo"
+cable de.b30 ex.l20 via=200,338
+sal i_err 648 -30
+sal i_rdata 648 30
+sal d_rdata 648 200
+sal d_err 648 277
+sal x_addr 648 324
+sal x_wdata 648 346
+sal x_we 648 368
+sal x_req 648 390
+cable er.r20 i_err
+cable im.r20 i_rdata
+cable mr.r d_rdata
+cable no.r15 d_err 1
+cable ex.r6 x_addr
+cable ex.r28 x_wdata
+cable ex.r50 x_we
+cable ex.r72 x_req
+</esquema></figure>
+<tabla>
+Direcciones | Quién contesta | Leer | Escribir
+<code>00000000</code> a <code>0000ffff</code> | <code>imem</code>, el programa y sus constantes | sí | trampa
+<code>10000000</code> a <code>1000ffff</code> | <code>dmem</code>, los datos | sí | sí
+<code>20000000</code> a <code>2fffffff</code> | El bus externo | sí | sí
+Cualquier otra | Nadie | trampa | trampa
+</tabla>
+<p>Los tamaños de <code>imem</code> y <code>dmem</code> son parámetros, en palabras de 32 bits y en potencias de 2. El bus externo no tiene señal de espera: lo que se lea ahí debe llegar en el mismo ciclo.</p>
+<puertos archivo="rtl/memory/memory_controller.v">
+clk: Reloj de las memorias
+i_addr: Dirección de la siguiente instrucción
+i_req: Tomar <code>i_addr</code> en la próxima subida
+i_rdata: Instrucción
+i_err: La dirección no cae en <code>imem</code>
+d_addr: Dirección de la palabra de datos
+d_wdata: Dato que se escribe
+d_we: Qué bytes se escriben; todos en 0 es una lectura
+d_req: Hay un acceso
+d_rdata: Dato leído
+d_err: Nadie contesta esa dirección, o se quiso escribir en <code>imem</code>
+x_addr: Dirección dentro del bus externo
+x_wdata: Dato hacia afuera
+x_we: Qué bytes se escriben afuera
+x_req: El acceso es para el bus externo
+x_rdata: Dato que llega de afuera
+</puertos>
+</section>
+
+<section class="modulo mem">
+<h3><code>rtl/memory/imem.v</code></h3>
+<div class="lugar"><lugar archivo="rtl/memory/imem.v"></lugar></div>
+<p>La memoria del programa: 64 KiB. Tiene dos puertos de lectura independientes, uno para instrucciones y otro para las constantes que el programa lee como datos.</p>
+<p>El de instrucciones toma la dirección en la subida del reloj y entrega la instrucción para todo el ciclo que empieza. El de datos la toma a medio ciclo, en la bajada, y contesta antes de que termine. El contenido se carga de un archivo hexadecimal al construir el circuito.</p>
+<figure><esquema archivo="rtl/memory/imem.v">
+ent i_index 106 24
+ent i_en 106 46
+ent d_index 106 92
+ent d_en 106 114
+ent clk 106 146
+mem m 210 8 130 120 "16,384|palabras|de 32 bits"
+cable i_index m.l16
+cable i_en m.l38
+cable d_index m.l84
+cable d_en m.l106
+reg r1 430 14 96 40 "en la subida"
+reg r2 430 82 96 40 "en la bajada"
+cable m.r26 r1.l20
+cable m.r94 r2.l20
+cable clk r2.clk
+cable 400,146 r1.clk via=400,66;441,66 reloj
+sal i_rdata 600 34
+sal d_rdata 600 102
+cable r1.r20 i_rdata
+cable r2.r20 d_rdata
+</esquema></figure>
+<puertos archivo="rtl/memory/imem.v">
+clk: Reloj: la subida para instrucciones, la bajada para datos
+i_en: Tomar <code>i_index</code>; en 0 conserva la instrucción
+i_index: Qué palabra del programa
+i_rdata: Instrucción
+d_en: Tomar <code>d_index</code>
+d_index: Qué palabra, leída como dato
+d_rdata: Constante
+</puertos>
+</section>
+
+<section class="modulo mem">
+<h3><code>rtl/memory/dmem.v</code></h3>
+<div class="lugar"><lugar archivo="rtl/memory/dmem.v"></lugar></div>
+<p>La memoria de datos: 64 KiB, con un permiso de escritura para cada byte. <strong>Lee a medio ciclo, en la bajada, y escribe al final, en la subida.</strong> De ese orden salen dos propiedades: una carga termina en su propio ciclo, y siempre ve lo que guardó la instrucción anterior.</p>
+<figure><esquema archivo="rtl/memory/dmem.v">
+ent index 106 24
+ent wdata 106 52
+ent write_en 106 80
+ent read_en 106 108
+ent clk 106 136
+mem m 210 8 130 88 "16,384|palabras|de 32 bits"
+cable index m.l16
+cable wdata m.l44
+cable write_en m.l72
+reg r 430 32 96 40 "en la bajada"
+cable m.r44 r.l20
+cable read_en r.b48 via=478,108 1
+cable clk r.clk via=441,136
+cable 270,136 m.b60 reloj
+texto 350 152 "escribe en la subida" 
+sal rdata 600 52
+cable r.r20 rdata
+</esquema></figure>
+<p><code>imem</code> y <code>dmem</code> son memorias síncronas, el mismo tipo que usan los chips. En la FPGA ocupan 16 bloques de RAM (BRAM) cada una.</p>
+<puertos archivo="rtl/memory/dmem.v">
+clk: Reloj: escribe en la subida y lee en la bajada
+index: Qué palabra
+read_en: Leer en la próxima bajada
+rdata: Palabra leída
+write_en: Qué bytes escribir en la próxima subida
+wdata: Dato
+</puertos>
+</section>
+
+<h3 class="grupo">El sistema y las definiciones</h3>
+<section class="modulo mem">
+<h3><code>rtl/misiri_soc.v</code></h3>
+<p>Une el núcleo con su controlador de memoria. Es el circuito que corre programas y el que se compila para la FPGA. No tiene lógica propia: solo cables.</p>
+<figure><esquema archivo="rtl/misiri_soc.v">
+ent clk 104 24
+ent rst_n 104 46
+ent core_enable 104 68
+ent irq_vect 104 90
+ent x_rdata 104 206
+sub n 180 8 150 100 "misiri_top" nucleo
+cable clk n.l16
+cable rst_n n.l38
+cable core_enable n.l60
+cable irq_vect n.l82
+sub c 180 170 400 84 "memory_controller|con imem y dmem" memoria
+cable 120,24 c.l14 via=120,184 reloj
+cable x_rdata c.l36
+cable n.b70 c.t70 doble t="bus de instrucciones" en=242,144,end
+cable n.b130 c.t130 doble t="bus de datos" en=318,144
+sal irq_ack 640 58
+cable n.r50 irq_ack
+sal x_addr 640 180
+sal x_wdata 640 202
+sal x_we 640 224
+sal x_req 640 246
+cable c.r10 x_addr
+cable c.r32 x_wdata
+cable c.r54 x_we
+cable c.r76 x_req
+</esquema></figure>
+<p>Sus parámetros: <code>IMEM_WORDS</code> y <code>DMEM_WORDS</code>, el tamaño de cada memoria; <code>IMEM_FILE</code>, el archivo con el programa, y <code>FPU</code>.</p>
+<puertos archivo="rtl/misiri_soc.v">
+clk: Reloj
+rst_n: Reset, activo en 0
+core_enable: 0 congela el núcleo
+irq_vect: Ocho líneas de interrupción
+irq_ack: Un pulso en la línea que se atendió
+x_addr: Dirección dentro del bus externo
+x_wdata: Dato que se escribe afuera
+x_we: Qué bytes se escriben
+x_req: Hay un acceso al bus externo
+x_rdata: Dato que llega de afuera, en el mismo ciclo
+</puertos>
+</section>
+
+<section class="modulo">
+<h3><code>rtl/common/instructions.v</code></h3>
+<p>Los códigos que comparten varios módulos, con nombre: <code>opcode</code> de cada familia, operaciones de la ALU y de la FPU, qué se escribe en <code>rd</code>, modos de redondeo, direcciones de los CSR y causas de las trampas. No es circuito.</p>
+<macros archivo="rtl/common/instructions.v"></macros>
+</section>
+
+<section class="modulo">
+<h3><code>rtl/common/imm_types.v</code></h3>
+<p>Qué inmediato debe armar <code>imm_gen</code>. Lo decide <code>decode</code>.</p>
+<macros archivo="rtl/common/imm_types.v"></macros>
+</section>
