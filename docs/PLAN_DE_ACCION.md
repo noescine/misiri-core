@@ -1,20 +1,21 @@
 # Plan de acción — misiri-core
 
-> De un núcleo que sintetiza pero no corre programas, a uno verificado que corre un programa en la
-> AX7035B. El estado y los errores (E1–E12) están en la [MCW](MASTERCONTEXTWINDOW.md).
-> 20 de diciembre de 2026. Estado: **aprobado**, fase 1 en curso.
+> Del núcleo original, que se detenía en el primer `NOP`, a uno verificado que corre un programa en la
+> AX7035B. El estado y los errores abiertos están en la [MCW](MASTERCONTEXTWINDOW.md).
+> 20 de diciembre de 2026. Estado: **fase 1 cerrada; la 0 sigue**.
 >
 > **Este documento se actualiza completo en cada sesión y cada vez que algo cambie.**
 
-| Fase | Qué queda al terminar | Versión |
-|---|---|---|
-| 0. Ordenar el repo | Carpetas claras y `git status` limpio después de sintetizar | 0.1.0 |
-| 1. Núcleo correcto | Las 40 instrucciones pasan contra el modelo de referencia | 0.2.0 |
-| 2. Memorias y programas | Programas en ensamblador corren completos en simulación | 0.3.0 |
-| 3. Placa | Un programa corre en la AX7035B y se ve el resultado | 0.4.0 |
-| 4. Cierre | Pruebas automáticas en GitHub y documentación final | 1.0.0 |
+| Fase | Qué queda al terminar | Versión | Estado |
+|---|---|---|---|
+| 0. Ordenar el repo | Carpetas claras y `git status` limpio después de sintetizar | 0.2.0 | Pasos 1 a 3 hechos |
+| 1. Núcleo correcto | Las 40 instrucciones pasan contra el modelo de referencia | 0.1.0 | **Cerrada** (20 dic) |
+| 2. Memorias y programas | Programas en ensamblador corren completos en simulación | 0.3.0 | Pendiente |
+| 3. Placa | Un programa corre en la AX7035B y se ve el resultado | 0.4.0 | Pendiente |
+| 4. Cierre | Pruebas automáticas en GitHub y documentación final | 1.0.0 | Pendiente |
 
-Cada fase se cierra cuando se cumple su criterio de salida, no antes.
+Cada fase se cierra cuando se cumple su criterio de salida, no antes. La 1 se hizo antes que la 0 porque
+mover carpetas pide cerrar Vivado.
 
 ## Decisiones
 
@@ -31,11 +32,9 @@ Aprobadas por el operador el 20 de diciembre de 2026.
 
 No cambia el comportamiento del núcleo. Con Vivado cerrado.
 
-1. Commitear lo que está pendiente (MCW §2).
-2. Renombrar `_vscode/` a `.vscode/`.
-3. Dejar de versionar lo que genera Vivado (75 archivos y `misiri_top.dcp`). Se quedan en el disco. El
-   `.gitignore` pasa a ignorar carpetas completas en vez de extensiones sueltas como `*.txt` o `*.sh`,
-   que también esconden archivos propios.
+1. ✔ Commitear lo que estaba pendiente.
+2. ✔ Renombrar `_vscode/` a `.vscode/`.
+3. ✔ Dejar de versionar lo que genera Vivado (76 archivos) y cambiar el `.gitignore` a carpetas completas.
 4. Mover los archivos a esta estructura (D2):
 
    ```
@@ -62,33 +61,17 @@ No cambia el comportamiento del núcleo. Con Vivado cerrado.
      proyecto deja de guardar rutas y versiones de cada PC.
    - Los `` `include "../common/…" `` siguen funcionando sin cambios.
 5. Borrar `Control_Unit.v` (no está en el proyecto; queda en el historial de git).
-6. Corregir el README (MCW §5, al final) y las rutas en `CLAUDE.md`, `build.tcl` y `.vscode/`.
+6. Corregir las rutas en `CLAUDE.md`, `build.tcl` y `.vscode/`.
 
 **Criterio de salida:** `check` da 0 errores y, después de `synth`, `git status` no muestra cambios.
 
-## Fase 1. Núcleo correcto
+## Fase 1. Núcleo correcto (cerrada)
 
-1. Llevar `tb_isa.sv` de la evidencia a `tb/` y agregar el modo `sim` a `build.tcl`, que termine con error
-   si algo falla.
-2. Corregir en este orden. Cada error es un commit, con su prueba fallando antes y pasando después:
+Testbench `tb/tb_isa.sv`, modo `sim` y las correcciones E1–E7 y E12, cada una en su commit. El registro está
+en `docs/evidencia/2026-12-20_nucleo_corregido/`.
 
-   | Orden | Error | Corrección |
-   |---|---|---|
-   | 1 | **E1** PC detenido | Conectar `is_branch` y exigirlo en `branch_unit` |
-   | 2 | E2, E3 `LUI` y `AUIPC` | `decode` elige el operando A de la ALU: `rs1`, PC o 0 |
-   | 3 | E4 `BLT` y `BGE` | Flag de overflow en la ALU; condición = signo XOR overflow |
-   | 4 | E5 `LB` y `LH` | `decode` saca `mem_signed` (`funct3[2]` negado) |
-   | 5 | E6 `core_enable` | Que también detenga la escritura de registros y el bus de datos |
-   | 6 | E7 latches | Vector de reset como parámetro constante; se quita el puerto `boot_pc` |
-   | 7 | E12 tipo R no soportada | No escribir `rd` |
-
-3. Pasar `regfile_32x32` a `rst_n` asíncrono y quitar la etiqueta de BRAM, que no puede cumplirse con
-   lectura combinacional.
-
-Las correcciones 1 a 6 ya se probaron juntas en una copia (`05_correcciones_probadas.diff`).
-
-**Criterio de salida:** 40 de 40 instrucciones sin fallos, con resultados en 0 incluidos; 0 latches en la
-síntesis.
+**Criterio de salida, cumplido:** 40 de 40 instrucciones sin fallos, con resultados en 0 incluidos, y 0
+latches en la síntesis.
 
 ## Fase 2. Memorias y programas
 
@@ -121,7 +104,7 @@ que de verdad se ejecuta.
 **Criterio de salida:** 0 critical warnings, margen de timing positivo a 50 MHz y un programa corriendo en
 la placa, con foto o registro de la UART en `docs/evidencia/`.
 
-**Riesgo:** quedan 2.6 ns de margen. Si los periféricos no caben, la primera salida es bajar el reloj del
+**Riesgo:** quedan 2.46 ns de margen. Si los periféricos no caben, la primera salida es bajar el reloj del
 núcleo (p. ej. a 25 MHz), no cambiar la arquitectura.
 
 ## Fase 4. Cierre
