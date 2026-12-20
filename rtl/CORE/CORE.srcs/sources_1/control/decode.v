@@ -24,6 +24,7 @@ module decode (
     output reg        is_load,
     output reg        is_store,
     output reg  [1:0] lsu_size,      // 00=byte,01=halfword,10=word
+    output reg        mem_signed,    // 1 en LB y LH: extender el signo
     // simplified write-enable mask (byte enables) - LSU should refine with address offset
     output reg  [3:0] lsu_we,
 
@@ -71,6 +72,7 @@ module decode (
         is_load       = 1'b0;
         is_store      = 1'b0;
         lsu_size      = 2'b10;         // word by default
+        mem_signed    = 1'b0;
         lsu_we        = 4'b0000;
 
         wb_sel        = 2'b00;         // ALU result by default
@@ -130,6 +132,7 @@ module decode (
                 wb_sel        = 2'b01;  // MEM
                 alu_fn        = `ALU_ADD; // compute address
                 imm_type      = `IMM_I;
+                mem_signed    = ~funct3[2];   // LBU y LHU tienen funct3[2] = 1
                 // mem size from funct3
                 case(funct3)
                     3'b000: lsu_size = 2'b00; // LB

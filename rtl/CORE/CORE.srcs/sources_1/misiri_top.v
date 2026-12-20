@@ -59,6 +59,7 @@ module misiri_top (
     wire        is_load;
     wire        is_store;
     wire [1:0]  lsu_size;
+    wire        mem_signed;
     wire [1:0]  wb_sel;
     wire [2:0]  branch_type;
     wire [31:0] imm_I, imm_B, imm_J;
@@ -79,6 +80,7 @@ module misiri_top (
         .is_load    (is_load),
         .is_store   (is_store),
         .lsu_size   (lsu_size),
+        .mem_signed (mem_signed),
         .lsu_we     (),          // no usado
         .wb_sel     (wb_sel),
         .branch_type(branch_type),
@@ -170,7 +172,7 @@ module misiri_top (
         .rs2_data   (rs2_data),
         .addr_lsb   (alu_result[1:0]),
         .mem_size   (lsu_size),
-        .mem_signed (1'b0),      // ⚠️ PENDIENTE: conectar desde decode (agregar output mem_signed)
+        .mem_signed (mem_signed),
         .is_load    (is_load),
         .is_store   (is_store),
         .load_data  (load_data_aligned),
