@@ -21,7 +21,7 @@
   "tasks": [
     {
       "label": "Vivado: Síntesis",
-      "detail": "Pone al día vivado/misiri.xpr y corre synth_1",
+      "detail": "Pone al día rtl/CORE/CORE.xpr y corre synth_1",
       "type": "shell",
       "command": "(if not exist build mkdir build) & %VIVADO_BIN%\\vivado.bat -mode batch -nojournal -log build/vivado_synth.log -notrace -source scripts/vivado/build.tcl -tclargs synth",
       "group": { "kind": "build", "isDefault": true },
@@ -65,8 +65,8 @@
       }
     },
     {
-      "label": "Vivado: Crear o actualizar el proyecto",
-      "detail": "Deja vivado/misiri.xpr con los archivos de rtl/, constrs/ y tb/",
+      "label": "Vivado: Actualizar el proyecto",
+      "detail": "Deja rtl/CORE/CORE.xpr con los archivos de rtl/, constrs/ y tb/",
       "type": "shell",
       "command": "(if not exist build mkdir build) & %VIVADO_BIN%\\vivado.bat -mode batch -nojournal -log build/vivado_project.log -notrace -source scripts/vivado/build.tcl -tclargs project",
       "problemMatcher": []

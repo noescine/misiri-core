@@ -42,18 +42,18 @@ misiri-core/
 │   ├── frontend/          pc_reg.v, pc_mux.v, branch_unit.v
 │   ├── control/           decode.v, imm_gen.v
 │   ├── backend/           alu.v, regfile_32x32.v
-│   └── memory/            lsu_align.v, lsu_bus_if.v, imem.v, dmem.v, memory_controller.v
+│   ├── memory/            lsu_align.v, lsu_bus_if.v, imem.v, dmem.v, memory_controller.v
+│   └── CORE/              CORE.xpr, el proyecto de Vivado (lo que genera no se versiona)
 ├── tb/                    testbenches
 ├── constrs/               AX7035B.xdc
 ├── scripts/vivado/        build.tcl: compila, simula y crea el proyecto
 ├── docs/                  MCW, plan y evidencia
-├── vivado/                el proyecto, generado; no se versiona
 └── build/                 registros y simulación, generados; no se versionan
 ```
 
-Las fases siguientes agregan `sw/` (programas, fase 2) y `rtl/board/` (top de la placa, fase 3). El proyecto
-lo crea el modo `project` de `build.tcl`, en vez de un `crear_proyecto.tcl` aparte: así `synth`, `impl` y
-`bit` lo ponen al día solos.
+Las fases siguientes agregan `sw/` (programas, fase 2) y `rtl/board/` (top de la placa, fase 3). Se sigue
+trabajando en el proyecto original, `CORE.xpr`, por pedido del operador; el modo `project` de `build.tcl`, y
+también `synth`, `impl` y `bit`, lo ponen al día con los archivos del repo.
 
 **Criterio de salida, cumplido:** `check` da 0 errores y, después de `synth`, `git status` no muestra cambios.
 

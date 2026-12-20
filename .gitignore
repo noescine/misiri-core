@@ -1,5 +1,4 @@
-# Generado por Vivado. El proyecto sale de scripts/vivado/build.tcl
-/vivado/
+# Generado por Vivado; del proyecto solo se versiona CORE.xpr
 *.cache/
 *.gen/
 *.hw/
