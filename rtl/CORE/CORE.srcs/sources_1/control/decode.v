@@ -101,7 +101,10 @@ module decode (
                     {7'b0100000,3'b101}: alu_fn = `ALU_SRA;
                     {7'b0000000,3'b010}: alu_fn = `ALU_SLT;
                     {7'b0000000,3'b011}: alu_fn = `ALU_SLTU;
-                    default: alu_fn = `ALU_NOP;
+                    default: begin         // funct7 no definido en RV32I (p. ej. MUL): sin efecto
+                        alu_fn    = `ALU_NOP;
+                        reg_write = 1'b0;
+                    end
                 endcase
             end
 
