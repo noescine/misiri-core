@@ -1,0 +1,70 @@
+<svg class="capas" viewBox="0 0 1000 450" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="Qué es el núcleo y qué no"><style>:root { --tinta: #191919; --suave: #5c5c5c; --linea: #d9d9d9; --nucleo: #257de0; --nucleo-t: #e8f1fc;
+  --memoria: #00a080; --memoria-t: #e0f6f1; --alrededor: #8a8a8a; --alrededor-t: #f3f3f3; --activo: #d9540b; }
+svg { display: block; width: 100%; height: auto; overflow: visible; }
+svg text { font-family: "Segoe UI", Arial, sans-serif; fill: var(--tinta); font-size: 14px; }
+svg .bloquenom { font-weight: 600; }
+svg .bloquenom.apagado { font-weight: 400; fill: #a0a0a0; }
+svg .nota { fill: var(--suave); font-size: 13px; }
+.bloque { stroke-width: 1.6; }
+.nucleo { fill: var(--nucleo-t); stroke: var(--nucleo); }
+.memoria { fill: var(--memoria-t); stroke: var(--memoria); }
+.alrededor { fill: var(--alrededor-t); stroke: var(--alrededor); }
+.futuro { stroke-dasharray: 5 4; fill: #fff; }
+.punta { fill: #444; stroke: none; }
+.bus { stroke: #444; stroke-width: 2.4; }
+.hilo { stroke: #444; stroke-width: 1.1; }
+
+.borde { fill: none; stroke: var(--nucleo); stroke-width: 1.5; stroke-dasharray: 7 5; }
+.cable { fill: none; stroke: #444; stroke-width: 1.7; }
+.control { stroke-dasharray: 5 3; }
+svg .cablenom { font-size: 12px; fill: var(--suave); }
+svg .rotulo { font-size: 13px; fill: var(--suave); }
+.bloque.apagado { fill: #fff; stroke: #cfcfcf; }
+.bloque.activo { stroke-width: 2.6; }
+.cable.apagado { stroke: #dcdcdc; stroke-width: 1.2; }
+.punta.apagado { fill: #dcdcdc; }
+.cable.activo { stroke: var(--activo); stroke-width: 3; }
+.punta.activo { fill: var(--activo); }
+.paso { fill: var(--tinta); stroke: #fff; stroke-width: 2; }
+svg .pasonum { fill: #fff; font-weight: 600; }
+
+svg.puertos { width: 88mm; flex: none; }
+svg.puertos text { font-size: 12px; }
+svg.puertos .puerto { font-family: Consolas, "DejaVu Sans Mono", monospace; }
+svg.puertos .ancho { font-size: 9.5px; fill: var(--suave); }
+svg.puertos .bloquenom { font-size: 13px; }
+svg.mapa { width: 70mm; }
+.mapa .cable { stroke: #dcdcdc; stroke-width: 2; }
+.mapa .punta { fill: #dcdcdc; }
+.mapa .bloque.activo.nucleo { fill: var(--nucleo); }
+.mapa .bloque.activo.memoria { fill: var(--memoria); }
+
+.zona { stroke-width: 1.4; }
+.zona.nucleo { fill: #f6faff; }
+.zona.memoria { fill: #f3fbf9; }
+.zona.alrededor { fill: #fcfcfc; }
+svg .zonanom { font-weight: 600; font-size: 13px; }
+
+.fijo { fill: #e6e6e6; }
+.reg { fill: #cfe2fa; }
+.inm, rect.dato { fill: #fbd9c4; }
+.signo { fill: #fdeee5; }
+.relleno { fill: #ededed; }
+svg .bit { font-size: 11px; fill: var(--suave); }
+svg .bitnum { font-size: 12.5px; }
+svg .binario { font: 13px Consolas, "DejaVu Sans Mono", monospace; }
+
+.barra { fill: var(--nucleo); }
+.reja { stroke: #e2e2e2; stroke-width: 1; }
+svg .eje { font-size: 12px; fill: var(--suave); }
+.hilo0 { fill: #a9cdf7; }
+.hilo1 { fill: #fbc3a4; }
+.hilo2 { fill: #a0e3d5; }
+svg .hilonom { font-size: 13px; font-weight: 600; }
+
+.etapa { stroke-width: 1.6; fill: #fff; stroke: var(--alrededor); }
+.etapa.hecho { fill: var(--nucleo-t); stroke: var(--nucleo); }
+.etapa.probado { stroke: var(--nucleo); }
+.etapa.idea { stroke-dasharray: 5 4; }
+svg .estado { font-size: 12px; fill: var(--suave); }
+</style><rect width="100%" height="100%" fill="#fff"/><rect x="6" y="6" width="988" height="438" rx="12" class="zona alrededor"/><text x="24" y="32" text-anchor="start" class="zonanom">ALREDEDOR: no se sintetiza, o todavía no existe</text><rect x="24" y="372" width="180" height="56" rx="4" class="bloque alrededor"/><text x="114" y="396" text-anchor="middle" class="bloquenom">tb/</text><text x="114" y="416" text-anchor="middle" class="nota">pruebas</text><rect x="217" y="372" width="180" height="56" rx="4" class="bloque alrededor"/><text x="307" y="396" text-anchor="middle" class="bloquenom">constrs/</text><text x="307" y="416" text-anchor="middle" class="nota">pines y reloj</text><rect x="410" y="372" width="180" height="56" rx="4" class="bloque alrededor"/><text x="500" y="396" text-anchor="middle" class="bloquenom">scripts/</text><text x="500" y="416" text-anchor="middle" class="nota">Vivado y este PDF</text><rect x="603" y="372" width="180" height="56" rx="4" class="bloque alrededor"/><text x="693" y="396" text-anchor="middle" class="bloquenom">rtl/CORE/</text><text x="693" y="416" text-anchor="middle" class="nota">proyecto de Vivado</text><rect x="796" y="372" width="180" height="56" rx="4" class="bloque alrededor futuro"/><text x="886" y="396" text-anchor="middle" class="bloquenom">rtl/board/</text><text x="886" y="416" text-anchor="middle" class="nota">top de la placa (fase 3)</text><rect x="24" y="46" width="952" height="306" rx="12" class="zona memoria"/><text x="42" y="72" text-anchor="start" class="zonanom">MEMORIAS Y SU CONTROLADOR: al otro lado de los buses</text><rect x="42" y="280" width="256" height="56" rx="4" class="bloque memoria"/><text x="170" y="304" text-anchor="middle" class="bloquenom">imem</text><text x="170" y="324" text-anchor="middle" class="nota">programa</text><rect x="372" y="280" width="256" height="56" rx="4" class="bloque memoria"/><text x="500" y="304" text-anchor="middle" class="bloquenom">memory_controller</text><text x="500" y="324" text-anchor="middle" class="nota">reparte direcciones</text><rect x="702" y="280" width="256" height="56" rx="4" class="bloque memoria"/><text x="830" y="304" text-anchor="middle" class="bloquenom">dmem</text><text x="830" y="324" text-anchor="middle" class="nota">datos</text><rect x="42" y="86" width="916" height="146" rx="12" class="zona nucleo"/><text x="60" y="112" text-anchor="start" class="zonanom">NÚCLEO: misiri_top y lo que instancia</text><rect x="60" y="126" width="168" height="92" rx="4" class="bloque nucleo"/><text x="144" y="148" text-anchor="middle" class="bloquenom">frontend/</text><text x="144" y="176" text-anchor="middle" class="nota">pc_reg  pc_mux</text><text x="144" y="198" text-anchor="middle" class="nota">branch_unit</text><rect x="238" y="126" width="168" height="92" rx="4" class="bloque nucleo"/><text x="322" y="148" text-anchor="middle" class="bloquenom">control/</text><text x="322" y="176" text-anchor="middle" class="nota">decode</text><text x="322" y="198" text-anchor="middle" class="nota">imm_gen</text><rect x="416" y="126" width="168" height="92" rx="4" class="bloque nucleo"/><text x="500" y="148" text-anchor="middle" class="bloquenom">backend/</text><text x="500" y="176" text-anchor="middle" class="nota">alu</text><text x="500" y="198" text-anchor="middle" class="nota">regfile_32x32</text><rect x="594" y="126" width="168" height="92" rx="4" class="bloque nucleo"/><text x="678" y="148" text-anchor="middle" class="bloquenom">memory/</text><text x="678" y="176" text-anchor="middle" class="nota">lsu_align</text><text x="678" y="198" text-anchor="middle" class="nota">lsu_bus_if</text><rect x="772" y="126" width="168" height="92" rx="4" class="bloque nucleo"/><text x="856" y="148" text-anchor="middle" class="bloquenom">common/</text><text x="856" y="176" text-anchor="middle" class="nota">instructions.v</text><text x="856" y="198" text-anchor="middle" class="nota">imm_types.v</text><line x1="170" y1="240" x2="170" y2="272" class="bus"/><path d="M170 280L165 271L175 271Z" class="punta"/><path d="M170 232L165 241L175 241Z" class="punta"/><text x="182" y="260" text-anchor="start" class="nota">bus de instrucciones: i_addr, i_rdata</text><line x1="830" y1="240" x2="830" y2="272" class="bus"/><path d="M830 280L825 271L835 271Z" class="punta"/><path d="M830 232L825 241L835 241Z" class="punta"/><text x="818" y="260" text-anchor="end" class="nota">bus de datos: d_addr, d_wdata, d_we, d_rdata</text></svg>

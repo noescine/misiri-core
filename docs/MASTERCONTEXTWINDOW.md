@@ -3,7 +3,7 @@
 > Estado del proyecto para retomar el trabajo, sobre todo para agentes de IA que empiezan desde cero:
 > reglas, qué hay hecho, decisiones vigentes, errores, pendientes y entorno. No es una bitácora
 > (pautas en §1). Los pasos y sus criterios están en [PLAN_DE_ACCION.md](PLAN_DE_ACCION.md).
-> Versión 0.2.0 · última actualización: 20 de diciembre de 2026.
+> Versión 0.3.0 · última actualización: 20 de diciembre de 2026.
 
 ## 1. Reglas de trabajo
 
@@ -14,7 +14,8 @@
 
   | Tema | Dónde |
   |---|---|
-  | Arquitectura, señales y uso | `README.md` |
+  | Qué es, qué promete y cómo se usa | `README.md` |
+  | Arquitectura a fondo: archivos, señales, instrucciones | `docs/arquitectura/arquitectura.html` (el PDF se genera) |
   | Estado, decisiones, errores y pendientes | esta MCW |
   | Fases, tareas y criterios de salida | `docs/PLAN_DE_ACCION.md` |
   | Resultados de pruebas | `docs/evidencia/AAAA-MM-DD_tema/` |
@@ -26,15 +27,21 @@
 - **Prueba primero:** cada corrección del RTL empieza con la prueba que falla y termina con esa prueba
   pasando. Después de editar RTL se corren `sim` y `check` (§7). Las pruebas incluyen siempre resultados
   en 0: ahí se escondía el error que detenía el PC.
+- **Si cambia un puerto o un archivo de `rtl/`,** se pone al día su sección en `docs/arquitectura/arquitectura.html` y
+  se regenera el PDF en el mismo commit (§7). El script avisa de lo que falte.
+- **La versión** vive en `version.txt`; se cambia al cerrar una fase.
 - **Un módulo por archivo**, con el nombre del módulo.
-- **No se editan ni se versionan** `vivado/` y `build/`: se generan. Los ajustes del proyecto van en
-  `scripts/vivado/build.tcl`.
+- **Un solo proyecto de Vivado,** `rtl/CORE/CORE.xpr`: no se crea otro. Las carpetas `CORE.*` y `build/` son
+  generadas: no se editan ni se versionan.
+- **Antes de cada commit se lee el `git diff` de `docs/` y `CLAUDE.md`:** el operador deja ahí notas mientras
+  el agente trabaja. Se pasan a su sección, sin rutas ni nombres de otros proyectos.
 - **Vivado abierto:** con el proyecto abierto en la GUI, desde la terminal solo se corren `sim` y `check`. Para
   `project`, `synth`, `impl` o `bit` se le pide al operador que cierre el proyecto; no se cierra a la fuerza.
 - **Commits:** Conventional Commits en español, `<tipo>(<módulo>): <resumen>`, sin trailers de coautoría
   ni firmas de herramientas.
 - **Ramas:** `feature/…`, `fix/…`, `chore/…` o `docs/…` → PR a `develop` → PR `develop` → `main`, con merge
-  commit; la rama se borra al fusionar (nunca `develop`). Sin push forzado.
+  commit; la rama se borra al fusionar (nunca `develop`). Push forzado solo para
+  sacar del historial algo que no debió publicarse, con respaldo antes y `--force-with-lease`.
 - **Versiones:** `main` solo recibe fases cerradas; cada una sube +0.1.0 y lleva etiqueta `vX.Y.Z`. La
   1.0.0 es la que corre en la placa con pruebas automáticas.
 - **El repo es público:** ni correos, ni claves, ni datos de otros proyectos.
@@ -42,21 +49,23 @@
 ## 2. Estado del repositorio
 
 - **Ramas:** `main` (fases cerradas, con etiqueta) y `develop` (integración). Sin CI.
-- **El proyecto de Vivado no se versiona:** `build.tcl` lo crea en `vivado/misiri.xpr` con lo que haya en
+- **Proyecto de Vivado:** `build.tcl` pone al día `rtl/CORE/CORE.xpr` con lo que haya en
   `rtl/`, `constrs/` y `tb/`.
 - **Qué trajo cada versión:**
 
   | Versión | Cambio |
   |---|---|
   | 0.1.0 | Núcleo corregido y verificado contra un modelo de referencia; base de trabajo: compilación por terminal, MCW, plan y evidencia |
-  | 0.2.0 | Repo ordenado: el RTL fuera del proyecto de Vivado, cada archivo con el nombre de su módulo y el proyecto generado por script |
+  | 0.2.0 | Repo ordenado: el RTL fuera del proyecto de Vivado, cada archivo con el nombre de su módulo y un script que lo pone al día |
+  | 0.3.0 | Documento de arquitectura en PDF, prueba de ciclos con programas completos, README reescrito y prototipo de hilos |
 
 ## 3. Qué hay hecho
 
 **Objetivo del repo** (README): un núcleo RISC-V RV32I monociclo, modular, determinista y fácil de
 verificar. Placa: Alinx AX7035B (`xc7a35tfgg484-2`, reloj de 50 MHz).
 
-**Resumen:** el núcleo ejecuta bien las 40 instrucciones de RV32I en simulación y sintetiza sin latches.
+**Resumen:** el núcleo ejecuta bien las 40 instrucciones de RV32I en simulación, una por ciclo también en
+programas completos con memorias ideales, y sintetiza sin latches.
 **Faltan las memorias** (E8–E10) para correr programas completos y el top de la placa (E11). Nunca se ha
 generado un bitstream que funcione en la placa.
 
@@ -77,6 +86,9 @@ generado un bitstream que funcione en la placa.
 
 - **Verificado** quiere decir: pasa `tb/tb_isa.sv`, que compara cada instrucción contra un modelo de
   referencia (500 vectores cada una: registros, PC y bus de datos), más `core_enable` y el reset.
+- **Ciclos:** `tb/tb_ciclos.sv` corre tres programas completos y exige ciclos = instrucciones ejecutadas.
+- **Prototipo de hilos** (no es parte de `rtl/`): 2 y 3 hilos intercalados, idénticos al monociclo en 1200 programas al
+  azar por hilo. 78 y 83 MHz en total (§10).
 - **Compilación por terminal:** `scripts/vivado/build.tcl` con `check`, `sim`, `project`, `synth`, `impl`
   y `bit`. Faltan por probar `impl` y `bit`, que necesitan el top de la placa.
 - **Síntesis del núcleo solo:** 1425 LUT (7 %), 1023 registros (2 %), 0 latches.
@@ -95,10 +107,10 @@ generado un bitstream que funcione en la placa.
 - **Alcance:** RV32I sin CSR, interrupciones ni extensiones. `irq_vect`/`irq_ack` son marcadores.
 - **`FENCE`, `ECALL` y `EBREAK`** no hacen nada y el PC avanza; la simulación usa `EBREAK` como fin del
   programa.
-- **El monociclo cabe a 50 MHz:** con IMEM de 4 KiB y DMEM de 1 KiB en LUTRAM cerró después del ruteo con
-  2.46 ns de margen (límite ≈ 57 MHz). Cada cosa que se agregue al bus de datos
-  le quita margen.
+- **El monociclo cabe a 50 MHz:** con IMEM de 4 KiB y DMEM de 1 KiB en LUTRAM llega a unos 69 MHz después del
+  ruteo. El camino más lento es una carga. Cada cosa que se agregue al bus de datos le quita margen.
 - **Memorias en LUTRAM con lectura combinacional** (D1); la BRAM contesta un ciclo tarde.
+- **Lo que se promete es tiempo exacto, no velocidad** (D5, por aprobar): ciclos = instrucciones ejecutadas.
 - **La placa muestra el resultado primero en los LEDs y después por la UART** (D4).
 
 ## 5. Errores conocidos
@@ -117,12 +129,12 @@ reusan.
 
 El orden y los criterios están en el plan.
 
-1. **Fase A:** documento de arquitectura en PDF, qué tan real es el ciclo único y qué aporta el proyecto.
-2. **Fase 2:** memorias y programas (E8–E10).
-3. **Fase 3:** top de la placa, XDC (E11) y bitstream.
-4. **Fase 4:** CI y versión 1.0.0.
+1. **Fase 2:** memorias y programas (E8–E10).
+2. **Fase 3:** top de la placa, XDC (E11) y bitstream.
+3. **Fase 4:** CI y versión 1.0.0.
+4. **Decisiones del operador:** D5, D6 y D7 del plan.
 
-Fuera del plan por ahora (README, "Trabajo Futuro"): interrupciones con CSR y versión con pipeline.
+Fuera del plan por ahora: interrupciones con CSR, versión con pipeline y los hilos intercalados.
 
 ## 7. Entorno local (Windows)
 
@@ -135,10 +147,13 @@ Fuera del plan por ahora (README, "Trabajo Futuro"): interrupciones con CSR y ve
 - **Simulación:** el mismo comando con `sim` al final corre todos los `tb/*.sv` con xsim, sin usar el
   proyecto. Para repetir con otra semilla: `xsim tb_isa -sv_seed N -runall` en `build/sim`. No hay Icarus ni
   Verilator.
+- **xsim 2026.1 puede dejar en `X`** la salida de `lsu_align` con todas sus entradas conocidas. No es el RTL: con
+  `xelab -debug typical` no pasa, y `sim` ya lo usa.
+- **PDF:** `python scripts/docs/generar_pdf.py`. Necesita Python 3 y Chrome o Edge; nada que instalar.
 - **Compilador RISC-V:** el GCC de ESP-IDF sirve para este núcleo con `-march=rv32i -mabi=ilp32 -nostdlib`
   (probado con el programa del README):
   `C:\Espressif\tools\riscv32-esp-elf\esp-15.2.0_20251204\riscv32-esp-elf\bin\riscv32-esp-elf-gcc.exe`.
-- **En la GUI:** correr `project` una vez y abrir `vivado/misiri.xpr`. *Run Simulation* corre `tb_isa`.
+- **En la GUI:** abrir `rtl/CORE/CORE.xpr`; si hay archivos nuevos, correr antes `project`. *Run Simulation* corre `tb_isa`.
 - **Agentes:** `launch_simulation` falla con «Spawn failed» si la terminal tiene la variable
   `NoDefaultCurrentDirectoryInExePath` (Claude Code la pone). Usar `sim`, o quitarla con
   `env -u NoDefaultCurrentDirectoryInExePath`.
@@ -153,20 +168,22 @@ Fuera del plan por ahora (README, "Trabajo Futuro"): interrupciones con CSR y ve
 
 Lo reescribe completo quien termina una sesión (§1). Última: 20 de diciembre de 2026.
 
-**Qué se hizo:** lectura completa del código; `develop` y limpieza de lo generado; testbench contra un
-modelo de referencia; corrección de E1–E7 y E12, un commit por error; README aclarado (0.1.0).
-Después, carpetas nuevas y proyecto de Vivado generado por script (0.2.0).
+**Qué se hizo:** lectura del código, testbench contra un modelo de referencia y corrección de E1–E7 y E12
+(0.1.0); carpetas nuevas (0.2.0); documento de arquitectura en PDF, `tb_ciclos`, README reescrito y prototipo de
+hilos (0.3.0).
 
 **El camino:**
 
-- Se hizo la fase 1 antes de terminar la 0 porque mover carpetas pide cerrar Vivado y corregir no. La
-  estructura nueva se preparó en un `git worktree` aparte.
-- La primera versión del testbench dio por buenas 14 instrucciones cuando solo lo estaban 6: los vectores
-  casi nunca producían un resultado 0. Por eso uno de cada cuatro opera 0 + 0.
-- Corregir E1 bastó para 28 de las 34 instrucciones que fallaban.
-- El commit `5ea3cff` dice que el mini programa se verificó, pero el código cambió después, en `87f64fd`.
+- La primera versión de `tb_isa` dio por buenas 14 instrucciones cuando solo lo estaban 6: los vectores casi
+  nunca producían un resultado 0. Por eso uno de cada cuatro opera 0 + 0.
+- La primera versión de `tb_hilos` daba OK comparando `X` con `X`. Lo delataron los conteos por opcode: casi no
+  corría instrucciones válidas. Ahora una `X` es falla y se exige una cobertura mínima.
+- El límite de reloj se dio primero como 57 MHz. Era falso: con un periodo holgado, la herramienta deja de
+  mejorar en cuanto cumple. Para medirlo hay que pedir periodos que no se alcancen.
+- Los 3 hilos se estimaron a mano en unos 120 MHz y midieron 83. No publicar estimaciones como resultados.
+- La PC tiene 8 GB: tres Vivado a la vez la dejaron sin memoria. Correrlos de uno en uno.
 
-**Quedó a medias:** nada. Siguen la fase A, que pidió el operador al final de la sesión, y la 2.
+**Quedó a medias:** nada. Sigue la fase 2. El operador debe aprobar D5 y D6 y decidir D7 (plan).
 
 ## 10. Evidencia
 
@@ -181,3 +198,9 @@ Después, carpetas nuevas y proyecto de Vivado generado por script (0.2.0).
 - `2026-12-20_nucleo_corregido/`: la corrección de E1–E7 y E12 (§3).
   - `01` y `02`: las pruebas antes y después; `03`: cuántas pasaban tras cada corrección, y con otras
     semillas; `04`: latches, recursos y timing a 50 MHz.
+- `2026-12-20_ciclos/`: una instrucción por ciclo en programas completos (§3).
+  - `01`: los tres programas; `02`: la prueba falla con tres defectos puestos a propósito; `03` y `tb_pasos.sv`: los
+    valores de la sección 3 del PDF.
+- `2026-12-20_hilos/`: el prototipo `misiri_hilos.v` de 2 y 3 hilos (§3).
+  - `01`: contra el monociclo (`tb_hilos.sv`); `02`: con defectos puestos a propósito; `03`: reloj y recursos de 1, 2 y
+    3 hilos, y el camino más lento (`sonda.v`, `sonda.tcl`).
