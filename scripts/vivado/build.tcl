@@ -3,10 +3,11 @@
 #
 # Uso (desde la raíz del repo):
 #   vivado -mode batch -nojournal -log build/vivado.log -notrace \
-#          -source scripts/vivado/build.tcl -tclargs <modo>
+#          -source scripts/vivado/build.tcl -tclargs <modo> [programa.hex]
 #
 # Modos sin proyecto (se pueden usar con la GUI abierta):
-#   check    Elabora el RTL (medio minuto). Falla si hay algún aviso o si algún puerto sobra.
+#   check    Elabora el RTL (medio minuto). Falla si hay algún aviso, un puerto que sobre o un
+#            registro con reset asíncrono.
 #   sim      Simula todos los testbenches de tb/ con xsim, en build/sim.
 #            Falla si alguno no termina con "RESULTADO: OK".
 #   measure  Rutea el sistema fuera de la placa y dice su reloj máximo y su tamaño, con FPU
@@ -17,6 +18,7 @@
 #   synth    project + synth_1 (los resultados se ven también en la GUI).
 #   impl     project + impl_1 (y la síntesis antes, si hace falta).
 #   bit      project + impl_1 hasta write_bitstream.
+#   El segundo argumento es el programa que lleva dentro el circuito. Sin él, sw/hex/basico.hex.
 #
 # El proyecto toma sus archivos de rtl/, constrs/ y tb/. Un archivo nuevo en esas
 # carpetas entra solo la próxima vez que se corra uno de estos modos.
@@ -35,6 +37,15 @@ set xpr  [file join $repo rtl CORE CORE.xpr]
 # Lo que lleva la memoria de programa: sin programa, la síntesis borraría el núcleo completo.
 # La ruta se cuenta desde rtl/memory/imem.v, que es quien lo lee
 set PROGRAMA ../../sw/hex/basico.hex
+set propio   [expr {[llength $argv] > 1}]
+if {$propio} {
+    # Una copia en build/: así la ruta no lleva espacios ni carpetas de esta PC
+    set hex [file join $repo [lindex $argv 1]]
+    if {![file exists $hex]} { puts "ERROR: no existe $hex"; exit 1 }
+    file mkdir [file join $repo build]
+    file copy -force $hex [file join $repo build programa.hex]
+    set PROGRAMA ../../build/programa.hex
+}
 
 proc jobs {} {
     if {[info exists ::env(NUMBER_OF_PROCESSORS)]} { return $::env(NUMBER_OF_PROCESSORS) }
@@ -151,7 +162,11 @@ proc simulate {} {
         }
         set ok [expr {![catch {
             # Sin -debug typical, xsim 2026.1 puede dejar en X una señal con todas sus entradas conocidas
-            run_tool xelab -nolog -debug typical -timescale 1ns/1ps $name -s $name
+            # En Windows el antivirus puede tener abierto un archivo que xelab quiere borrar al final: se repite
+            for {set try 1} {[catch {run_tool xelab -nolog -debug typical -timescale 1ns/1ps $name -s $name} msg]} {incr try} {
+                if {$try == 3 || ![string match "*Could not remove*" $msg]} { error $msg }
+                after 2000
+            }
             run_tool xsim -nolog $name -runall
         } out]}]
         # Lo que escribe el testbench va después de "run -all"
@@ -165,16 +180,23 @@ proc simulate {} {
 
 # Elabora el RTL y falla si la herramienta avisa de algo o si sobra un bit de algún puerto: una
 # entrada que el módulo no usa (lo dice un aviso), una salida que nadie lee o una que no cambia.
+# Tampoco acepta un reset asíncrono: si llega en pleno flanco, puede dañar lo que guarda una memoria.
 proc check {} {
     read_verilog [rtl_files]
     synth_design -rtl -name rtl_check -top $::TOP -part $::PART -generic IMEM_FILE=$::PROGRAMA
     set pins [get_pins -of_objects [get_cells -hierarchical -filter {IS_PRIMITIVE == 0}]]
     set loose [filter $pins {IS_CONNECTED == 0 || (IS_TIED == 1 && DIRECTION == OUT)}]
     foreach p $loose { puts "ERROR: puerto que nadie usa o que nunca cambia: $p" }
+    set async {}
+    foreach r [get_cells -quiet -hierarchical -filter {REF_NAME =~ RTL_REG_ASYNC*}] {
+        lappend async [regsub {\[\d+\]$} $r {}]
+    }
+    set async [lsort -unique $async]
+    foreach r $async { puts "ERROR: registro con reset asíncrono: $r" }
     set warnings [expr {[get_msg_config -severity WARNING -count] +
                         [get_msg_config -severity {CRITICAL WARNING} -count]}]
-    if {$warnings > 0 || [llength $loose] > 0} {
-        error "$warnings avisos y [llength $loose] puertos que sobran"
+    if {$warnings + [llength $loose] + [llength $async] > 0} {
+        error "$warnings avisos, [llength $loose] puertos que sobran y [llength $async] registros con reset asíncrono"
     }
     puts "\n== check: sin avisos; los [llength $pins] bits de los puertos se usan"
 }
@@ -247,7 +269,8 @@ proc main {mode} {
         impl - bit {
             open_synced_project
             set synth [get_runs synth_1]
-            if {[get_property NEEDS_REFRESH $synth] || [get_property PROGRESS $synth] ne "100%"} {
+            # Vivado no nota que un .hex cambió por dentro
+            if {$::propio || [get_property NEEDS_REFRESH $synth] || [get_property PROGRESS $synth] ne "100%"} {
                 run_and_check synth_1
             }
             if {$mode eq "bit"} {
