@@ -1,0 +1,51 @@
+instruccion  vectores  mal_reg   mal_pc  mal_bus  primer fallo
+        LUI       500      397        0        0  instr=d62c1a37 a=80000000 b=799faa19: x20=d62c0fff, debe ser d62c1000
+      AUIPC       500      491        0        0  instr=453cde17 a=3f65134e b=7fffffff: x28=df8bd955, debe ser 453cd100
+        JAL       500        0        0        0  
+       JALR       500        0        0        0  
+        BEQ       500        0        0        0  
+        BNE       500        0        0        0  
+        BLT       500        0       88        0  instr=5e19cc63 a=8e91cabb b=6d2ee82c: pc=00000104, debe ser 000006f8
+        BGE       500        0       72        0  instr=8839de63 a=7fffffff b=ffffffff: pc=00000104, debe ser fffff19c
+       BLTU       500        0        0        0  
+       BGEU       500        0        0        0  
+         LB       500      228      136        0  instr=00060e83 a=00000000 b=726126fa: x29=00000084, debe ser ffffff84
+         LH       500      204      137        0  instr=ebe59f83 a=547903ce b=ffffffff: x31=0000dfe8, debe ser ffffdfe8
+         LW       500        0      136        0  instr=00012983 a=00000000 b=7b37a648: pc=00000100, debe ser 00000104
+        LBU       500        0      138        0  instr=00064903 a=00000000 b=69e9a4f0: pc=00000100, debe ser 00000104
+        LHU       500        0      138        0  instr=00095383 a=00000000 b=80000000: pc=00000100, debe ser 00000104
+         SB       500        0      139        0  instr=008b0023 a=00000000 b=40e35d3a: pc=00000100, debe ser 00000104
+         SH       500        0      136        0  instr=00971023 a=00000000 b=00000000: pc=00000100, debe ser 00000104
+         SW       500        0      139        0  instr=01a1a023 a=00000000 b=67da023e: pc=00000100, debe ser 00000104
+       ADDI       500        0      137        0  instr=00070813 a=00000000 b=00000007: pc=00000100, debe ser 00000104
+       SLTI       500        0      375        0  instr=000b2413 a=00000000 b=1a6024f6: pc=00000100, debe ser 00000104
+      SLTIU       500        0      288        0  instr=000bb693 a=00000000 b=77b400e2: pc=00000100, debe ser 00000104
+       XORI       500        0      140        0  instr=000ec893 a=00000000 b=00000000: pc=00000100, debe ser 00000104
+        ORI       500        0      140        0  instr=000ee093 a=00000000 b=00000007: pc=00000100, debe ser 00000104
+       ANDI       500        0      213        0  instr=2672f313 a=80000000 b=80000000: pc=00000100, debe ser 00000104
+       SLLI       500        0      122        0  instr=01801993 a=00000000 b=41303dda: pc=00000100, debe ser 00000104
+       SRLI       500        0      124        0  instr=00645e93 a=00000000 b=00000000: pc=00000100, debe ser 00000104
+       SRAI       500        0      118        0  instr=41edd013 a=2d94931b b=2d94931b: pc=00000100, debe ser 00000104
+        ADD       500        0       40        0  instr=014b83b3 a=80000000 b=80000000: pc=00000100, debe ser 00000104
+        SUB       500        0      139        0  instr=403c8333 a=ae29c601 b=ae29c601: pc=00000100, debe ser 00000104
+        SLL       500        0      120        0  instr=01031033 a=00000000 b=00000007: pc=00000100, debe ser 00000104
+        SLT       500        0      324        0  instr=010aa333 a=4e63cf11 b=43a41715: pc=00000100, debe ser 00000104
+       SLTU       500        0      322        0  instr=0118bd33 a=00000000 b=00000000: pc=00000100, debe ser 00000104
+        XOR       500        0      145        0  instr=00c6c5b3 a=1a1482ae b=1a1482ae: pc=00000100, debe ser 00000104
+        SRL       500        0      182        0  instr=018a55b3 a=00000000 b=00000000: pc=00000100, debe ser 00000104
+        SRA       500        0      142        0  instr=412adeb3 a=05db701c b=05db701c: pc=00000100, debe ser 00000104
+         OR       500        0       22        0  instr=01fa69b3 a=00000000 b=00000000: pc=00000100, debe ser 00000104
+        AND       500        0      163        0  instr=003574b3 a=00000000 b=ffffffff: pc=00000100, debe ser 00000104
+      FENCE       500        0      500        0  instr=0ff0000f a=9615da5b b=00000000: pc=00000100, debe ser 00000104
+      ECALL       500        0      500        0  instr=00000073 a=7fffffff b=56fcd0f1: pc=00000100, debe ser 00000104
+     EBREAK       500        0      500        0  instr=00100073 a=4f3cbf7a b=7f38d2c0: pc=00000100, debe ser 00000104
+   R ilegal       500      435      500        0  instr=f7d66333 a=5eaedae5 b=80000000: x6=00000000, debe ser 7fffffff
+Sin fallos: 6 de 41
+                            core_enable=0: el PC no avanza    ok
+                   core_enable=0: no se escriben registros FALLA
+                   core_enable=0: no se escribe en memoria FALLA
+                  core_enable=0: no se piden instrucciones    ok
+                core_enable=1: el mismo SW si llega al bus    ok
+              rst_n=0 sin flanco: el PC vuelve al arranque    ok
+             rst_n=0 sin flanco: los registros quedan en 0 FALLA
+RESULTADO: FALLA (38 pruebas)

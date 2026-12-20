@@ -10,10 +10,10 @@ El núcleo es **estrictamente monociclo**: cada instrucción se ejecuta en un ú
 
 - **RV32I base** (sin extensiones, sin CSR, sin interrupciones reales).
 - **Arquitectura monociclo puro**: IF, ID, EX, MEM y WB ocurren en el mismo ciclo.
-- **Reset activo bajo (`rst_n`)** asíncrono, vector de arranque configurable (`boot_pc`).
-- **ALU combinacional** con flags `zero`, `neg` y `carry` (carry calculado para ADD y SUB).
+- **Reset activo bajo (`rst_n`)** asíncrono, vector de arranque configurable (parámetro `RESET_VECTOR`).
+- **ALU combinacional** con flags `zero`, `neg`, `carry` y `ovf`.
 - **Unidad de salto (`branch_unit`)** que solo evalúa la condición; no genera direcciones.
-- **Decodificador (`decode`)** que produce todas las señales de control, incluyendo `branch_type[2:0]`, `imm_type`, `alu_fn`, etc.
+- **Decodificador (`decode`)** que produce todas las señales de control, incluyendo `is_branch`, `branch_type[2:0]`, `alu_fn`, etc.
 - **Generador de inmediatos** integrado dentro de `decode` (instancia `imm_gen`).
 - **Load/Store Unit** dividida en dos módulos combinacionales:
   - `lsu_align`: alineación y extensión de signo/cero para cargas, formateo de datos para almacenamiento.
@@ -28,7 +28,7 @@ El núcleo es **estrictamente monociclo**: cada instrucción se ejecuta en un ú
 
 ```
 misiri_top
-├── pc_reg                 → PC + reset con boot_pc
+├── pc_reg                 → PC + reset a RESET_VECTOR
 ├── decode                 → decodificación + inmediatos
 ├── regfile_32x32          → banco de registros
 ├── alu                    → operación aritmético‑lógica + flags
@@ -46,21 +46,24 @@ misiri_top
 |----------------|-------|------------------------------------------------------------|
 | `rs1`, `rs2`, `rd` | 5     | Direcciones de registros                                   |
 | `alu_fn`       | 4     | Código de operación para la ALU (ver `instructions.v`)     |
-| `alu_src`      | 1     | 0 → usar `rs2`, 1 → usar inmediato                         |
+| `alu_src`      | 1     | Operando B: 0 → `rs2`, 1 → inmediato                       |
+| `alu_a_sel`    | 2     | Operando A: 0 → `rs1`, 1 → PC (AUIPC), 2 → cero (LUI)      |
 | `reg_write`    | 1     | Habilita escritura en el banco de registros                |
 | `is_load`      | 1     | Carga desde memoria                                        |
 | `is_store`     | 1     | Almacenamiento a memoria                                   |
 | `lsu_size`     | 2     | Tamaño: 00=byte, 01=half, 10=word                         |
+| `mem_signed`   | 1     | Extender el signo de la carga (LB, LH)                     |
 | `wb_sel`       | 2     | Selección de writeback: 00=ALU, 01=MEM, 10=PC+4           |
+| `is_branch`    | 1     | Salto condicional; sin ella `branch_type` no cuenta        |
 | `branch_type`  | 3     | Código `funct3` para la condición de salto                |
-| `imm_I`        | 32    | Inmediato tipo I (para ADDI, LW, JALR)                    |
+| `imm_I`        | 32    | Inmediato de la instrucción: tipo I, S o U (ALU y JALR)    |
 | `imm_B`        | 32    | Inmediato tipo B (para BEQ, BNE, etc.)                    |
 | `imm_J`        | 32    | Inmediato tipo J (para JAL)                               |
 | `is_jal`       | 1     | Instrucción JAL                                           |
 | `is_jalr`      | 1     | Instrucción JALR                                          |
 
-> **Nota**: `decode` instancia internamente `imm_gen` y genera `imm_I`, `imm_B`, `imm_J` a partir de `imm_ext`.  
-> La señal `mem_signed` (para LB/LH vs LBU/LHU) está pendiente de añadir.
+> **Nota**: `decode` instancia internamente `imm_gen` (elige el formato con `imm_type`, una señal interna) y genera `imm_I`, `imm_B`, `imm_J` a partir de `imm_ext`.  
+> Las instrucciones tipo R que RV32I no define (p. ej. `MUL`), `FENCE`, `ECALL` y `EBREAK` no tienen efecto: solo avanza el PC.
 
 ---
 
@@ -70,7 +73,8 @@ misiri_top
 - **Flags combinacionales**:
   - `flag_zero`: resultado igual a cero.
   - `flag_neg`: bit más significativo del resultado (signo).
-  - `flag_carry`: acarreo en suma (ADD) o *borrow* en resta (SUB) – necesario para BLTU/BGEU.
+  - `flag_carry`: acarreo en suma (ADD). En resta (SUB), 1 significa que **no** hubo préstamo (a ≥ b sin signo); lo usan BLTU/BGEU.
+  - `flag_ovf`: la resta desbordó con signo; BLT/BGE comparan con `flag_neg ^ flag_ovf`.
 
 ---
 
@@ -95,7 +99,7 @@ Prioridad RISC‑V:
 | `i_req`   | salida    | Petición de lectura (`core_enable`)|
 | `i_rdata` | entrada   | Instrucción leída                 |
 
-**`i_ack`** existe como puerto pero **no se utiliza** (monociclo puro).
+No hay señal de confirmación: la instrucción debe estar lista en el mismo ciclo (monociclo puro).
 
 ### Bus de Datos
 
@@ -104,10 +108,12 @@ Prioridad RISC‑V:
 | `d_addr`  | salida    | Dirección calculada por ALU                   |
 | `d_wdata` | salida    | Dato a escribir, ya alineado por `lsu_align`  |
 | `d_we`    | salida    | Byte enables generados por `lsu_bus_if`       |
-| `d_req`   | salida    | `is_load | is_store`                         |
+| `d_req`   | salida    | Carga o almacenamiento, con `core_enable` = 1 |
 | `d_rdata` | entrada   | Dato leído de memoria                        |
 
-**`d_ack`** existe como puerto pero **no se utiliza**.
+Tampoco hay señal de confirmación: el dato leído debe estar listo en el mismo ciclo.
+
+Con `core_enable` = 0 el núcleo queda congelado: no avanza el PC ni se escriben registros o memoria.
 
 ---
 
@@ -133,10 +139,8 @@ Todo ocurre en **un solo ciclo**; no hay registros intermedios entre etapas.
 ## ⚙️ Convención de Reset
 
 - **Activo bajo** (`rst_n`).
-- **Asíncrono**: afecta inmediatamente a `pc_reg`.
-- **Vector de arranque** configurable mediante `boot_pc`.
-- El banco de registros, en la versión actual, utiliza reset activo alto (se adapta en el TOP con `~rst_n`).  
-  *Se recomienda modificar `regfile_32x32` para usar `rst_n` directamente.*
+- **Asíncrono**: afecta inmediatamente a `pc_reg` y al banco de registros, que queda en 0.
+- **Vector de arranque**: el parámetro `RESET_VECTOR` de `misiri_top` (por defecto `0x00000000`). Es una constante a propósito: cargar un puerto en un reset asíncrono infiere latches.
 
 ---
 
@@ -148,7 +152,11 @@ El diseño está preparado para añadir un subsistema de interrupciones en el fu
 
 ---
 
-## 🧪 Programa de Prueba (Ejemplo)
+## 🧪 Verificación
+
+`tb/tb_isa.sv` compara cada instrucción RV32I contra un modelo de referencia, con 500 casos por instrucción. Se corre con el modo `sim` de `scripts/vivado/build.tcl` (los comandos están en `CLAUDE.md`).
+
+### Programa de prueba (ejemplo)
 
 La memoria de instrucciones puede cargarse con el siguiente programa para verificar operaciones básicas:
 
@@ -181,8 +189,7 @@ Todos los derechos reservados.
 
 ## 🔮 Trabajo Futuro (Pendientes)
 
-- Añadir señal `mem_signed` al decodificador para soportar correctamente LB/LBU, LH/LHU.
-- Modificar `regfile_32x32` para usar reset activo bajo (`rst_n`) y eliminar la negación en el TOP.
+- Memorias con lectura en el mismo ciclo y programas de prueba; después, correr en la placa AX7035B (ver `docs/PLAN_DE_ACCION.md`).
 - Completar el soporte de interrupciones (CSRs, trap handler, desvío de PC) si se desea salir del modo monociclo.
 - Evaluar la migración a una versión **pipeline** si los requisitos de frecuencia así lo exigen.
 
