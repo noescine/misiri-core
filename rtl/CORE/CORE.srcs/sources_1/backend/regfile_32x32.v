@@ -5,12 +5,12 @@
 // Regfile 32x32
 // - Escritura síncrona (posedge clk)
 // - Lecturas combinacionales
-// - x0 = 0 siempre
-// - Sugerencia: ram_style = "block" para que Vivado intente mapear a BRAM
+// - x0 = 0 siempre (nunca se escribe)
+// - Reset asincrono, activo bajo
 
 module regfile_32x32 (
     input  wire        clk,
-    input  wire        rst,
+    input  wire        rst_n,
     input  wire [4:0]  rs1_addr,
     input  wire [4:0]  rs2_addr,
     output wire [31:0] rs1_data,
@@ -20,17 +20,14 @@ module regfile_32x32 (
     input  wire [31:0] rd_data
 );
 
-    (* ram_style = "block" *)
     reg [31:0] regs [0:31];
     integer i;
 
-    always @(posedge clk) begin
-        if (rst) begin
+    always @(posedge clk or negedge rst_n) begin
+        if (!rst_n) begin
             for (i = 0; i < 32; i = i + 1) regs[i] <= 32'd0;
         end else begin
-            // write on posedge (write-first not assumed)
             if (write_en && (rd_addr != 5'd0)) regs[rd_addr] <= rd_data;
-            regs[0] <= 32'd0; // force x0 = 0
         end
     end
 

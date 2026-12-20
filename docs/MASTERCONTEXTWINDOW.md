@@ -1,0 +1,177 @@
+# MASTER CONTEXT WINDOW (MCW) — misiri-core
+
+> Estado del proyecto para retomar el trabajo, sobre todo para agentes de IA que empiezan desde cero:
+> reglas, qué hay hecho, decisiones vigentes, errores, pendientes y entorno. No es una bitácora
+> (pautas en §1). Los pasos y sus criterios están en [PLAN_DE_ACCION.md](PLAN_DE_ACCION.md).
+> Versión 0.1.0 · última actualización: 20 de diciembre de 2026.
+
+## 1. Reglas de trabajo
+
+- **Al empezar:** leer §1, §4, §5 y §9, y la fase en curso del plan. **Al cerrar:** MCW al día (§2–§6,
+  podando lo viejo), el plan actualizado completo, la evidencia nueva con su línea en §10 y §9 reescrito.
+- **Autoría:** los agentes no se ponen como autores ni coautores en commits, PRs ni archivos.
+- **Un tema, un lugar:**
+
+  | Tema | Dónde |
+  |---|---|
+  | Arquitectura, señales y uso | `README.md` |
+  | Estado, decisiones, errores y pendientes | esta MCW |
+  | Fases, tareas y criterios de salida | `docs/PLAN_DE_ACCION.md` |
+  | Resultados de pruebas | `docs/evidencia/AAAA-MM-DD_tema/` |
+  | Comandos y convenciones para agentes | `CLAUDE.md` |
+
+- **Documentación en el mismo commit que el cambio.** Al cambiar algo se reescribe lo que quedó viejo en
+  lugar de agregar otra entrada. Al cerrar un error o un pendiente se borra de §5 o §6 y lo hecho pasa a §3.
+- **Nada de archivos sueltos:** no se crean README, índices ni notas aparte.
+- **Prueba primero:** cada corrección del RTL empieza con la prueba que falla y termina con esa prueba
+  pasando. Después de editar RTL se corren `sim` y `check` (§7). Las pruebas incluyen siempre resultados
+  en 0: ahí se escondía el error que detenía el PC.
+- **Un módulo por archivo**, con el nombre del módulo. Un `.v` nuevo se agrega también al proyecto de
+  Vivado.
+- **No se editan** las carpetas que genera Vivado (`CORE.cache`, `CORE.runs`, `CORE.sim`, `CORE.hw`,
+  `CORE.ip_user_files`, `.Xil`, `build/`).
+- **Vivado abierto:** con el proyecto abierto en la GUI, desde la terminal solo se corren `sim` y `check`. Para
+  `synth`, `impl` o `bit` se le pide al operador que cierre el proyecto; no se cierra a la fuerza.
+- **Commits:** Conventional Commits en español, `<tipo>(<módulo>): <resumen>`, sin trailers de coautoría
+  ni firmas de herramientas.
+- **Ramas:** `feature/…`, `fix/…`, `chore/…` o `docs/…` → PR a `develop` → PR `develop` → `main`, con merge
+  commit; la rama se borra al fusionar (nunca `develop`). Sin push forzado.
+- **Versiones:** `main` solo recibe fases cerradas; cada una sube +0.1.0 y lleva etiqueta `vX.Y.Z`. La
+  1.0.0 es la que corre en la placa con pruebas automáticas.
+- **El repo es público:** ni correos, ni claves, ni datos de otros proyectos.
+
+## 2. Estado del repositorio
+
+- **Ramas:** `main` (fases cerradas, con etiqueta) y `develop` (integración). Sin CI.
+- **Lo que genera Vivado ya no se versiona** (`.gitignore` por carpetas).
+- **Qué trajo cada versión:**
+
+  | Versión | Cambio |
+  |---|---|
+  | 0.1.0 | Núcleo corregido y verificado contra un modelo de referencia; base de trabajo: compilación por terminal, MCW, plan y evidencia |
+
+## 3. Qué hay hecho
+
+**Objetivo del repo** (README): un núcleo RISC-V RV32I monociclo, modular, determinista y fácil de
+verificar. Placa: Alinx AX7035B (`xc7a35tfgg484-2`, reloj de 50 MHz).
+
+**Resumen:** el núcleo ejecuta bien las 40 instrucciones de RV32I en simulación y sintetiza sin latches.
+**Faltan las memorias** (E8–E10) para correr programas completos y el top de la placa (E11). Nunca se ha
+generado un bitstream que funcione en la placa.
+
+| Módulo (archivo) | Qué hace | Estado |
+|---|---|---|
+| `misiri_top` | Une el núcleo; saca los buses de instrucciones y datos | Verificado |
+| `pc_reg` (`Program_counter.v`) | Registro del PC | Verificado |
+| `pc_mux` | Siguiente PC: JALR, JAL, branch, +4 | Verificado |
+| `branch_unit` (`Brch_M.v`) | Condición del salto | Verificado |
+| `decode` | Todas las señales de control | Verificado |
+| `imm_gen` | Inmediatos I, S, B, J, U | Verificado (está en `memory/`, es de `control/`) |
+| `alu` (`ALU.v`) | 10 operaciones y flags | Verificado |
+| `regfile_32x32` | 32 registros, lectura combinacional | Verificado |
+| `lsu_align`, `lsu_bus_if` | Alineación y byte enables | Verificados con accesos alineados |
+| `imem` (`rtl/lib/IMEM.v`) | ROM de programa | Lectura registrada (E8) y programa mal codificado (E10) |
+| `dmem` (`rtl/lib/dmem.v`) | 1 KiB con byte enables | Lectura registrada (E8) |
+| `memory_controller` | Decodifica IMEM/DMEM | No sirve con este núcleo (E9) |
+| `Control_unit` (`Control_Unit.v`) | Control de una versión anterior | Fuera del proyecto de Vivado; se borra en la fase 0 |
+
+- **Verificado** quiere decir: pasa `tb/tb_isa.sv`, que compara cada instrucción contra un modelo de
+  referencia (500 vectores cada una: registros, PC y bus de datos), más `core_enable` y el reset.
+- **Compilación por terminal:** `scripts/vivado/build.tcl` con `check`, `sim`, `synth`, `impl` y `bit`.
+  Probados `check` y `sim` (~20 s cada uno).
+
+## 4. Decisiones vigentes
+
+- **Monociclo puro:** sin pipeline, forwarding ni esperas; cada instrucción termina en un ciclo. Por eso
+  las memorias deben contestar en el mismo ciclo.
+- **El control está centralizado en `decode`:** los demás módulos no vuelven a mirar el opcode.
+- **Buses separados** de instrucciones y datos: en un ciclo se lee la instrucción y se accede al dato.
+- **Reset `rst_n`** activo bajo y asíncrono. El vector de arranque es el parámetro `RESET_VECTOR`, no un
+  puerto: cargar un puerto en un reset asíncrono infiere latches.
+- **`core_enable = 0` congela todo el estado:** PC, registros y bus de datos.
+- **Lo que RV32I no define no escribe nada** en las tipo R (p. ej. `MUL`); no hay excepción de
+  instrucción ilegal.
+- **Alcance:** RV32I sin CSR, interrupciones ni extensiones. `irq_vect`/`irq_ack` son marcadores.
+- **`FENCE`, `ECALL` y `EBREAK`** no hacen nada y el PC avanza; la simulación usa `EBREAK` como fin del
+  programa.
+- **El monociclo cabe a 50 MHz:** con IMEM de 4 KiB y DMEM de 1 KiB en LUTRAM cerró después del ruteo con
+  2.46 ns de margen (límite ≈ 57 MHz). Cada cosa que se agregue al bus de datos le
+  quita margen.
+- **Memorias en LUTRAM con lectura combinacional** (D1); la BRAM contesta un ciclo tarde.
+- **La placa muestra el resultado primero en los LEDs y después por la UART** (D4).
+
+## 5. Errores conocidos
+
+Los marcados «sim» se reprodujeron en simulación (§10). Los números E1–E7 y E12, ya corregidos, no se
+reusan.
+
+| # | Error | Causa | Visto |
+|---|---|---|---|
+| E8 | `imem` y `dmem` entregan el dato un ciclo tarde | Lectura registrada; cada instrucción se ejecuta con el PC de la siguiente | sim |
+| E9 | `memory_controller` devuelve solo 1 bit de la DMEM (`0xDEADBEEF` se lee `0x00000001`) | `dmem_rdata` sin declarar. Además tiene un solo puerto para los dos buses y pide `size` en vez de `d_we` | sim |
+| E10 | El programa de `IMEM.v` no es el del README | `JAL` codificado con +16 en vez de +8 (debe ser `0x0080006F`) y el `ADD` a x8 lee x24 en vez de x6 (debe ser `0x00730433`). Además, de las 2048 palabras solo se alcanzan 1024 | sim |
+| E11 | Los 26 critical warnings: ningún puerto del XDC existe en `misiri_top`, ni siquiera el reloj | El XDC viene de otro diseño (`CLK`, `RESET`, `OUT_DP`…). Sin reloj restringido no hay timing válido | `check` |
+
+## 6. Pendientes
+
+El orden y los criterios están en el plan.
+
+1. **Fase 0:** falta mover las carpetas (con Vivado cerrado).
+2. **Fase 2:** memorias y programas (E8–E10).
+3. **Fase 3:** top de la placa, XDC (E11) y bitstream.
+4. **Fase 4:** CI y versión 1.0.0.
+
+Fuera del plan por ahora (README, "Trabajo Futuro"): interrupciones con CSR y versión con pipeline.
+
+## 7. Entorno local (Windows)
+
+- **Vivado 2026.1** en `D:\xilinx\2026.1\Vivado\bin` (no está en el `PATH`). Desde la raíz, en cmd:
+
+  ```
+  D:\xilinx\2026.1\Vivado\bin\vivado.bat -mode batch -nojournal -log build/vivado.log -notrace -source scripts/vivado/build.tcl -tclargs check
+  ```
+
+- **Simulación:** el mismo comando con `sim` al final corre todos los `tb/*.sv` con xsim, sin usar el
+  proyecto. Para repetir con otra semilla: `xsim tb_isa -sv_seed N -runall` en `build/sim`. No hay Icarus ni
+  Verilator.
+- **Compilador RISC-V:** el GCC de ESP-IDF sirve para este núcleo con `-march=rv32i -mabi=ilp32 -nostdlib`
+  (probado con el programa del README):
+  `C:\Espressif\tools\riscv32-esp-elf\esp-15.2.0_20251204\riscv32-esp-elf\bin\riscv32-esp-elf-gcc.exe`.
+- **Proyecto:** `rtl/CORE/CORE.xpr`, top `misiri_top`. El top de simulación es `memory_controller`, elegido
+  solo por Vivado: la simulación desde la GUI todavía no sirve; usar `sim`.
+
+## 8. Hardware
+
+- **Placa AX7035B:** reloj de 50 MHz en Y18 y botón de reset en F20, según el XDC.
+- **En el XDC, sin probar con este proyecto:** UART (G15, G16), display de 7 segmentos, LEDs y botones.
+- No hay registro de que la placa esté conectada ni de alguna prueba en ella.
+
+## 9. Relevo de la última sesión
+
+Lo reescribe completo quien termina una sesión (§1). Última: 20 de diciembre de 2026.
+
+**Qué se hizo:** lectura completa del código; `develop` y limpieza de lo generado; testbench contra un
+modelo de referencia; corrección de E1–E7 y E12, un commit por error; README aclarado; versión 0.1.0.
+
+**El camino:**
+
+- Se hizo la fase 1 antes de terminar la 0 porque mover carpetas pide cerrar Vivado y corregir no.
+- La primera versión del testbench dio por buenas 14 instrucciones cuando solo lo estaban 6: los vectores
+  casi nunca producían un resultado 0. Por eso uno de cada cuatro opera 0 + 0.
+- E1 solo destrabó 28 instrucciones; las demás fallaban nada más por él.
+- El commit `5ea3cff` dice que el mini programa se verificó, pero el código cambió después, en `87f64fd`.
+
+**Quedó a medias:** mover las carpetas (fase 0, pasos 4 a 6).
+
+## 10. Evidencia
+
+- `2026-12-20_lectura_inicial/`: el estado del núcleo antes de corregir nada (§3, §5).
+  - `01`: las 40 instrucciones con el núcleo sin corregir; `02`: con la copia corregida.
+  - `03`: el programa de `IMEM.v` y `memory_controller`.
+  - `04`: el timing a 50 MHz de la copia corregida (§4).
+  - `05`: las correcciones probadas. Es una prueba, no el código final: pone el vector de reset en
+    `0x100` porque así lo pide el testbench.
+  - `tb_isa.sv`, `tb_prog.sv`, `fpga_probe.v` y `probe.tcl`: con lo que se hicieron.
+- `2026-12-20_nucleo_corregido/`: la corrección de E1–E7 y E12 (§3).
+  - `01` y `02`: las pruebas antes y después; `03`: cuántas pasaban tras cada corrección, y con otras
+    semillas; `04`: latches, recursos y timing a 50 MHz.

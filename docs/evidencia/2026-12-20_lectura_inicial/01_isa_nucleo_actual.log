@@ -1,0 +1,43 @@
+instr    vectores  mal_rd  mal_pc  mal_mem  primer fallo
+     LUI    500     379       0       0   instr=1cc9abb7 rs1=b2232bd6 rs2=00000000: rd=1cc9a004, debe ser 1cc9a000
+   AUIPC    500     465       0       0   instr=d5a23d17 rs1=00000000 rs2=7ad45329: rd=f600e685, debe ser d5a23100
+     JAL    500       0       0       0
+    JALR    500       0       0       0
+     BEQ    500       0       0       0
+     BNE    500       0       0       0
+     BLT    500       0      96       0   instr=a1f9c263 rs1=7fffffff rs2=80000000: pc 00000100 -> fffff304, debe ser 00000104
+     BGE    500       0      88       0   instr=fdec5ce3 rs1=00000000 rs2=80000000: pc 00000100 -> 00000104, debe ser 000000d8
+    BLTU    500       0       0       0
+    BGEU    500       0       0       0
+      LB    500     204      85       0   instr=00028b83 rs1=00000000 rs2=526c867d: pc 00000100 -> 00000100, debe ser 00000104 [PC detenido]
+      LH    500     229      89       0   instr=00051303 rs1=00000000 rs2=89370984: pc 00000100 -> 00000100, debe ser 00000104 [PC detenido]
+      LW    500       0      86       0   instr=0005a403 rs1=00000000 rs2=00000000: pc 00000100 -> 00000100, debe ser 00000104 [PC detenido]
+     LBU    500       0      86       0   instr=000ccf03 rs1=00000000 rs2=41ca5e9a: pc 00000100 -> 00000100, debe ser 00000104 [PC detenido]
+     LHU    500       0      88       0   instr=0005d003 rs1=00000000 rs2=8a02e2ff: pc 00000100 -> 00000100, debe ser 00000104 [PC detenido]
+      SB    500       0      85       0   instr=01928023 rs1=00000000 rs2=85f21b4c: pc 00000100 -> 00000100, debe ser 00000104 [PC detenido]
+      SH    500       0      88       0   instr=00449023 rs1=00000000 rs2=4afb8518: pc 00000100 -> 00000100, debe ser 00000104 [PC detenido]
+      SW    500       0      87       0   instr=00e5a023 rs1=00000000 rs2=00000000: pc 00000100 -> 00000100, debe ser 00000104 [PC detenido]
+    ADDI    500       0     151       0   instr=00030313 rs1=00000000 rs2=00000000: pc 00000100 -> 00000100, debe ser 00000104 [PC detenido]
+    SLTI    500       0     359       0   instr=01342e93 rs1=5825f5f0 rs2=7fffffff: pc 00000100 -> 00000100, debe ser 00000104 [PC detenido]
+   SLTIU    500       0     313       0   instr=000ab893 rs1=00000000 rs2=00000000: pc 00000100 -> 00000100, debe ser 00000104 [PC detenido]
+    XORI    500       0     150       0   instr=0001c693 rs1=00000000 rs2=00000000: pc 00000100 -> 00000100, debe ser 00000104 [PC detenido]
+     ORI    500       0     152       0   instr=000b6293 rs1=00000000 rs2=a7db3657: pc 00000100 -> 00000100, debe ser 00000104 [PC detenido]
+    ANDI    500       0     233       0   instr=f4a47d93 rs1=00000000 rs2=00000000: pc 00000100 -> 00000100, debe ser 00000104 [PC detenido]
+    SLLI    500       0     148       0   instr=01f79313 rs1=00000000 rs2=00000000: pc 00000100 -> 00000100, debe ser 00000104 [PC detenido]
+    SRLI    500       0     199       0   instr=00c1d293 rs1=00000008 rs2=09d8fd5c: pc 00000100 -> 00000100, debe ser 00000104 [PC detenido]
+    SRAI    500       0     202       0   instr=40f1d913 rs1=00000001 rs2=7fffffff: pc 00000100 -> 00000100, debe ser 00000104 [PC detenido]
+     ADD    500       0      63       0   instr=00150033 rs1=80000000 rs2=80000000: pc 00000100 -> 00000100, debe ser 00000104 [PC detenido]
+     SUB    500       0     215       0   instr=40fc88b3 rs1=61b7ab6b rs2=61b7ab6b: pc 00000100 -> 00000100, debe ser 00000104 [PC detenido]
+     SLL    500       0     146       0   instr=01801533 rs1=00000000 rs2=00000000: pc 00000100 -> 00000100, debe ser 00000104 [PC detenido]
+     SLT    500       0     322       0   instr=005eadb3 rs1=ffffffff rs2=ffffffff: pc 00000100 -> 00000100, debe ser 00000104 [PC detenido]
+    SLTU    500       0     359       0   instr=01e63d33 rs1=00000005 rs2=00000005: pc 00000100 -> 00000100, debe ser 00000104 [PC detenido]
+     XOR    500       0     215       0   instr=01e64d33 rs1=00000007 rs2=00000007: pc 00000100 -> 00000100, debe ser 00000104 [PC detenido]
+     SRL    500       0     219       0   instr=012f5433 rs1=00000007 rs2=2318336a: pc 00000100 -> 00000100, debe ser 00000104 [PC detenido]
+     SRA    500       0     219       0   instr=406adfb3 rs1=7fffffff rs2=7fffffff: pc 00000100 -> 00000100, debe ser 00000104 [PC detenido]
+      OR    500       0      46       0   instr=01a4edb3 rs1=00000000 rs2=00000000: pc 00000100 -> 00000100, debe ser 00000104 [PC detenido]
+     AND    500       0     197       0   instr=018476b3 rs1=4ce96e30 rs2=80000000: pc 00000100 -> 00000100, debe ser 00000104 [PC detenido]
+   FENCE    500       0     500       0   instr=0ff0000f rs1=4f4626b4 rs2=00000008: pc 00000100 -> 00000100, debe ser 00000104 [PC detenido]
+   ECALL    500       0     500       0   instr=00000073 rs1=00000000 rs2=89b9a429: pc 00000100 -> 00000100, debe ser 00000104 [PC detenido]
+  EBREAK    500       0     500       0   instr=00100073 rs1=ffffffff rs2=ffffffff: pc 00000100 -> 00000100, debe ser 00000104 [PC detenido]
+Instrucciones sin fallos: 6 de 40
+core_enable=0, ADDI x1,x1,1, 3 ciclos: pc=00000100 x1=13 (debe seguir en 10)

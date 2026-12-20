@@ -17,12 +17,14 @@ module decode (
     // ALU
     output reg  [3:0] alu_fn,        // ALU op encoding (same as your ALU.v constants)
     output reg        alu_src,       // 0 -> rs2, 1 -> imm (maps from alu_src_b_imm)
+    output reg  [1:0] alu_a_sel,     // operando A: rs1, PC o 0 (ver instructions.v)
 
     // Register write / memory
     output reg        reg_write,
     output reg        is_load,
     output reg        is_store,
     output reg  [1:0] lsu_size,      // 00=byte,01=halfword,10=word
+    output reg        mem_signed,    // 1 en LB y LH: extender el signo
     // simplified write-enable mask (byte enables) - LSU should refine with address offset
     output reg  [3:0] lsu_we,
 
@@ -63,12 +65,14 @@ module decode (
 
         alu_fn        = `ALU_ADD;      // map to ALU.v encodings (use your defines)
         alu_src       = 1'b0;          // default: use rs2
+        alu_a_sel     = `ALU_A_RS1;
         is_alu        = 1'b0;
 
         reg_write     = 1'b0;
         is_load       = 1'b0;
         is_store      = 1'b0;
         lsu_size      = 2'b10;         // word by default
+        mem_signed    = 1'b0;
         lsu_we        = 4'b0000;
 
         wb_sel        = 2'b00;         // ALU result by default
@@ -97,7 +101,10 @@ module decode (
                     {7'b0100000,3'b101}: alu_fn = `ALU_SRA;
                     {7'b0000000,3'b010}: alu_fn = `ALU_SLT;
                     {7'b0000000,3'b011}: alu_fn = `ALU_SLTU;
-                    default: alu_fn = `ALU_NOP;
+                    default: begin         // funct7 no definido en RV32I (p. ej. MUL): sin efecto
+                        alu_fn    = `ALU_NOP;
+                        reg_write = 1'b0;
+                    end
                 endcase
             end
 
@@ -128,6 +135,7 @@ module decode (
                 wb_sel        = 2'b01;  // MEM
                 alu_fn        = `ALU_ADD; // compute address
                 imm_type      = `IMM_I;
+                mem_signed    = ~funct3[2];   // LBU y LHU tienen funct3[2] = 1
                 // mem size from funct3
                 case(funct3)
                     3'b000: lsu_size = 2'b00; // LB
@@ -190,15 +198,16 @@ module decode (
             `OPCODE_LUI: begin
                 reg_write     = 1'b1;
                 alu_src       = 1'b1;
+                alu_a_sel     = `ALU_A_ZERO;   // rd = 0 + imm_U
                 alu_fn        = `ALU_ADD;
                 wb_sel        = 2'b00;
                 imm_type      = `IMM_U;
-                // AUIPC set via opcode AUIPC below, LUI similarly uses imm U
             end
 
             `OPCODE_AUIPC: begin
                 reg_write     = 1'b1;
                 alu_src       = 1'b1;
+                alu_a_sel     = `ALU_A_PC;     // rd = PC + imm_U
                 alu_fn        = `ALU_ADD;
                 wb_sel        = 2'b00;
                 imm_type      = `IMM_U;
