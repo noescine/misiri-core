@@ -1,29 +1,80 @@
 # -----------------------------------------------------------------------------
-# build.tcl - Compila el proyecto Vivado de MISIRI desde la línea de comandos
+# build.tcl - Compila y simula MISIRI desde la línea de comandos
 #
 # Uso (desde la raíz del repo):
 #   vivado -mode batch -nojournal -log build/vivado.log -notrace \
 #          -source scripts/vivado/build.tcl -tclargs <modo>
 #
-# Modos:
-#   check  Elabora el RTL (rápido). Solo revisa errores; no toca el proyecto.
-#   sim    Simula todos los testbenches de tb/ con xsim, en build/sim. No usa el
-#          proyecto. Falla si alguno no termina con "RESULTADO: OK".
-#   synth  Corre synth_1 del proyecto (los resultados se ven también en la GUI).
-#   impl   Corre impl_1 (y la síntesis antes, si hace falta).
-#   bit    Corre impl_1 hasta write_bitstream.
+# Modos sin proyecto (se pueden usar con la GUI abierta):
+#   check    Elabora el RTL (rápido). Solo revisa errores.
+#   sim      Simula todos los testbenches de tb/ con xsim, en build/sim.
+#            Falla si alguno no termina con "RESULTADO: OK".
+#
+# Modos con proyecto (cerrar antes el proyecto en la GUI):
+#   project  Crea vivado/misiri.xpr, o lo pone al día con los archivos del repo.
+#   synth    project + synth_1 (los resultados se ven también en la GUI).
+#   impl     project + impl_1 (y la síntesis antes, si hace falta).
+#   bit      project + impl_1 hasta write_bitstream.
+#
+# El proyecto no se versiona: sale de rtl/, constrs/ y tb/. Un archivo nuevo en esas
+# carpetas entra solo la próxima vez que se corra uno de estos modos.
 #
 # Los WARNING/ERROR se imprimen en la consola con [archivo:línea] para que
 # VS Code los muestre en el panel "Problemas".
 # -----------------------------------------------------------------------------
 
+set PART    xc7a35tfgg484-2
+set TOP     misiri_top
+set TOP_SIM tb_isa
+
 set mode [expr {[llength $argv] > 0 ? [lindex $argv 0] : "synth"}]
 set repo [file normalize [file join [file dirname [info script]] .. ..]]
-set xpr  [file join $repo rtl CORE CORE.xpr]
+set xpr  [file join $repo vivado misiri.xpr]
 
 proc jobs {} {
     if {[info exists ::env(NUMBER_OF_PROCESSORS)]} { return $::env(NUMBER_OF_PROCESSORS) }
     return 4
+}
+
+# Archivos de una carpeta y sus subcarpetas que cumplen el patrón.
+proc find_files {dir pattern} {
+    set files [glob -nocomplain -directory $dir $pattern]
+    foreach sub [glob -nocomplain -directory $dir -types d *] {
+        set files [concat $files [find_files $sub $pattern]]
+    }
+    return [lsort $files]
+}
+proc rtl_files    {} { return [find_files [file join $::repo rtl] *.v] }
+proc constr_files {} { return [find_files [file join $::repo constrs] *.xdc] }
+proc tb_files     {} { return [find_files [file join $::repo tb] *.sv] }
+
+# Deja el fileset con exactamente los archivos de la lista.
+proc sync_fileset {fileset files} {
+    set current {}
+    foreach f [get_files -quiet -of_objects [get_filesets $fileset]] {
+        set path [file normalize $f]
+        if {$path in $files} { lappend current $path } else { remove_files -fileset $fileset $f }
+    }
+    foreach f $files {
+        if {$f ni $current} { add_files -quiet -norecurse -fileset $fileset $f }
+    }
+}
+
+# Abre el proyecto (lo crea si no existe) con los archivos que hay en el repo.
+proc open_synced_project {} {
+    if {[file exists $::xpr]} {
+        open_project $::xpr
+    } else {
+        create_project [file rootname [file tail $::xpr]] [file dirname $::xpr] -part $::PART
+        set_property -name xsim.simulate.runtime -value -all -objects [get_filesets sim_1]
+    }
+    sync_fileset sources_1 [rtl_files]
+    sync_fileset constrs_1 [constr_files]
+    sync_fileset sim_1     [tb_files]
+    set_property top $::TOP     [get_filesets sources_1]
+    set_property top $::TOP_SIM [get_filesets sim_1]
+    update_compile_order -fileset sources_1
+    update_compile_order -fileset sim_1
 }
 
 # Repite en la consola los mensajes WARNING/ERROR del log de un run.
@@ -45,7 +96,7 @@ proc echo_utilization {run pattern} {
     puts "\n== Utilizacion ($run): $rpt"
     set fh [open $rpt r]
     while {[gets $fh line] >= 0} {
-        if {[regexp {^\|\s+(Slice LUTs\*?|Slice Registers|Block RAM Tile|DSPs|Bonded IOB)\s} $line]} {
+        if {[regexp {^\|\s+(Slice LUTs\*?|Slice Registers|Register as Latch|Block RAM Tile|DSPs|Bonded IOB)\s} $line]} {
             puts $line
         }
     }
@@ -66,28 +117,17 @@ proc run_and_check {run args} {
     }
 }
 
-# Archivos .v de una carpeta y sus subcarpetas.
-proc find_verilog {dir} {
-    set files [glob -nocomplain -directory $dir *.v]
-    foreach sub [glob -nocomplain -directory $dir -types d *] {
-        set files [concat $files [find_verilog $sub]]
-    }
-    return $files
-}
-
-proc simulate {repo} {
-    set rtl [concat [find_verilog [file join $repo rtl CORE CORE.srcs sources_1]] \
-                    [find_verilog [file join $repo rtl lib]]]
-    set dir [file join $repo build sim]
+proc simulate {} {
+    set dir [file join $::repo build sim]
     file mkdir $dir
     cd $dir
     set failed {}
-    foreach tb [lsort [glob -directory [file join $repo tb] *.sv]] {
+    foreach tb [tb_files] {
         set name [file rootname [file tail $tb]]
         puts "\n== sim: $name"
         set out ""
         foreach step [list \
-            [concat xvlog -nolog -sv $rtl [list $tb]] \
+            [concat xvlog -nolog -sv [rtl_files] [list $tb]] \
             [list xelab -nolog -timescale 1ns/1ps $name -s $name] \
             [list xsim -nolog $name -runall]] {
             set status [catch {exec {*}[auto_execok [lindex $step 0]] {*}[lrange $step 1 end] 2>@1} out]
@@ -96,7 +136,7 @@ proc simulate {repo} {
             }
             if {$status} { break }
         }
-        # Lo que escribe el testbench va despues de "run -all"
+        # Lo que escribe el testbench va después de "run -all"
         puts [string trim [regsub {^.*?run -all\n} $out ""]]
         if {$status || ![regexp -line {^RESULTADO: OK\s*$} $out]} { lappend failed $name }
     }
@@ -104,22 +144,26 @@ proc simulate {repo} {
     puts "\n== sim: todo OK"
 }
 
-proc main {mode xpr repo} {
+proc main {mode} {
     switch -- $mode {
-        sim { simulate $repo }
         check {
-            # Solo lectura para poder usarlo aunque la GUI tenga el proyecto abierto.
-            if {[catch {open_project -read_only $xpr}]} { open_project $xpr }
-            synth_design -rtl -name rtl_check
+            read_verilog [rtl_files]
+            read_xdc [constr_files]
+            synth_design -rtl -name rtl_check -top $::TOP -part $::PART
             puts "\n== check: RTL elaborado sin errores"
         }
+        sim { simulate }
+        project {
+            open_synced_project
+            puts "\n== project: $::xpr"
+        }
         synth {
-            open_project $xpr
+            open_synced_project
             run_and_check synth_1
             echo_utilization synth_1 "*_utilization_synth.rpt"
         }
         impl - bit {
-            open_project $xpr
+            open_synced_project
             set synth [get_runs synth_1]
             if {[get_property NEEDS_REFRESH $synth] || [get_property PROGRESS $synth] ne "100%"} {
                 run_and_check synth_1
@@ -139,12 +183,12 @@ proc main {mode xpr repo} {
             }
         }
         default {
-            error "Modo desconocido '$mode'. Usa: check | sim | synth | impl | bit"
+            error "Modo desconocido '$mode'. Usa: check | sim | project | synth | impl | bit"
         }
     }
 }
 
-if {[catch {main $mode $xpr $repo} err]} {
+if {[catch {main $mode} err]} {
     puts "ERROR: $err"
     exit 1
 }

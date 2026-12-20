@@ -1,4 +1,5 @@
-# Generado por Vivado
+# Generado por Vivado. El proyecto sale de scripts/vivado/build.tcl
+/vivado/
 *.cache/
 *.gen/
 *.hw/
@@ -7,7 +8,6 @@
 *.sim/
 .Xil/
 xsim.dir/
-utils_1/
 *.jou
 *.log
 *.str
