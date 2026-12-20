@@ -11,7 +11,7 @@ Núcleo RISC-V RV32I monociclo en Verilog. La descripción de la arquitectura es
 - `tb/`: testbenches (`tb_isa.sv` compara cada instrucción contra un modelo de referencia).
 - `constrs/AX7035B.xdc`: restricciones de la placa AX7035B (parte `xc7a35tfgg484-2`).
 - `scripts/vivado/build.tcl`: compila, simula y crea el proyecto de Vivado.
-- `vivado/` y `build/`: generados, no se versionan ni se editan. El proyecto es `vivado/misiri.xpr`.
+- `rtl/CORE/CORE.xpr`: el proyecto de Vivado; apunta a los archivos de `rtl/`, `constrs/` y `tb/`. No crear otro. Sus carpetas `CORE.*` y `build/` son generadas: no se versionan ni se editan.
 
 ## Compilar desde la terminal (Windows, cmd)
 
@@ -22,7 +22,7 @@ D:\xilinx\2026.1\Vivado\bin\vivado.bat -mode batch -nojournal -log build/vivado.
 ```
 
 Modos que no usan el proyecto: `check` (elaboración rápida) y `sim` (corre todos los testbenches de `tb/`; falla si alguno falla).
-Modos con proyecto (pedir antes que cierren Vivado): `project` (crea o pone al día `vivado/misiri.xpr`), `synth`, `impl`, `bit`.
+Modos con proyecto (pedir antes que cierren Vivado): `project` (pone al día `rtl/CORE/CORE.xpr` con los archivos del repo), `synth`, `impl`, `bit`.
 Los mensajes `WARNING`/`ERROR` salen en consola con `[archivo:línea]`. Corre `sim` y `check` después de editar RTL.
 Los mismos modos están como tareas en `.vscode/tasks.json`.
 

@@ -11,35 +11,37 @@
 #            Falla si alguno no termina con "RESULTADO: OK".
 #
 # Modos con proyecto (cerrar antes el proyecto en la GUI):
-#   project  Crea vivado/misiri.xpr, o lo pone al día con los archivos del repo.
+#   project  Pone al día rtl/CORE/CORE.xpr con los archivos del repo.
 #   synth    project + synth_1 (los resultados se ven también en la GUI).
 #   impl     project + impl_1 (y la síntesis antes, si hace falta).
 #   bit      project + impl_1 hasta write_bitstream.
 #
-# El proyecto no se versiona: sale de rtl/, constrs/ y tb/. Un archivo nuevo en esas
+# El proyecto toma sus archivos de rtl/, constrs/ y tb/. Un archivo nuevo en esas
 # carpetas entra solo la próxima vez que se corra uno de estos modos.
 #
 # Los WARNING/ERROR se imprimen en la consola con [archivo:línea] para que
 # VS Code los muestre en el panel "Problemas".
 # -----------------------------------------------------------------------------
 
-set PART    xc7a35tfgg484-2
+set PART    xc7a35tfgg484-2   ;# la del proyecto; check la necesita aparte
 set TOP     misiri_top
 set TOP_SIM tb_isa
 
 set mode [expr {[llength $argv] > 0 ? [lindex $argv 0] : "synth"}]
 set repo [file normalize [file join [file dirname [info script]] .. ..]]
-set xpr  [file join $repo vivado misiri.xpr]
+set xpr  [file join $repo rtl CORE CORE.xpr]
 
 proc jobs {} {
     if {[info exists ::env(NUMBER_OF_PROCESSORS)]} { return $::env(NUMBER_OF_PROCESSORS) }
     return 4
 }
 
-# Archivos de una carpeta y sus subcarpetas que cumplen el patrón.
+# Archivos de una carpeta y sus subcarpetas que cumplen el patrón. Se salta rtl/CORE,
+# donde Vivado guarda sus propios .v generados.
 proc find_files {dir pattern} {
     set files [glob -nocomplain -directory $dir $pattern]
     foreach sub [glob -nocomplain -directory $dir -types d *] {
+        if {[file tail $sub] eq "CORE"} { continue }
         set files [concat $files [find_files $sub $pattern]]
     }
     return [lsort $files]
@@ -60,17 +62,14 @@ proc sync_fileset {fileset files} {
     }
 }
 
-# Abre el proyecto (lo crea si no existe) con los archivos que hay en el repo.
+# Abre el proyecto con los archivos que hay en el repo.
 proc open_synced_project {} {
-    if {[file exists $::xpr]} {
-        open_project $::xpr
-    } else {
-        create_project [file rootname [file tail $::xpr]] [file dirname $::xpr] -part $::PART
-        set_property -name xsim.simulate.runtime -value -all -objects [get_filesets sim_1]
-    }
+    open_project $::xpr
+    set_property -name xsim.simulate.runtime -value -all -objects [get_filesets sim_1]
     sync_fileset sources_1 [rtl_files]
     sync_fileset constrs_1 [constr_files]
     sync_fileset sim_1     [tb_files]
+    sync_fileset utils_1   {}
     set_property top $::TOP     [get_filesets sources_1]
     set_property top $::TOP_SIM [get_filesets sim_1]
     update_compile_order -fileset sources_1

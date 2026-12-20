@@ -27,14 +27,17 @@
   pasando. Después de editar RTL se corren `sim` y `check` (§7). Las pruebas incluyen siempre resultados
   en 0: ahí se escondía el error que detenía el PC.
 - **Un módulo por archivo**, con el nombre del módulo.
-- **No se editan ni se versionan** `vivado/` y `build/`: se generan. Los ajustes del proyecto van en
-  `scripts/vivado/build.tcl`.
+- **Un solo proyecto de Vivado,** `rtl/CORE/CORE.xpr`: no se crea otro. Las carpetas `CORE.*` y `build/` son
+  generadas: no se editan ni se versionan.
+- **Antes de cada commit se lee el `git diff` de `docs/` y `CLAUDE.md`:** el operador deja ahí notas mientras
+  el agente trabaja. Se pasan a su sección, sin rutas ni nombres de otros proyectos.
 - **Vivado abierto:** con el proyecto abierto en la GUI, desde la terminal solo se corren `sim` y `check`. Para
   `project`, `synth`, `impl` o `bit` se le pide al operador que cierre el proyecto; no se cierra a la fuerza.
 - **Commits:** Conventional Commits en español, `<tipo>(<módulo>): <resumen>`, sin trailers de coautoría
   ni firmas de herramientas.
 - **Ramas:** `feature/…`, `fix/…`, `chore/…` o `docs/…` → PR a `develop` → PR `develop` → `main`, con merge
-  commit; la rama se borra al fusionar (nunca `develop`). Sin push forzado.
+  commit; la rama se borra al fusionar (nunca `develop`). Push forzado solo para
+  sacar del historial algo que no debió publicarse, con respaldo antes y `--force-with-lease`.
 - **Versiones:** `main` solo recibe fases cerradas; cada una sube +0.1.0 y lleva etiqueta `vX.Y.Z`. La
   1.0.0 es la que corre en la placa con pruebas automáticas.
 - **El repo es público:** ni correos, ni claves, ni datos de otros proyectos.
@@ -42,14 +45,14 @@
 ## 2. Estado del repositorio
 
 - **Ramas:** `main` (fases cerradas, con etiqueta) y `develop` (integración). Sin CI.
-- **El proyecto de Vivado no se versiona:** `build.tcl` lo crea en `vivado/misiri.xpr` con lo que haya en
+- **Proyecto de Vivado:** `build.tcl` pone al día `rtl/CORE/CORE.xpr` con lo que haya en
   `rtl/`, `constrs/` y `tb/`.
 - **Qué trajo cada versión:**
 
   | Versión | Cambio |
   |---|---|
   | 0.1.0 | Núcleo corregido y verificado contra un modelo de referencia; base de trabajo: compilación por terminal, MCW, plan y evidencia |
-  | 0.2.0 | Repo ordenado: el RTL fuera del proyecto de Vivado, cada archivo con el nombre de su módulo y el proyecto generado por script |
+  | 0.2.0 | Repo ordenado: el RTL fuera del proyecto de Vivado, cada archivo con el nombre de su módulo y un script que lo pone al día |
 
 ## 3. Qué hay hecho
 
@@ -138,7 +141,7 @@ Fuera del plan por ahora (README, "Trabajo Futuro"): interrupciones con CSR y ve
 - **Compilador RISC-V:** el GCC de ESP-IDF sirve para este núcleo con `-march=rv32i -mabi=ilp32 -nostdlib`
   (probado con el programa del README):
   `C:\Espressif\tools\riscv32-esp-elf\esp-15.2.0_20251204\riscv32-esp-elf\bin\riscv32-esp-elf-gcc.exe`.
-- **En la GUI:** correr `project` una vez y abrir `vivado/misiri.xpr`. *Run Simulation* corre `tb_isa`.
+- **En la GUI:** abrir `rtl/CORE/CORE.xpr`; si hay archivos nuevos, correr antes `project`. *Run Simulation* corre `tb_isa`.
 - **Agentes:** `launch_simulation` falla con «Spawn failed» si la terminal tiene la variable
   `NoDefaultCurrentDirectoryInExePath` (Claude Code la pone). Usar `sim`, o quitarla con
   `env -u NoDefaultCurrentDirectoryInExePath`.
