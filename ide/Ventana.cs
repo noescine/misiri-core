@@ -1,0 +1,463 @@
+// Ventana: el editor, la consola y los botones. El simulador corre en otro hilo y la ventana lo
+// mira varias veces por segundo.
+using System;
+using System.Collections.Generic;
+using System.Diagnostics;
+using System.Drawing;
+using System.IO;
+using System.Linq;
+using System.Runtime.InteropServices;
+using System.Text;
+using System.Text.RegularExpressions;
+using System.Threading;
+using System.Windows.Forms;
+
+class Ventana : Form
+{
+    const string MANUAL = "https://github.com/noescine/misiri-core/blob/main/docs/MANUAL_DEL_PROGRAMADOR.md";
+    const string NUEVO_C = "#include \"misiri.h\"\n\nint main(void) {\n    imprimir(\"Hola desde MISIRI\\n\");\n    return 0;\n}\n";
+    const string NUEVO_S = "# Al terminar, escribe el resultado en 0x20000004: 0 = todo bien\n    .section .init, \"ax\"\n    .globl _start\n_start:\n" +
+                           "    li   a0, 0\n    li   t0, 0x20000004\n    sw   a0, 0(t0)\n1:  j    1b\n";
+    static readonly string[] ABI = { "zero", "ra", "sp", "gp", "tp", "t0", "t1", "t2", "s0", "s1", "a0", "a1", "a2", "a3", "a4", "a5",
+        "a6", "a7", "s2", "s3", "s4", "s5", "s6", "s7", "s8", "s9", "s10", "s11", "t3", "t4", "t5", "t6" };
+
+    readonly Editor editor = new Editor();
+    readonly TabControl pestanas = new TabControl { Dock = DockStyle.Fill };
+    readonly TextBox consola = Texto(), registros = Texto(), listado = Texto();
+    readonly ListBox mensajes = new ListBox { Dock = DockStyle.Fill, BorderStyle = BorderStyle.None, HorizontalScrollbar = true };
+    readonly ToolStripStatusLabel estado = new ToolStripStatusLabel("Listo") { Spring = true, TextAlign = ContentAlignment.MiddleLeft };
+    readonly ToolStripStatusLabel cursor = new ToolStripStatusLabel();
+    readonly System.Windows.Forms.Timer reloj = new System.Windows.Forms.Timer { Interval = 100 };
+    readonly List<ToolStripItem> quietos = new List<ToolStripItem>();    // Se apagan mientras corre
+    readonly List<ToolStripItem> activos = new List<ToolStripItem>();    // Se prenden mientras corre
+
+    readonly Maquina maquina = new Maquina();
+    Compilacion compilado;
+    string archivo;
+    bool ensamblador, cambiado;
+    Thread hilo;
+    volatile bool detener;
+    int mostrado;                                        // Cuánto de la consola ya se ve
+
+    static TextBox Texto()
+    {
+        return new TextBox { Dock = DockStyle.Fill, Multiline = true, ReadOnly = true, WordWrap = false, ScrollBars = ScrollBars.Both,
+                             BorderStyle = BorderStyle.None, BackColor = Color.White, Font = new Font("Consolas", 10), MaxLength = 0 };
+    }
+
+    public Ventana(string abrir)
+    {
+        ClientSize = new Size(1080, 760);
+        MinimumSize = new Size(640, 480);
+        StartPosition = FormStartPosition.CenterScreen;
+        Font = new Font("Segoe UI", 9);
+        KeyPreview = true;
+
+        var menu = new MenuStrip();
+        var barra = new ToolStrip { GripStyle = ToolStripGripStyle.Hidden, Padding = new Padding(6, 2, 6, 2) };
+        ToolStripMenuItem mArchivo = Seccion(menu, "&Archivo"), mPrograma = Seccion(menu, "&Programa"), mEjemplos = Seccion(menu, "&Ejemplos"), mAyuda = Seccion(menu, "A&yuda");
+
+        quietos.Add(Opcion(mArchivo, "Nuevo en &C", Keys.Control | Keys.N, delegate { Nuevo(NUEVO_C, false); }));
+        quietos.Add(Opcion(mArchivo, "Nuevo en en&samblador", Keys.None, delegate { Nuevo(NUEVO_S, true); }));
+        quietos.Add(Opcion(mArchivo, "&Abrir...", Keys.Control | Keys.O, delegate { Abrir(); }));
+        Opcion(mArchivo, "&Guardar", Keys.Control | Keys.S, delegate { Guardar(false); });
+        Opcion(mArchivo, "Guardar c&omo...", Keys.Control | Keys.Shift | Keys.S, delegate { Guardar(true); });
+        mArchivo.DropDownItems.Add(new ToolStripSeparator());
+        quietos.Add(Opcion(mArchivo, "&Exportar .hex para Vivado...", Keys.Control | Keys.E, delegate { Exportar(); }));
+        mArchivo.DropDownItems.Add(new ToolStripSeparator());
+        Opcion(mArchivo, "&Salir", Keys.None, delegate { Close(); });
+
+        quietos.Add(Opcion(mPrograma, "&Compilar", Keys.F6, delegate { compilado = null; Compilar(); }));
+        quietos.Add(Opcion(mPrograma, "&Ejecutar", Keys.F5, delegate { Ejecutar(); }));
+        quietos.Add(Opcion(mPrograma, "&Paso: una instrucción", Keys.F10, delegate { Paso(); }));
+        activos.Add(Opcion(mPrograma, "&Detener", Keys.Shift | Keys.F5, delegate { detener = true; }));
+        mPrograma.DropDownItems.Add(new ToolStripSeparator());
+        quietos.Add(Opcion(mPrograma, "Elegir c&ompilador...", Keys.None, delegate { ElegirCompilador(); }));
+
+        foreach (string n in Compilador.Ejemplos())
+        {
+            string nombre = n;
+            quietos.Add(Opcion(mEjemplos, Path.GetFileName(n), Keys.None,
+                               delegate { Nuevo(Compilador.Recurso(nombre).Replace("\r", ""), nombre.EndsWith(".S")); }));
+        }
+        Opcion(mAyuda, "&Manual del programador", Keys.F1, delegate { Web(MANUAL); });
+        Opcion(mAyuda, "Descargar un &compilador", Keys.None, delegate { Web(Compilador.Descarga); });
+
+        quietos.Add(Boton(barra, "Compilar  F6", delegate { compilado = null; Compilar(); }));
+        quietos.Add(Boton(barra, "Ejecutar  F5", delegate { Ejecutar(); }));
+        quietos.Add(Boton(barra, "Paso  F10", delegate { Paso(); }));
+        activos.Add(Boton(barra, "Detener", delegate { detener = true; }));
+        barra.Items.Add(new ToolStripSeparator());
+        quietos.Add(Boton(barra, "Exportar .hex", delegate { Exportar(); }));
+
+        mensajes.Font = consola.Font;
+        mensajes.DoubleClick += delegate { IrAlError(); };
+        Pestana("Consola", consola); Pestana("Mensajes", mensajes); Pestana("Registros", registros); Pestana("Instrucciones", listado);
+
+        var division = new SplitContainer { Dock = DockStyle.Fill, Orientation = Orientation.Horizontal, SplitterWidth = 6, Size = ClientSize };
+        division.Panel1.Controls.Add(editor); division.Panel2.Controls.Add(pestanas);
+        division.SplitterDistance = 390;
+        division.FixedPanel = FixedPanel.Panel2;
+        var pie = new StatusStrip();
+        pie.Items.Add(estado); pie.Items.Add(cursor);
+        Controls.Add(division); Controls.Add(barra); Controls.Add(menu); Controls.Add(pie);
+        MainMenuStrip = menu;
+
+        editor.Caja.TextChanged += delegate { if (!editor.Pintando) { cambiado = true; compilado = null; Titulo(); } };
+        editor.Caja.SelectionChanged += delegate { if (!editor.Pintando) cursor.Text = "Renglón " + (editor.Renglon + 1); };
+        reloj.Tick += delegate { Refrescar(); };
+        FormClosing += Cerrar;
+        Corriendo(false);
+        if (abrir != null && File.Exists(abrir)) Leer(abrir); else Nuevo(NUEVO_C, false);
+    }
+
+    static ToolStripMenuItem Seccion(MenuStrip m, string texto) { var i = new ToolStripMenuItem(texto); m.Items.Add(i); return i; }
+    static ToolStripItem Opcion(ToolStripMenuItem m, string texto, Keys tecla, EventHandler accion)
+    {
+        var i = new ToolStripMenuItem(texto, null, accion);
+        if (tecla != Keys.None) i.ShortcutKeys = tecla;
+        m.DropDownItems.Add(i);
+        return i;
+    }
+    static ToolStripItem Boton(ToolStrip b, string texto, EventHandler accion)
+    {
+        var i = new ToolStripButton(texto, null, accion) { DisplayStyle = ToolStripItemDisplayStyle.Text, Margin = new Padding(0, 1, 6, 2) };
+        b.Items.Add(i);
+        return i;
+    }
+    void Pestana(string titulo, Control c) { var p = new TabPage(titulo) { BackColor = Color.White, Padding = new Padding(4) }; p.Controls.Add(c); pestanas.TabPages.Add(p); }
+    void Web(string url) { try { Process.Start(url); } catch (System.ComponentModel.Win32Exception) { MessageBox.Show(this, url, "MISIRI"); } }
+
+    // ---------------------------------------------------------------- Archivos
+    void Titulo() { Text = (cambiado ? "*" : "") + (archivo == null ? "Sin título" : Path.GetFileName(archivo)) + " - MISIRI"; }
+
+    bool Soltar()                                        // false: el usuario no quiso perder sus cambios
+    {
+        if (!cambiado) return true;
+        DialogResult r = MessageBox.Show(this, "¿Guardar los cambios?", "MISIRI", MessageBoxButtons.YesNoCancel, MessageBoxIcon.Question);
+        return r == DialogResult.No || (r == DialogResult.Yes && Guardar(false));
+    }
+    void Poner(string texto, string ruta, bool asm)
+    {
+        ensamblador = asm; archivo = ruta; editor.Poner(texto, asm); cambiado = false; compilado = null; Titulo();
+        cursor.Text = "Renglón 1"; estado.Text = "Listo";
+        Limpiar();
+    }
+    void Nuevo(string texto, bool asm) { if (Soltar()) Poner(texto, null, asm); }
+    void Abrir()
+    {
+        if (!Soltar()) return;
+        using (var d = new OpenFileDialog { Filter = "Programas (*.c;*.S)|*.c;*.s|Todos|*.*" })
+            if (d.ShowDialog(this) == DialogResult.OK) Leer(d.FileName);
+    }
+    void Leer(string ruta)
+    {
+        try { Poner(File.ReadAllText(ruta).Replace("\r\n", "\n"), ruta, Path.GetExtension(ruta).ToLower() == ".s"); }
+        catch (IOException e) { Error(e.Message); }
+    }
+    bool Guardar(bool preguntar)
+    {
+        string ruta = archivo;
+        if (preguntar || ruta == null)
+            using (var d = new SaveFileDialog { Filter = ensamblador ? "Ensamblador (*.S)|*.S" : "C (*.c)|*.c", FileName = archivo == null ? "programa" : Path.GetFileName(archivo) })
+            {
+                if (d.ShowDialog(this) != DialogResult.OK) return false;
+                ruta = d.FileName;
+            }
+        try { File.WriteAllText(ruta, editor.Contenido, new UTF8Encoding(false)); }
+        catch (Exception e) { if (!(e is IOException || e is UnauthorizedAccessException)) throw; Error(e.Message); return false; }
+        archivo = ruta; cambiado = false; Titulo();
+        return true;
+    }
+    void Exportar()
+    {
+        if (!Compilar()) return;
+        using (var d = new SaveFileDialog { Filter = "Memoria de programa (*.hex)|*.hex", FileName = archivo == null ? "programa.hex" : Path.GetFileNameWithoutExtension(archivo) + ".hex" })
+        {
+            if (d.ShowDialog(this) != DialogResult.OK) return;
+            try { File.WriteAllText(d.FileName, compilado.Hex); estado.Text = "Guardado: " + d.FileName; }
+            catch (Exception e) { if (!(e is IOException || e is UnauthorizedAccessException)) throw; Error(e.Message); }
+        }
+    }
+    void Error(string texto) { MessageBox.Show(this, texto, "MISIRI", MessageBoxButtons.OK, MessageBoxIcon.Warning); }
+    void Cerrar(object s, FormClosingEventArgs e)
+    {
+        if (!Soltar()) { e.Cancel = true; return; }
+        detener = true;
+        if (hilo != null) hilo.Join();
+    }
+
+    // ---------------------------------------------------------------- Compilar
+    void ElegirCompilador()
+    {
+        using (var d = new OpenFileDialog { Filter = "GCC para RISC-V|*gcc.exe", Title = "¿Dónde está el compilador de RISC-V?" })
+            if (d.ShowDialog(this) == DialogResult.OK) { Compilador.Elegir(d.FileName); compilado = null; estado.Text = "Compilador: " + d.FileName; }
+    }
+
+    bool Compilar()
+    {
+        if (compilado != null) return true;
+        Cursor = Cursors.WaitCursor; estado.Text = "Compilando..."; Refresh();
+        string temporal = null;
+        Compilacion c;
+        try
+        {
+            // Se compila lo que se ve, esté guardado o no. Va junto al original por si incluye otros archivos
+            string carpeta = archivo != null ? Path.GetDirectoryName(archivo) : Path.GetTempPath();
+            temporal = Path.Combine(carpeta, "~misiri" + (ensamblador ? ".S" : ".c"));
+            File.WriteAllText(temporal, editor.Contenido, new UTF8Encoding(false));
+            c = Compilador.Compilar(temporal);
+        }
+        catch (Exception e)
+        {
+            if (!(e is IOException || e is UnauthorizedAccessException || e is System.ComponentModel.Win32Exception)) throw;
+            c = new Compilacion { Mensajes = e.Message };
+        }
+        finally { Cursor = Cursors.Default; if (temporal != null) try { File.Delete(temporal); } catch (IOException) { } }
+
+        mensajes.Items.Clear();
+        string nombre = archivo == null ? "programa" : Path.GetFileName(archivo);
+        foreach (string l in c.Mensajes.Split('\n'))
+            if (l.Trim() != "") mensajes.Items.Add(Regex.Replace(l.TrimEnd(), @"[^\s""]*~misiri\.[cS]", nombre));
+        if (c.Bien && c.Palabras.Length > 16384) { c.Bien = false; mensajes.Items.Add("No cabe: el programa ocupa " + c.Palabras.Length * 4 + " bytes y hay 65,536"); }
+        if (!c.Bien) { pestanas.SelectedIndex = 1; estado.Text = "No compiló"; return false; }
+        compilado = c;
+        listado.Text = c.Listado.Replace("\r", "").Replace("\n", "\r\n");
+        mensajes.Items.Add(string.Format("Compilado: {0:N0} bytes de 65,536", c.Palabras.Length * 4));
+        estado.Text = mensajes.Items[mensajes.Items.Count - 1].ToString();
+        Preparar();
+        return true;
+    }
+
+    void IrAlError()
+    {
+        Match m = Regex.Match(mensajes.SelectedItem as string ?? "", @"^[^:]+:(\d+):");
+        if (m.Success) editor.Ir(int.Parse(m.Groups[1].Value) - 1);
+    }
+
+    // ---------------------------------------------------------------- Ejecutar
+    void Limpiar() { consola.Clear(); registros.Clear(); mostrado = 0; }
+    void Preparar()
+    {
+        Array.Clear(maquina.Rom, 0, maquina.Rom.Length);
+        Array.Copy(compilado.Palabras, maquina.Rom, compilado.Palabras.Length);
+        // En el circuito estos empiezan con cualquier cosa. Un valor raro ayuda a notar que no se inicializaron
+        for (int k = 1; k < 32; k++) maquina.X[k] = 0xDEADBEEF;
+        for (int k = 0; k < maquina.Ram.Length; k++) maquina.Ram[k] = 0xDEADBEEF;
+        maquina.Reiniciar();
+        Limpiar();
+    }
+    void Corriendo(bool si)
+    {
+        foreach (var i in quietos) i.Enabled = !si;
+        foreach (var i in activos) i.Enabled = si;
+        editor.Caja.ReadOnly = si;
+        reloj.Enabled = si;
+    }
+    void Ejecutar()
+    {
+        if (!Compilar()) return;
+        if (maquina.Termino) Preparar();                 // Si se iba paso a paso, sigue desde ahí
+        pestanas.SelectedIndex = 0;
+        detener = false;
+        hilo = new Thread(delegate() { while (!detener && !maquina.Termino) for (int k = 0; k < 10000 && !maquina.Termino; k++) maquina.Ciclo(); }) { IsBackground = true };
+        Corriendo(true);
+        hilo.Start();
+    }
+    void Paso()
+    {
+        if (!Compilar()) return;
+        if (maquina.Termino) Preparar();
+        if (pestanas.SelectedIndex < 2) pestanas.SelectedIndex = 3;
+        // Hasta que termine una instrucción. Con WFI podría no pasar nunca
+        for (int k = 0; k < 5000000; k++) { maquina.Ciclo(); if (maquina.Avanzo || maquina.Termino) break; }
+        Refrescar();
+        int donde = listado.Text.IndexOf(string.Format("\n{0,8:x}:\t", maquina.PC));
+        if (donde >= 0)
+        {
+            listado.Select(donde + 1, listado.Text.IndexOf('\r', donde + 1) - donde - 1);
+            listado.HideSelection = false;
+            listado.ScrollToCaret();
+        }
+    }
+
+    void Refrescar()
+    {
+        bool acabo = hilo == null || !hilo.IsAlive;
+        string nuevo;
+        lock (maquina.Consola)
+        {
+            // Solo se muestra el final de lo que no cabe: un ciclo infinito imprimiría sin parar
+            if (maquina.Consola.Length - mostrado > 200000) { mostrado = maquina.Consola.Length - 100000; consola.Clear(); }
+            nuevo = maquina.Consola.ToString(mostrado, maquina.Consola.Length - mostrado);
+            mostrado = maquina.Consola.Length;
+            if (mostrado > 4000000) { maquina.Consola.Clear(); mostrado = 0; }
+        }
+        if (nuevo != "")
+        {
+            if (consola.TextLength > 400000) consola.Clear();
+            consola.AppendText(nuevo.Replace("\n", "\r\n"));
+        }
+        string cuenta = string.Format("{0:N0} ciclos ({1} a 50 MHz), {2:N0} instrucciones, {3:N0} ciclos de espera",
+                                      maquina.Ciclos, Tiempo(maquina.Ciclos), maquina.Instrucciones, maquina.Esperas);
+        estado.Text = (!acabo ? "Corriendo: " : !maquina.Termino ? "Detenido: " : maquina.Resultado == 0 ? "Terminó bien: " :
+                       Final(maquina.Resultado) + ": ") + cuenta;
+        if (!acabo) return;
+        if (reloj.Enabled) Corriendo(false);
+        MostrarRegistros();
+    }
+    static string Tiempo(long ciclos)
+    {
+        double s = ciclos / 50e6;
+        return s >= 1 ? s.ToString("0.00") + " s" : s >= 1e-3 ? (s * 1e3).ToString("0.00") + " ms" : (s * 1e6).ToString("0.00") + " µs";
+    }
+    static string Final(uint r)
+    {
+        return (r & 0xFFFFFFE0) == 0xBAD00000 ? "Trampa inesperada, causa " + (r & 31) + " (ver el manual)" : "Terminó con resultado " + (int)r;
+    }
+    void MostrarRegistros()
+    {
+        var s = new StringBuilder();
+        for (int k = 0; k < 16; k++)
+        {
+            foreach (int j in new[] { k, k + 16 })
+                s.AppendFormat("x{0,-2} {1,-4} {2:x8} {3,11} {4,13}     ", j, ABI[j], maquina.X[j], (int)maquina.X[j],
+                               BitConverter.ToSingle(BitConverter.GetBytes(maquina.X[j]), 0).ToString("g6"));
+            s.Append("\r\n");
+        }
+        s.AppendFormat("\r\npc {0:x8}   mepc {1:x8}   mcause {2:x8}   mtval {3:x8}   mtvec {4:x8}   mie {5:x2}   mip {6:x2}   fflags {7:x2}",
+                       maquina.PC, maquina.mepc, maquina.mcause, maquina.mtval, maquina.mtvec, maquina.mie, maquina.mip, maquina.fflags);
+        registros.Text = s.ToString();
+        registros.Select(0, 0);
+    }
+}
+
+// Editor de texto con números de renglón y colores
+class Editor : Panel
+{
+    class Margen : Panel { public Margen() { DoubleBuffered = true; } }
+
+    [DllImport("user32.dll")] static extern IntPtr SendMessage(IntPtr h, int msg, IntPtr w, IntPtr l);
+    [DllImport("user32.dll")] static extern IntPtr SendMessage(IntPtr h, int msg, IntPtr w, ref Point l);
+    [DllImport("user32.dll")] static extern IntPtr SendMessage(IntPtr h, int msg, IntPtr w, out IntPtr l);
+    const int WM_SETREDRAW = 11, EM_GETOLEINTERFACE = 0x43C, EM_GETSCROLLPOS = 0x4DD, EM_SETSCROLLPOS = 0x4DE;
+
+    public readonly RichTextBox Caja = new RichTextBox { Dock = DockStyle.Fill, BorderStyle = BorderStyle.None, AcceptsTab = true, WordWrap = false,
+        DetectUrls = false, HideSelection = false, Font = new Font("Consolas", 11), BackColor = Color.White };
+    readonly Margen margen = new Margen { Dock = DockStyle.Left, Width = 52, BackColor = Color.FromArgb(245, 246, 248) };
+    readonly System.Windows.Forms.Timer espera = new System.Windows.Forms.Timer { Interval = 350 };
+    public bool Pintando;
+    Regex reglas;
+    object documento;                                    // ITextDocument, para que Deshacer no cuente los colores
+
+    static readonly Regex C = new Regex(@"(?<com>//.*|/\*[\s\S]*?\*/)|(?<tex>""(?:\\.|[^""\\\n])*""|'(?:\\.|[^'\\\n])*')|(?<pre>^[ \t]*#\w+)|" +
+        @"(?<pal>\b(?:asm|break|case|char|const|continue|default|do|double|else|enum|extern|float|for|if|inline|int|long|return|short|signed|sizeof|static|struct|switch|typedef|union|unsigned|void|volatile|while|u8|u16|u32|u64|s8|s16|s32|s64)\b)|" +
+        @"(?<num>\b(?:0x[0-9a-fA-F]+|\d+\.?\d*)[uUfFlL]*\b)", RegexOptions.Multiline | RegexOptions.Compiled);
+    static readonly Regex S = new Regex(@"(?<com>#.*)|(?<tex>""(?:\\.|[^""\\\n])*"")|(?<pre>(?<![\w.])\.\w+)|(?<pal>^[ \t]*(?:\w+:)?[ \t]*[a-z][\w.]*(?!:)\b)|" +
+        @"(?<num>\b(?:0x[0-9a-fA-F]+|\d+)\b)", RegexOptions.Multiline | RegexOptions.Compiled);
+
+    public Editor()
+    {
+        Dock = DockStyle.Fill;
+        Controls.Add(Caja); Controls.Add(margen);
+        margen.Paint += Numeros;
+        Caja.VScroll += delegate { margen.Invalidate(); };
+        Caja.Resize += delegate { margen.Invalidate(); };
+        Caja.TextChanged += delegate { margen.Invalidate(); if (!Pintando) { espera.Stop(); espera.Start(); } };
+        espera.Tick += delegate { espera.Stop(); Colorear(); };
+        Caja.KeyDown += Teclas;
+        Caja.HandleCreated += delegate
+        {
+            IntPtr p;
+            if (SendMessage(Caja.Handle, EM_GETOLEINTERFACE, IntPtr.Zero, out p) != IntPtr.Zero && p != IntPtr.Zero)
+            {
+                documento = Marshal.GetObjectForIUnknown(p);
+                Marshal.Release(p);
+            }
+        };
+    }
+
+    public string Contenido { get { return Caja.Text; } }
+    public int Renglon { get { return Caja.GetLineFromCharIndex(Caja.SelectionStart); } }
+
+    public void Poner(string texto, bool ensamblador)
+    {
+        reglas = ensamblador ? S : C;
+        Pintando = true; Caja.Text = texto; Pintando = false;
+        Caja.Select(0, 0);
+        Colorear();
+        Caja.ClearUndo();
+    }
+    public void Ir(int renglon)
+    {
+        int desde = Caja.GetFirstCharIndexFromLine(renglon);
+        if (desde < 0) return;
+        Caja.Select(desde, Caja.Lines[renglon].Length);
+        Caja.ScrollToCaret();
+        Caja.Focus();
+    }
+
+    void Teclas(object s, KeyEventArgs e)
+    {
+        if (e.KeyCode == Keys.Tab && !e.Control && !e.Shift) { Caja.SelectedText = "    "; e.SuppressKeyPress = true; }
+        else if (e.KeyCode == Keys.Enter && !e.Control)  // El renglón nuevo empieza donde el anterior
+        {
+            int ini = Caja.GetFirstCharIndexOfCurrentLine();
+            string antes = Caja.Text.Substring(ini, Math.Max(0, Caja.SelectionStart - ini));
+            Caja.SelectedText = "\n" + Regex.Match(antes, @"^[ \t]*").Value + (antes.TrimEnd().EndsWith("{") ? "    " : "");
+            e.SuppressKeyPress = true;
+        }
+        else if (e.Control && e.KeyCode == Keys.V)       // Solo el texto, sin formato
+        {
+            if (Clipboard.ContainsText()) Caja.SelectedText = Clipboard.GetText().Replace("\r\n", "\n");
+            e.SuppressKeyPress = true;
+        }
+    }
+
+    void Deshacer(int valor)
+    {
+        if (documento == null) return;
+        try { documento.GetType().InvokeMember("Undo", System.Reflection.BindingFlags.InvokeMethod, null, documento, new object[] { valor }); }
+        catch (COMException) { documento = null; }
+        catch (System.Reflection.TargetInvocationException) { documento = null; }
+    }
+
+    void Colorear()
+    {
+        if (reglas == null || Caja.TextLength > 200000) return;
+        Pintando = true;
+        int ini = Caja.SelectionStart, largo = Caja.SelectionLength;
+        Point lugar = Point.Empty;
+        SendMessage(Caja.Handle, EM_GETSCROLLPOS, IntPtr.Zero, ref lugar);
+        SendMessage(Caja.Handle, WM_SETREDRAW, IntPtr.Zero, IntPtr.Zero);
+        Deshacer(-9999995);                              // tomSuspend
+        Caja.SelectAll(); Caja.SelectionColor = Color.FromArgb(30, 32, 36);
+        foreach (Match m in reglas.Matches(Caja.Text))
+        {
+            Caja.Select(m.Index, m.Length);
+            Caja.SelectionColor = m.Groups["com"].Success ? Color.FromArgb(90, 120, 90) : m.Groups["tex"].Success ? Color.FromArgb(163, 60, 20) :
+                m.Groups["pal"].Success ? Color.FromArgb(20, 80, 190) : m.Groups["pre"].Success ? Color.FromArgb(130, 60, 150) : Color.FromArgb(0, 120, 110);
+        }
+        Caja.Select(ini, largo);
+        Deshacer(-9999994);                              // tomResume
+        SendMessage(Caja.Handle, EM_SETSCROLLPOS, IntPtr.Zero, ref lugar);
+        SendMessage(Caja.Handle, WM_SETREDRAW, new IntPtr(1), IntPtr.Zero);
+        Caja.Invalidate();
+        Pintando = false;
+    }
+
+    void Numeros(object s, PaintEventArgs e)
+    {
+        int primero = Caja.GetLineFromCharIndex(Caja.GetCharIndexFromPosition(new Point(0, 2)));
+        int total = Math.Max(1, Caja.GetLineFromCharIndex(Caja.TextLength) + 1);
+        for (int k = primero; k < total; k++)
+        {
+            int c = Caja.GetFirstCharIndexFromLine(k);
+            if (c < 0) break;
+            int y = Caja.GetPositionFromCharIndex(c).Y;
+            if (y > Caja.Height) break;
+            TextRenderer.DrawText(e.Graphics, (k + 1).ToString(), Caja.Font, new Rectangle(0, y, margen.Width - 8, Caja.Font.Height + 2),
+                                  Color.FromArgb(120, 125, 135), TextFormatFlags.Right | TextFormatFlags.NoPadding);
+        }
+    }
+}

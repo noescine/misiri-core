@@ -1,2 +1,6 @@
 # Auto detect text files and perform LF normalization
 * text=auto
+
+# Los escriben los scripts del repo, con LF. Sin esto, git los marca como cambiados al regenerarlos
+*.hex                    text eol=lf
+docs/arquitectura/*.svg  text eol=lf
