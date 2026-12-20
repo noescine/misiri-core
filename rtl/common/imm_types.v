@@ -1,21 +1,13 @@
-`timescale 1ns / 1ps
+// -----------------------------------------------------------------------------
+// imm_types.v: qué inmediato arma imm_gen.
+// -----------------------------------------------------------------------------
 `ifndef MISIRI_IMM_TYPES_V
 `define MISIRI_IMM_TYPES_V
 
-// -------------------------------------------------------------
-// Archivo: imm_types.v
-// Proyecto: MISIRI Core
-// Descripción:
-//   Definiciones de los tipos de inmediato usados por el decode
-//   y el generador de inmediatos (imm_gen).
-// -------------------------------------------------------------
-
-// Codificación interna para imm_type (3 bits)
-`define IMM_NONE 3'b000
-`define IMM_I    3'b001
-`define IMM_S    3'b010
-`define IMM_B    3'b011
-`define IMM_J    3'b100
-`define IMM_U    3'b101
+`define IMM_I 3'd0
+`define IMM_B 3'd1
+`define IMM_U 3'd2
+`define IMM_J 3'd3
+`define IMM_Z 3'd4   // El de CSRRWI, CSRRSI y CSRRCI: 5 bits sin signo
 
 `endif

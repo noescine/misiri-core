@@ -1,54 +1,37 @@
 `timescale 1ns / 1ps
-`ifndef MISIRI_PC_MUX_V
-`define MISIRI_PC_MUX_V
-
 // -----------------------------------------------------------------------------
-// pc_mux.v
-// Proyecto: MISIRI Core
-// Descripción:
-//  Lógica combinacional para selección del siguiente PC.
-//  No contiene estado.
+// pc_mux: elige la dirección de la siguiente instrucción.
 // -----------------------------------------------------------------------------
-
 module pc_mux (
-    input  wire [31:0] pc_curr,
+    input  wire [31:2] pc,
+    input  wire        valid,
+    input  wire [31:0] imm,
+    input  wire [31:1] addr,           // rs1 + desplazamiento, para JALR, que ignora el bit 0
 
-    // Inmediatos
-    input  wire [31:0] imm_B,
-    input  wire [31:0] imm_J,
-    input  wire [31:0] imm_I,
-
-    // Registro fuente
-    input  wire [31:0] rs1_val,
-
-    // Control
     input  wire        branch_taken,
     input  wire        is_jal,
     input  wire        is_jalr,
+    input  wire        is_mret,
+    input  wire        trap,
+    input  wire [31:2] trap_vector,
+    input  wire [31:2] mepc,
 
-    output reg  [31:0] pc_next
+    output wire [31:2] pc_plus4,
+    output wire [31:0] pc_plus_imm,
+    output wire [31:1] target,         // Destino si la instrucción salta; siempre es par
+    output wire        target_mal,     // Salta a una dirección que no es múltiplo de 4
+    output wire [31:2] pc_next
 );
+    wire jump = branch_taken | is_jal | is_jalr;
 
-    always @(*) begin
-        // Prioridad RISC-V
-        if (is_jalr) begin
-            // JALR: (rs1 + imm) & ~1
-            pc_next = (rs1_val + imm_I) & 32'hFFFFFFFE;
-        end
-        else if (is_jal) begin
-            // JAL: PC + inmediato J
-            pc_next = pc_curr + imm_J;
-        end
-        else if (branch_taken) begin
-            // Branch tomado: PC + inmediato B
-            pc_next = pc_curr + imm_B;
-        end
-        else begin
-            // Ejecución secuencial
-            pc_next = pc_curr + 32'd4;
-        end
-    end
+    assign pc_plus4    = pc + 30'd1;
+    assign pc_plus_imm = {pc, 2'b00} + imm;
+    assign target      = is_jalr ? addr : pc_plus_imm[31:1];
+    assign target_mal  = jump & target[1];
 
+    assign pc_next = trap    ? trap_vector  :
+                     is_mret ? mepc         :
+                     jump    ? target[31:2] :
+                     valid   ? pc_plus4     :
+                     pc;                       // Primer ciclo: leer la primera instrucción
 endmodule
-
-`endif

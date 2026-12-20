@@ -1,87 +1,169 @@
 `timescale 1ns / 1ps
-`ifndef MISIRI_MEMORY_CONTROLLER_V
-`define MISIRI_MEMORY_CONTROLLER_V
-
-// Memory controller simple y síncrono
-// - Region IMEM: 0x0000 .. 0x1FFF  (8192 bytes -> 2048 words)
-// - Region DMEM: 0x2000 .. 0x23FF  (1024 bytes -> 256 words)
-// - mem_read: LOAD request (only valid for DMEM reads)  -- controller decide region
-// - mem_write: STORE request (only for DMEM) with byte enables from size+addr
-// - rdata: registered read data (returned next cycle)
-
-module memory_controller (
+// -----------------------------------------------------------------------------
+// memory_controller: conecta los dos buses del núcleo con las memorias, los periféricos y el
+// bus externo.
+//
+// Los dos lados trabajan a la vez y nunca se estorban, porque cada uno usa un puerto
+// distinto. En el flanco de subida que termina una instrucción, dmem escribe su dato y
+// imem toma la dirección de la siguiente.
+//
+//   0x0000_0000   imem: programa y constantes; desde el bus de datos, solo lectura
+//   0x1000_0000   dmem: datos
+//   0x2000_0000   bus externo, hasta 0x2FFF_FFFF
+//   0x3000_0000   flash: programa y constantes, solo lectura; 16 MiB
+//   0x4000_0000   periodo del temporizador        0x4000_0004   su cuenta, solo lectura
+//   0x4000_0008   byte del SPI                    0x4000_000C   bit 0: seleccionar la flash
+//
+// imem, dmem y el temporizador contestan en el mismo ciclo. La flash, el SPI ocupado y los
+// aparatos del bus externo se tardan: mientras, i_ready o d_ready valen 0 y el núcleo espera.
+// Los registros se escriben con palabras completas.
+//
+// Cualquier otra dirección es un error, que el núcleo convierte en una trampa.
+// -----------------------------------------------------------------------------
+module memory_controller #(
+    parameter IMEM_WORDS = 16384,      // Potencias de 2
+    parameter DMEM_WORDS = 16384,
+    parameter IMEM_FILE  = ""
+)(
     input  wire        clk,
-    input  wire [31:0] addr,       // byte address (core space)
-    input  wire [31:0] wdata,      // data to write (word aligned)
-    input  wire        mem_read,   // load request (DMEM)
-    input  wire        mem_write,  // store request (DMEM)
-    input  wire [1:0]  size,       // 00=byte,01=half,10=word (affects write BE)
-    output reg  [31:0] rdata       // registered output (available next cycle)
+    input  wire        rst_n,
+
+    // Bus de instrucciones
+    input  wire [31:2] i_addr,         // La de la siguiente instrucción
+    input  wire        i_req,
+    output wire [31:0] i_rdata,
+    output reg         i_err,
+    output wire        i_ready,
+
+    // Bus de datos
+    input  wire [31:2] d_addr,
+    input  wire [31:0] d_wdata,
+    input  wire [3:0]  d_we,
+    input  wire        d_req,
+    output wire [31:0] d_rdata,
+    output wire        d_err,
+    output wire        d_ready,
+
+    // Bus externo
+    output wire [27:2] x_addr,
+    output wire [31:0] x_wdata,
+    output wire [3:0]  x_we,
+    output wire        x_req,
+    input  wire [31:0] x_rdata,
+    input  wire        x_ready,
+
+    // Flash, para las dos memorias
+    output wire        flash_req,
+    output wire [23:2] flash_addr,
+    input  wire [31:0] flash_rdata,
+    input  wire        flash_ready,
+    input  wire        flash_err,
+
+    // Registros de los periféricos. El dato que se escribe es d_wdata
+    output wire        timer_we,
+    input  wire [31:0] timer_period,
+    input  wire [31:0] timer_count,
+    output wire        spi_byte_we,
+    output wire        spi_select_we,
+    input  wire [7:0]  spi_byte,
+    input  wire        spi_selected,
+    input  wire        spi_busy
 );
+    localparam IW = $clog2(IMEM_WORDS);
+    localparam DW = $clog2(DMEM_WORDS);
 
-    // address ranges (byte)
-    localparam IMEM_LIMIT = 32'h00002000; // 8192
-    localparam DMEM_BASE  = 32'h00002000; // start of DMEM
-    localparam DMEM_LIMIT = 32'h00002400; // 9216
+    // ---- Lado de instrucciones
+    // Una instrucción de la flash se guarda en i_word, porque ella misma puede leer la flash.
+    // i_new deja un ciclo sin petición, para que una lectura a medias se abandone
+    reg         i_flash, i_new, i_have;
+    reg  [23:2] i_flash_addr;
+    reg  [31:0] i_word;
+    wire [31:0] imem_instr;
+    wire        i_wait = i_flash & ~i_have & ~i_new;
 
-    wire is_imem = (addr < IMEM_LIMIT);
-    wire is_dmem = (addr >= DMEM_BASE) && (addr < DMEM_LIMIT);
-
-    // IMEM instance
-    wire [31:0] imem_rdata;
-    imem u_imem (
-        .clk(clk),
-        .addr(addr),    // imem takes full byte addr; it uses [11:2]
-        .rdata(imem_rdata)
-    );
-
-    // DMEM instance -- provide offset inside DMEM (0 .. 1023 bytes)
-    wire [31:0] dmem_addr_off;
-    assign dmem_addr_off = addr - DMEM_BASE;
-    
-    wire [9:0] dmem_word_idx; // 256 words
-    assign dmem_word_idx = dmem_addr_off[11:2];
-    
-
-    // form byte-enable for writes based on size and addr[1:0]
-    reg [3:0] be;
-    always @(*) begin
-        be = 4'b0000;
-        if (mem_write && is_dmem) begin
-            case (size)
-                2'b10: be = 4'b1111; // SW
-                2'b01: begin // SH
-                    if (addr[1] == 1'b0) be = 4'b0011; else be = 4'b1100;
-                end
-                2'b00: begin // SB
-                    case (addr[1:0])
-                        2'b00: be = 4'b0001;
-                        2'b01: be = 4'b0010;
-                        2'b10: be = 4'b0100;
-                        2'b11: be = 4'b1000;
-                    endcase
-                end
-                default: be = 4'b1111;
-            endcase
+    always @(posedge clk) begin
+        if (!rst_n) begin
+            i_flash <= 1'b0;
+            i_new   <= 1'b0;
+            i_have  <= 1'b0;
+        end else if (i_req) begin
+            i_flash <= (i_addr[31:24] == 8'h30);
+            i_new   <= 1'b1;
+            i_have  <= 1'b0;
+        end else begin
+            i_new   <= 1'b0;
+            if (i_wait & flash_ready) i_have <= 1'b1;
+        end
+    end
+    always @(posedge clk) begin
+        if (i_req) begin
+            i_flash_addr <= i_addr[23:2];
+            i_err        <= |i_addr[31:IW+2] & (i_addr[31:24] != 8'h30);
+        end else if (i_wait & flash_ready) begin
+            i_word       <= flash_rdata;
+            i_err        <= flash_err;
         end
     end
 
-    dmem u_dmem (
-        .clk(clk),
-        .we(mem_write && is_dmem),
-        .be(be),
-        .addr(dmem_word_idx),
-        .wdata(wdata),
-        .rdata(dmem_rdata)
+    assign i_rdata = i_flash ? i_word : imem_instr;
+    assign i_ready = ~i_flash | i_have;
+
+    // ---- Lado de datos
+    wire in_imem  = ~|d_addr[31:IW+2];
+    wire in_dmem  = (d_addr[31:28] == 4'h1) & ~|d_addr[27:DW+2];
+    wire in_ext   = (d_addr[31:28] == 4'h2);
+    wire in_flash = (d_addr[31:24] == 8'h30);
+    wire in_regs  = (d_addr[31:4] == 28'h400_0000);
+    wire in_spi   = in_regs & d_addr[3];
+    wire reading  = ~|d_we;
+    wire writing  = &d_we;                                 // Una palabra completa
+
+    assign d_err = d_req & ~((in_imem & reading) | in_dmem | in_ext |
+                             (in_flash & reading & ~flash_err) |
+                             (in_regs & (reading | (writing & (d_addr[3:2] != 2'd1)))));
+    assign d_ready = in_ext ? x_ready : in_spi ? ~spi_busy : ~(in_flash & reading) | flash_ready;
+
+    // ---- Flash. La instrucción en espera va primero; mientras, no hay accesos de datos
+    assign flash_req  = i_wait | (d_req & in_flash & reading);
+    assign flash_addr = i_wait ? i_flash_addr : d_addr[23:2];
+
+    // ---- Registros
+    assign timer_we      = in_regs & writing & (d_addr[3:2] == 2'd0);
+    assign spi_byte_we   = in_regs & writing & (d_addr[3:2] == 2'd2) & ~spi_busy;
+    assign spi_select_we = in_regs & writing & (d_addr[3:2] == 2'd3) & ~spi_busy;
+
+    reg [31:0] reg_data;
+    always @(*) case (d_addr[3:2])
+        2'd0:    reg_data = timer_period;
+        2'd1:    reg_data = timer_count;
+        2'd2:    reg_data = {24'd0, spi_byte};
+        default: reg_data = {31'd0, spi_selected};
+    endcase
+
+    wire [31:0] imem_data, dmem_data;
+    assign d_rdata = in_dmem ? dmem_data : in_ext ? x_rdata : in_flash ? flash_rdata : in_regs ? reg_data : imem_data;
+
+    imem #(.WORDS(IMEM_WORDS), .FILE(IMEM_FILE)) u_imem (
+        .clk     (clk),
+        .i_en    (i_req),
+        .i_index (i_addr[IW+1:2]),
+        .i_rdata (imem_instr),
+        .d_en    (d_req),
+        .d_index (d_addr[IW+1:2]),
+        .d_rdata (imem_data)
     );
 
-    // registered multiplex: IMEM has priority for fetch (when addr in imem)
-    always @(posedge clk) begin
-        if (is_imem) rdata <= imem_rdata;
-        else if (is_dmem) rdata <= dmem_rdata;
-        else rdata <= 32'd0;
-    end
+    dmem #(.WORDS(DMEM_WORDS)) u_dmem (
+        .clk      (clk),
+        .index    (d_addr[DW+1:2]),
+        .read_en  (d_req),
+        .rdata    (dmem_data),
+        .write_en (d_we & {4{in_dmem}}),
+        .wdata    (d_wdata)
+    );
 
+    assign x_addr  = d_addr[27:2];
+    assign x_wdata = d_wdata;
+    assign x_we    = d_we & {4{in_ext}};
+    assign x_req   = d_req & in_ext;
 endmodule
-
-`endif

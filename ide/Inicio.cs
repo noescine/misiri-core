@@ -1,0 +1,93 @@
+// Inicio: abre la ventana o, con argumentos, trabaja sin ella.
+//   MISIRI.exe --compilar programa.c     deja programa.hex junto al archivo
+//   MISIRI.exe --correr   programa.hex   lo simula e imprime lo que escribe
+//   MISIRI.exe --probar   carpeta        corre sw/hex y build/oficiales de una copia del repo
+using System;
+using System.IO;
+using System.Linq;
+using System.Windows.Forms;
+
+static class Inicio
+{
+    [STAThread]
+    static int Main(string[] args)
+    {
+        if (args.Length < 2)
+        {
+            Application.EnableVisualStyles();
+            Application.SetCompatibleTextRenderingDefault(false);
+            Application.Run(new Ventana(args.Length == 1 ? args[0] : null));
+            return 0;
+        }
+        try
+        {
+            switch (args[0])
+            {
+                case "--compilar":
+                {
+                    Compilacion c = Compilador.Compilar(Path.GetFullPath(args[1]));
+                    if (c.Mensajes != "") Console.WriteLine(c.Mensajes);
+                    if (c.Bien) File.WriteAllText(Path.ChangeExtension(args[1], ".hex"), c.Hex);
+                    return c.Bien ? 0 : 1;
+                }
+                case "--correr":
+                {
+                    Maquina m = Cargar(args[1], new Maquina());
+                    Correr(m, 2000000000);
+                    Console.Write(m.Consola);
+                    Console.WriteLine("{0}; {1:N0} ciclos, {2:N0} instrucciones", !m.Termino ? "No terminó" :
+                        m.Resultado == 0 ? "Terminó bien" : "Terminó con resultado " + m.Resultado, m.Ciclos, m.Instrucciones);
+                    return m.Termino && m.Resultado == 0 ? 0 : 1;
+                }
+                case "--probar": return Probar(args[1]);
+            }
+        }
+        catch (IOException e) { Console.WriteLine(e.Message); return 1; }
+        Console.WriteLine("Uso: MISIRI.exe [--compilar archivo | --correr archivo.hex | --probar carpeta]");
+        return 1;
+    }
+
+    static Maquina Cargar(string hex, Maquina m)
+    {
+        uint[] w = Compilador.LeerHex(hex);
+        Array.Clear(m.Rom, 0, m.Rom.Length);
+        Array.Copy(w, m.Rom, Math.Min(w.Length, m.Rom.Length));
+        m.Reiniciar();
+        return m;
+    }
+    static void Correr(Maquina m, long limite) { while (!m.Termino && m.Ciclos < limite) m.Ciclo(); }
+
+    static int Probar(string repo)
+    {
+        int malos = 0;
+        Maquina m = new Maquina();
+        m.Chip.Grabar = 100; m.Chip.Borrar = 250;        // Los tiempos acortados de tb/w25q.svh
+        foreach (string hex in Directory.GetFiles(Path.Combine(repo, @"sw\hex"), "*.hex").OrderBy(x => x))
+        {
+            Correr(Cargar(hex, m), 1000000);
+            bool bien = m.Termino && m.Resultado == 0;
+            if (!bien) malos++;
+            Console.WriteLine("{0,9}  {1,9}  {2,7}  {3,7}  {4}  {5}", m.Ciclos, m.Instrucciones, m.Trampas, m.Esperas,
+                              bien ? "ok   " : "FALLA " + m.Resultado, Path.GetFileNameWithoutExtension(hex));
+        }
+        string ofi = Path.Combine(repo, @"build\oficiales"), lista = Path.Combine(ofi, "lista.txt");
+        if (File.Exists(lista))
+        {
+            int total = 0, pasan = 0;
+            foreach (string[] c in File.ReadAllLines(lista).Select(l => l.Split(' ')))
+            {
+                string nombre = c[0] + "-" + c[1];
+                uint k = (Convert.ToUInt32(c[2], 16) - 0x10000000) / 4;                // Aquí avisa la prueba
+                Cargar(Path.Combine(ofi, nombre + ".imem.hex"), m);
+                Array.Clear(m.Ram, 0, m.Ram.Length);
+                uint[] ram = Compilador.LeerHex(Path.Combine(ofi, nombre + ".dmem.hex"));
+                Array.Copy(ram, m.Ram, ram.Length);
+                while (m.Ram[k] == 0 && m.Ciclos < 100000) m.Ciclo();
+                total++;
+                if (m.Ram[k] == 1) pasan++; else { malos++; Console.WriteLine("FALLA {0}: {1}", nombre, m.Ram[k] >> 1); }
+            }
+            Console.WriteLine("riscv-tests: pasan {0} de {1}", pasan, total);
+        }
+        return malos;
+    }
+}

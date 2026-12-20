@@ -1,251 +1,240 @@
 `timescale 1ns / 1ps
-`ifndef MISIRI_DECODE_V
-`define MISIRI_DECODE_V
-
 `include "../common/instructions.v"
 `include "../common/imm_types.v"
-
-module decode (
+// -----------------------------------------------------------------------------
+// decode: convierte la instrucción en las señales que obedecen los demás módulos.
+// Ninguno de ellos vuelve a mirar el opcode.
+//
+// Todo lo que no esté escrito aquí es una instrucción ilegal. También sale de aquí
+// cuánto tarda cada una (extra): es una constante, no depende de los datos.
+// -----------------------------------------------------------------------------
+module decode #(
+    parameter FPU = 1                  // 0: las instrucciones de punto flotante son ilegales
+)(
     input  wire [31:0] instr,
-    input  wire        valid,        // optional: instruction valid (from IFQ)
+    input  wire        valid,          // 0: en este ciclo no hay instrucción
+    input  wire [2:0]  frm,            // Redondeo que usan las instrucciones con rm = DYN
 
-    // register indices
-    output reg  [4:0] rs1,
-    output reg  [4:0] rs2,
-    output reg  [4:0] rd,
+    output wire [4:0]  rs1,
+    output wire [4:0]  rs2,
+    output wire [4:0]  rs3,
+    output wire [4:0]  rd,
+    output wire [31:0] imm,
+    output reg  [2:0]  extra,
 
-    // ALU
-    output reg  [3:0] alu_fn,        // ALU op encoding (ver instructions.v)
-    output reg        alu_src,       // 0 -> rs2, 1 -> imm (maps from alu_src_b_imm)
-    output reg  [1:0] alu_a_sel,     // operando A: rs1, PC o 0 (ver instructions.v)
+    output reg  [3:0]  alu_op,
+    output reg         alu_src,        // Operando B: 0 = rs2, 1 = inmediato
+    output wire [11:0] offset,         // Desplazamiento de las direcciones
+    output wire [1:0]  muldiv_op,
+    output wire [5:0]  fp_op,
+    output wire [1:0]  fp_fn,          // Variante de fp_op
+    output wire [2:0]  fp_rm,
+    output reg         fp_valid,
 
-    // Register write / memory
-    output reg        reg_write,
-    output reg        is_load,
-    output reg        is_store,
-    output reg  [1:0] lsu_size,      // 00=byte,01=halfword,10=word
-    output reg        mem_signed,    // 1 en LB y LH: extender el signo
-    // simplified write-enable mask (byte enables) - LSU should refine with address offset
-    output reg  [3:0] lsu_we,
+    output reg         reg_write,
+    output reg  [2:0]  wb_sel,
 
-    // Writeback select
-    // 00 = ALU, 01 = MEM, 10 = PC+4
-    output reg  [1:0] wb_sel,
-    // Branch type (funct3)
-    output reg  [2:0] branch_type,
+    output reg         mem_read,
+    output reg         mem_write,
+    output wire [1:0]  mem_size,       // 0 = byte, 1 = media palabra, 2 = palabra
+    output wire        mem_signed,
 
-    // immediates (full 32-bit values) - these are required by misiri_top / pc_mux
-    output wire [31:0] imm_I,
-    output wire [31:0] imm_B,
-    output wire [31:0] imm_J,
+    output reg         is_branch,
+    output wire [2:0]  branch_type,
+    output reg         is_jal,
+    output reg         is_jalr,
 
-    // high level control signals
-    output reg        is_branch,
-    output reg        is_jal,
-    output reg        is_jalr,
+    output wire [11:0] csr_addr,
+    output reg  [1:0]  csr_op,         // 0 = ninguna, 1 = escribir, 2 = poner bits, 3 = quitar bits
+    output reg         csr_write,
+    output wire        csr_imm,        // El operando es el inmediato, no rs1
 
-    // aux
-    output reg        is_alu
+    output reg         is_ecall,
+    output reg         is_ebreak,
+    output reg         is_mret,
+    output reg         is_wfi,
+    output wire        illegal
 );
-
-    // local fields
     wire [6:0] opcode = instr[6:0];
     wire [2:0] funct3 = instr[14:12];
     wire [6:0] funct7 = instr[31:25];
 
-    // internal imm_type used by imm_gen
+    // Campos que ocupan siempre el mismo lugar
+    assign rs1         = instr[19:15];
+    assign rs2         = instr[24:20];
+    assign rs3         = instr[31:27];
+    assign rd          = instr[11:7];
+    assign csr_addr    = instr[31:20];
+    assign csr_imm     = funct3[2];
+    assign branch_type = funct3;
+    assign mem_size    = funct3[1:0];
+    assign mem_signed  = ~funct3[2];
+    assign muldiv_op   = funct3[1:0];
+
+    // Los almacenamientos traen los 5 bits bajos en el lugar de rd
+    assign offset = {instr[31:25], (opcode[6:5] == 2'b01) ? instr[11:7] : instr[24:20]};
+
+    assign fp_op = opcode[4] ? {1'b1, funct7[6:2]} : {4'b0000, opcode[3:2]};
+    assign fp_fn = (funct7[6:5] == 2'b11) ? {1'b0, rs2[0]} : funct3[1:0];
+    assign fp_rm = (funct3 == `RM_DYN) ? frm : funct3;
+    wire   rm_ok = (fp_rm <= `RM_RMM);
+
+    reg       legal;
     reg [2:0] imm_type;
+    assign illegal = valid & ~legal;
 
-    // defaults and decode
     always @(*) begin
-        // default assignments
-        rs1 = instr[19:15];
-        rs2 = instr[24:20];
-        rd  = instr[11:7];
+        legal     = 1'b0;
+        imm_type  = `IMM_I;
+        extra     = `EXTRA_0;
+        alu_op    = `ALU_ADD;
+        alu_src   = 1'b1;
+        fp_valid  = 1'b0;
+        reg_write = 1'b0;
+        wb_sel    = `WB_ALU;
+        mem_read  = 1'b0;
+        mem_write = 1'b0;
+        is_branch = 1'b0;
+        is_jal    = 1'b0;
+        is_jalr   = 1'b0;
+        csr_op    = 2'd0;
+        csr_write = 1'b0;
+        is_ecall  = 1'b0;
+        is_ebreak = 1'b0;
+        is_mret   = 1'b0;
+        is_wfi    = 1'b0;
 
-        alu_fn        = `ALU_ADD;      // codigos en instructions.v
-        alu_src       = 1'b0;          // default: use rs2
-        alu_a_sel     = `ALU_A_RS1;
-        is_alu        = 1'b0;
+        if (valid) case (opcode)
 
-        reg_write     = 1'b0;
-        is_load       = 1'b0;
-        is_store      = 1'b0;
-        lsu_size      = 2'b10;         // word by default
-        mem_signed    = 1'b0;
-        lsu_we        = 4'b0000;
-
-        wb_sel        = 2'b00;         // ALU result by default
-        branch_type   = 3'b000;
-        imm_type      = `IMM_NONE;     // use imm_types.v
-        is_jal        = 1'b0;
-        is_jalr       = 1'b0;
-        is_branch     = 1'b0;
-
-        case (opcode)
-
-            // R-type
             `OPCODE_RTYPE: begin
-                reg_write = 1'b1;
-                alu_src   = 1'b0;
-                is_alu    = 1'b1;
-                imm_type  = `IMM_NONE;
-                case ({funct7, funct3})
-                    {7'b0000000,3'b000}: alu_fn = `ALU_ADD;
-                    {7'b0100000,3'b000}: alu_fn = `ALU_SUB;
-                    {7'b0000000,3'b111}: alu_fn = `ALU_AND;
-                    {7'b0000000,3'b110}: alu_fn = `ALU_OR;
-                    {7'b0000000,3'b100}: alu_fn = `ALU_XOR;
-                    {7'b0000000,3'b001}: alu_fn = `ALU_SLL;
-                    {7'b0000000,3'b101}: alu_fn = `ALU_SRL;
-                    {7'b0100000,3'b101}: alu_fn = `ALU_SRA;
-                    {7'b0000000,3'b010}: alu_fn = `ALU_SLT;
-                    {7'b0000000,3'b011}: alu_fn = `ALU_SLTU;
-                    default: begin         // funct7 no definido en RV32I (p. ej. MUL): sin efecto
-                        alu_fn    = `ALU_NOP;
-                        reg_write = 1'b0;
+                alu_src = 1'b0;
+                case (funct7)
+                    7'b0000000: legal = 1'b1;
+                    7'b0100000: legal = (funct3 == 3'b000) | (funct3 == 3'b101);   // SUB, SRA
+                    7'b0000001: begin                                              // Extensión M
+                        legal  = 1'b1;
+                        wb_sel = funct3[2] ? `WB_DIV : `WB_MUL;
+                        extra  = funct3[2] ? `EXTRA_DIV : `EXTRA_0;
                     end
+                    default: ;
                 endcase
+                alu_op    = {funct7[5], funct3};
+                reg_write = legal;
             end
 
-            // I-type ALU (ADDI, XORI, etc.)
             `OPCODE_ITYPE: begin
-                reg_write     = 1'b1;
-                alu_src       = 1'b1;   // use immediate
-                is_alu        = 1'b1;
-                imm_type      = `IMM_I;
-                case(funct3)
-                    3'b000: alu_fn = `ALU_ADD; // ADDI
-                    3'b010: alu_fn = `ALU_SLT; // SLTI
-                    3'b011: alu_fn = `ALU_SLTU;// SLTIU
-                    3'b100: alu_fn = `ALU_XOR; // XORI
-                    3'b110: alu_fn = `ALU_OR;  // ORI
-                    3'b111: alu_fn = `ALU_AND; // ANDI
-                    3'b001: alu_fn = `ALU_SLL; // SLLI
-                    3'b101: alu_fn = funct7[5] ? `ALU_SRA : `ALU_SRL; // SRLI/SRAI
-                    default: alu_fn = `ALU_NOP;
+                case (funct3)
+                    3'b001:  legal = (funct7 == 7'b0000000);                               // SLLI
+                    3'b101:  legal = (funct7 == 7'b0000000) | (funct7 == 7'b0100000);      // SRLI, SRAI
+                    default: legal = 1'b1;
                 endcase
+                alu_op    = {(funct3 == 3'b101) & funct7[5], funct3};
+                reg_write = legal;
             end
 
-            // Load
             `OPCODE_LOAD: begin
-                reg_write     = 1'b1;
-                is_load       = 1'b1;
-                alu_src       = 1'b1;   // address = rs1 + imm
-                wb_sel        = 2'b01;  // MEM
-                alu_fn        = `ALU_ADD; // compute address
-                imm_type      = `IMM_I;
-                mem_signed    = ~funct3[2];   // LBU y LHU tienen funct3[2] = 1
-                // mem size from funct3
-                case(funct3)
-                    3'b000: lsu_size = 2'b00; // LB
-                    3'b001: lsu_size = 2'b01; // LH
-                    3'b010: lsu_size = 2'b10; // LW
-                    3'b100: lsu_size = 2'b00; // LBU
-                    3'b101: lsu_size = 2'b01; // LHU
-                    default: lsu_size = 2'b10;
-                endcase
+                legal     = (funct3 != 3'b011) & (funct3 != 3'b110) & (funct3 != 3'b111);
+                mem_read  = legal;
+                reg_write = legal;
+                wb_sel    = `WB_MEM;
             end
 
-            // Store
             `OPCODE_STORE: begin
-                is_store      = 1'b1;
-                alu_src       = 1'b1;
-                alu_fn        = `ALU_ADD;
-                imm_type      = `IMM_S;
-                // store size
-                case(funct3)
-                    3'b000: lsu_size = 2'b00; // SB
-                    3'b001: lsu_size = 2'b01; // SH
-                    3'b010: lsu_size = 2'b10; // SW
-                    default: lsu_size = 2'b10;
-                endcase
-                // generate naive byte enables (LSU should refine using address LSBs)
-                case (lsu_size)
-                    2'b10: lsu_we = 4'b1111; // word
-                    2'b01: lsu_we = 4'b0011; // half (lower half default)
-                    2'b00: lsu_we = 4'b0001; // byte (lowest byte)
-                    default: lsu_we = 4'b0000;
-                endcase
+                legal     = (funct3 == 3'b000) | (funct3 == 3'b001) | (funct3 == 3'b010);
+                mem_write = legal;
             end
 
-            // Branch
             `OPCODE_BRANCH: begin
-                alu_fn      = `ALU_SUB;
-                branch_type = funct3;
-                imm_type    = `IMM_B;
-                is_branch   = 1'b1;
+                legal     = (funct3 != 3'b010) & (funct3 != 3'b011);
+                is_branch = legal;
+                imm_type  = `IMM_B;
+                alu_op    = `ALU_SUB;
+                alu_src   = 1'b0;
             end
 
-            // JAL / JALR
             `OPCODE_JAL: begin
-                reg_write     = 1'b1;
-                alu_src       = 1'b1;   // for PC+imm semantics in some ALU usage
-                wb_sel        = 2'b10;  // PC+4
-                imm_type      = `IMM_J;
-                is_jal        = 1'b1;
+                legal     = 1'b1;
+                is_jal    = 1'b1;
+                imm_type  = `IMM_J;
+                reg_write = 1'b1;
+                wb_sel    = `WB_PC4;
             end
 
             `OPCODE_JALR: begin
-                reg_write     = 1'b1;
-                alu_src       = 1'b1;
-                wb_sel        = 2'b10;
-                imm_type      = `IMM_I;
-                is_jalr       = 1'b1;
+                legal     = (funct3 == 3'b000);
+                is_jalr   = legal;
+                reg_write = legal;
+                wb_sel    = `WB_PC4;
             end
 
-            // LUI / AUIPC
             `OPCODE_LUI: begin
-                reg_write     = 1'b1;
-                alu_src       = 1'b1;
-                alu_a_sel     = `ALU_A_ZERO;   // rd = 0 + imm_U
-                alu_fn        = `ALU_ADD;
-                wb_sel        = 2'b00;
-                imm_type      = `IMM_U;
+                legal     = 1'b1;
+                imm_type  = `IMM_U;
+                alu_op    = `ALU_COPY_B;
+                reg_write = 1'b1;
             end
 
             `OPCODE_AUIPC: begin
-                reg_write     = 1'b1;
-                alu_src       = 1'b1;
-                alu_a_sel     = `ALU_A_PC;     // rd = PC + imm_U
-                alu_fn        = `ALU_ADD;
-                wb_sel        = 2'b00;
-                imm_type      = `IMM_U;
+                legal     = 1'b1;
+                imm_type  = `IMM_U;
+                reg_write = 1'b1;
+                wb_sel    = `WB_PCIMM;
             end
 
-            default: begin
-                // For unsupported opcodes: no-op / illegal instruction behavior to be defined elsewhere
-                alu_fn = `ALU_NOP;
-                imm_type = `IMM_NONE;
+            // Cada acceso a memoria termina en su propio ciclo: cuando llega FENCE, todos los
+            // anteriores ya se completaron y el orden que pide está garantizado.
+            `OPCODE_FENCE: legal = (funct3 == 3'b000);
+
+            `OPCODE_SYSTEM: begin
+                if (funct3 == 3'b000) begin
+                    is_ecall  = (instr[31:7] == 25'h0000000);
+                    is_ebreak = (instr[31:7] == 25'h0002000);
+                    is_wfi    = (instr[31:7] == 25'h020A000);
+                    is_mret   = (instr[31:7] == 25'h0604000);
+                    legal     = is_ecall | is_ebreak | is_wfi | is_mret;
+                end else begin
+                    legal     = (funct3 != 3'b100);
+                    csr_op    = funct3[1:0];
+                    csr_write = (funct3[1:0] == 2'b01) | (rs1 != 5'd0);   // CSRRS x0 solo lee
+                    imm_type  = `IMM_Z;
+                    reg_write = legal;
+                    wb_sel    = `WB_CSR;
+                end
             end
 
+            `OPCODE_FMADD, `OPCODE_FMSUB, `OPCODE_FNMSUB, `OPCODE_FNMADD: begin
+                legal     = (FPU != 0) & (funct7[1:0] == 2'b00) & rm_ok;
+                extra     = `EXTRA_FP;
+                fp_valid  = legal;
+                reg_write = legal;
+                wb_sel    = `WB_FPU;
+            end
+
+            `OPCODE_FP: begin
+                case (fp_op)
+                    `FP_ADD, `FP_SUB, `FP_MUL: begin legal = rm_ok;          extra = `EXTRA_FP;  end
+                    `FP_DIV:      begin legal = rm_ok;                       extra = `EXTRA_DIV; end
+                    `FP_SQRT:     begin legal = rm_ok & (rs2 == 5'd0);       extra = `EXTRA_DIV; end
+                    `FP_FROM_INT: begin legal = rm_ok & (rs2[4:1] == 4'd0);  extra = `EXTRA_FP;  end
+                    `FP_TO_INT:         legal = rm_ok & (rs2[4:1] == 4'd0);
+                    `FP_SGNJ, `FP_CMP:  legal = (funct3 <= 3'd2);
+                    `FP_MINMAX:         legal = (funct3 <= 3'd1);
+                    `FP_CLASS:          legal = (funct3 == 3'd1) & (rs2 == 5'd0);
+                    default: ;
+                endcase
+                if (FPU == 0 || funct7[1:0] != 2'b00) legal = 1'b0;       // Solo hay de 32 bits
+                fp_valid  = legal;
+                reg_write = legal;
+                wb_sel    = `WB_FPU;
+            end
+
+            default: ;
         endcase
-    end // always
+    end
 
-    // ---------------------------------------------------------------------
-    // Immediate generator instantiation (assumes imm_gen has this simple interface)
-    // imm_gen: input instr, imm_type -> imm_I, imm_B, imm_J outputs
-    // If your imm_gen uses a different interface, adapt accordingly.
-    // ---------------------------------------------------------------------
-    wire [31:0] imm_ext;
-
-    imm_gen u_imm (
-        .instr   (instr),
-        .imm_type(imm_type),
-        .imm_ext (imm_ext)          // único puerto de salida
+    imm_gen u_imm_gen (
+        .instr    (instr[31:7]),
+        .imm_type (imm_type),
+        .imm      (imm)
     );
-
-    // ---------------------------------------------------------------------
-    // Asignación de las tres salidas de inmediato
-    // ---------------------------------------------------------------------
-    // imm_I se usa para ALU (I, S, U) y JALR
-    assign imm_I = imm_ext;   // siempre el inmediato decodificado (0 si IMM_NONE)
-
-    // imm_B solo para branches
-    assign imm_B = (imm_type == `IMM_B) ? imm_ext : 32'b0;
-
-    // imm_J solo para JAL
-    assign imm_J = (imm_type == `IMM_J) ? imm_ext : 32'b0;
-
 endmodule
-`endif
