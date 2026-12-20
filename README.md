@@ -2,9 +2,39 @@
 
 Procesador RISC-V de 32 bits, en Verilog, en el que **cada instrucción tarda siempre lo mismo, sin importar los datos**. El tiempo de un programa se cuenta, no se estima.
 
-Ejecuta 78 instrucciones: enteros, multiplicación y división, punto flotante de 32 bits, registros de control e interrupciones. Corre programas en C compilados con GCC. En los términos del estándar es un RV32IM con Zicsr y Zfinx, en modo máquina.
+Ejecuta 78 instrucciones: enteros, multiplicación y división, punto flotante de 32 bits, registros de control e interrupciones. Corre programas en C compilados con GCC. Lee programas y datos de una memoria flash, y trae un temporizador. En los términos del estándar es un RV32IM con Zicsr y Zfinx, en modo máquina.
 
-📄 **[Documento de arquitectura (PDF)](docs/arquitectura/arquitectura.pdf)**: cada módulo por dentro, el recorrido de una instrucción paso a paso y las 78 instrucciones, con diagramas.
+| | |
+|---|---|
+| 🚀 **[MISIRI.exe](https://github.com/noescine/misiri-core/releases)** | Para escribir un programa y correrlo en la PC, sin Vivado ni placa |
+| 📘 **[Manual del programador](docs/MANUAL_DEL_PROGRAMADOR.md)** | Del primer programa a las interrupciones, con ejemplos para copiar |
+| 📄 **[Documento de arquitectura (PDF)](docs/arquitectura/arquitectura.pdf)** | Cada módulo por dentro, el recorrido de los datos paso a paso, las 78 instrucciones y el porqué del diseño |
+
+---
+
+## 🚀 Pruébalo
+
+![La aplicación con un programa ya ejecutado](docs/img/aplicacion.png)
+
+1. Descarga `MISIRI.exe` de la [página de versiones](https://github.com/noescine/misiri-core/releases). Es para Windows y no se instala.
+2. Descarga un GCC para RISC-V: el menú *Ayuda* lleva a uno gratuito.
+3. Elige un programa en *Ejemplos*, o escribe el tuyo, y presiona **F5**.
+
+```c
+#include "misiri.h"
+
+int main(void) {
+    volatile float a = 1.5f, b = 2.25f;
+    u32 antes = leer_csr(mcycle);
+    float c = a * b;
+    u32 ciclos = leer_csr(mcycle) - antes - 1;   // 1: lo que tarda la primera lectura
+
+    imprimir_num(ciclos); imprimir(" ciclos\n");  // Siempre los mismos, con cualquier par de números
+    return c != 3.375f;                          // 0: todo salió bien
+}
+```
+
+La aplicación cuenta los mismos ciclos que el circuito. ¿Hiciste algo con MISIRI, o encontraste un programa que no da lo que debe? Cuéntalo en [*Issues*](https://github.com/noescine/misiri-core/issues).
 
 ---
 
@@ -13,9 +43,10 @@ Ejecuta 78 instrucciones: enteros, multiplicación y división, punto flotante d
 | Qué | Cuánto |
 |---|---|
 | Ciclos por instrucción | 1, 2 o 6, según cuál sea |
-| Memoria | 64 KiB para el programa y 64 KiB para los datos |
-| Reloj máximo | 59 MHz; 61 sin punto flotante |
-| Tamaño | 4,726 LUT, el 23 % de la FPGA; 2,285 sin punto flotante |
+| Memoria | 64 KiB para el programa, 64 KiB para los datos y hasta 16 MiB de flash W25Q |
+| Reloj máximo | 53.9 MHz; 56.2 sin punto flotante |
+| Tamaño | 5,048 LUT, el 24 % de la FPGA; 2,491 sin punto flotante |
+| Punto flotante | 33 veces más rápido que calcularlo con instrucciones de enteros, en el ejemplo `mandelbrot` |
 | Comprobado | En simulación, también con las pruebas que publica la organización de RISC-V. **No se ha corrido en una placa** |
 
 El reloj y el tamaño son los que da Vivado, después del ruteo, para la FPGA de la placa Alinx AX7035B: una Artix-7 35T.
@@ -34,10 +65,13 @@ El reloj y el tamaño son los que da Vivado, después del ruteo, para la FPGA de
 
 Un salto tarda lo mismo si se toma o no, y una división, lo mismo con cualquier par de números. Aparte solo se cuentan un ciclo al arrancar y, en cada trampa o interrupción, un ciclo más los que llevara la instrucción que se abandona. `WFI` espera a propósito.
 
+**Las memorias lentas también tienen su tiempo.** Las internas contestan sin espera. Una flash no puede, así que el núcleo la espera, y esa espera es siempre igual: leer un dato de ella son 134 ciclos, sea cual sea la dirección. Si llega una interrupción a la mitad, la lectura se abandona y se repite al volver: la interrupción entra en el mismo tiempo de siempre.
+
 **No promete:**
 
 - **Velocidad.** Casi todas las instrucciones hacen su recorrido completo en un ciclo, y por eso el ciclo es largo.
-- **Ese tiempo con cualquier memoria.** Las del repo contestan en el mismo ciclo. Lo que se conecte al bus externo también debe hacerlo: no hay señal de espera.
+- **El tiempo de lo que se conecte al bus externo.** El núcleo espera lo que ese aparato tarde. Con uno que tarde siempre lo mismo, el tiempo sigue siendo exacto.
+- **El tiempo de grabar la flash.** Borrar y grabar dependen del chip.
 
 ---
 
@@ -46,10 +80,10 @@ Un salto tarda lo mismo si se toma o no, y una división, lo mismo con cualquier
 ![Núcleo, memorias y lo que los rodea](docs/arquitectura/capas.svg)
 
 - **Núcleo:** `misiri_top` y lo que contiene. Pide instrucciones, las ejecuta y decide cuál sigue.
-- **Memoria:** está del otro lado de los dos buses. Guarda y contesta; no sabe nada de instrucciones.
-- **Alrededor:** pruebas, programas y scripts.
+- **Memoria y periféricos:** están del otro lado de los dos buses. Guardan y contestan; no saben nada de instrucciones.
+- **Alrededor:** la aplicación, los programas, las pruebas y los scripts.
 
-`misiri_soc` une el núcleo con su memoria: es lo que corre un programa.
+`misiri_soc` une el núcleo con su memoria, el temporizador y el controlador de la flash: es lo que corre un programa.
 
 ---
 
@@ -65,6 +99,8 @@ En un ciclo:
 4. Si es una carga, `dmem` entrega el dato a medio ciclo, en la bajada del reloj.
 5. En la siguiente subida se guarda el resultado, **se escribe el dato en `dmem` y entra la instrucción siguiente, todo a la vez**. No chocan porque el programa y los datos van por buses distintos.
 
+Si la instrucción o su dato están en una memoria que tarda, el paso 5 no ocurre hasta que contesta; mientras, nada cambia de valor.
+
 ---
 
 ## 💾 Cómo se conecta
@@ -74,15 +110,18 @@ Puertos de `misiri_soc`:
 | Señal | Dirección | Bits | Para qué |
 |---|---|---|---|
 | `clk` | entrada | 1 | Reloj |
-| `rst_n` | entrada | 1 | Reset, activo en 0. Puede llegar en cualquier momento |
-| `core_enable` | entrada | 1 | 0 congela el núcleo; 1 lo deja correr |
-| `irq_vect` | entrada | 8 | Ocho líneas de interrupción. Cada una se sostiene hasta que el núcleo contesta |
-| `irq_ack` | salida | 8 | Un pulso de un ciclo en la línea que se atendió |
+| `rst_n` | entrada | 1 | Reset, activo en 0. Puede llegar en cualquier momento y debe durar al menos un ciclo |
+| `core_enable` | entrada | 1 | 0 congela el núcleo; 1 lo deja correr. Debe cambiar junto con el reloj |
+| `irq_vect` | entrada | 7:1 | Siete líneas de interrupción; la 0 es la del temporizador. Cada una se sostiene hasta que el núcleo contesta |
+| `irq_ack` | salida | 7:1 | Un pulso de un ciclo en la línea que se atendió |
 | `x_addr` | salida | 27:2 | Dirección dentro del bus externo |
 | `x_wdata` | salida | 32 | Dato que se escribe afuera |
 | `x_we` | salida | 4 | Qué bytes se escriben; todos en 0 es una lectura |
-| `x_req` | salida | 1 | Hay un acceso al bus externo |
-| `x_rdata` | entrada | 32 | Dato que llega de afuera, **en el mismo ciclo** |
+| `x_req` | salida | 1 | Hay un acceso al bus externo. Se sostiene, con su dirección y su dato, hasta que `x_ready` vale 1; si baja antes, el acceso se canceló |
+| `x_rdata` | entrada | 32 | Dato que llega de afuera, junto con `x_ready` |
+| `x_ready` | entrada | 1 | El aparato ya contestó. Si siempre contesta en el mismo ciclo, va fijo en 1 |
+| `flash_sck` `flash_cs_n` `flash_mosi` | salida | 1 | Reloj, selección y dato hacia la flash W25Q |
+| `flash_miso` | entrada | 1 | Dato que viene de la flash |
 
 Parámetros: `IMEM_FILE` es el programa, en hexadecimal; `IMEM_WORDS` y `DMEM_WORDS`, el tamaño de cada memoria en palabras de 32 bits (potencias de 2); `FPU = 0` quita el punto flotante.
 
@@ -91,6 +130,8 @@ Parámetros: `IMEM_FILE` es el programa, en hexadecimal; `IMEM_WORDS` y `DMEM_WO
 | `0x00000000` a `0x0000FFFF` | `imem`: el programa y sus constantes, de solo lectura |
 | `0x10000000` a `0x1000FFFF` | `dmem`: los datos |
 | `0x20000000` a `0x2FFFFFFF` | El bus externo |
+| `0x30000000` a `0x30FFFFFF` | La flash, de solo lectura: programas y datos |
+| `0x40000000` a `0x4000000F` | El temporizador, y el SPI para borrar y grabar la flash |
 | Cualquier otra | Una trampa: ahí no hay nada |
 
 ---
@@ -141,18 +182,18 @@ Cada prueba compara el RTL con un modelo de referencia escrito aparte, salvo `tb
 
 | Prueba | Qué comprueba | Cuánto, sin una sola diferencia |
 |---|---|---|
-| `tb_isa` | Instrucciones al azar, con interrupciones, errores de bus, pausas y resets | 120,000 instrucciones |
+| `tb_isa` | Instrucciones al azar, con interrupciones, errores de bus, memorias que tardan, pausas y resets | 120,000 instrucciones |
 | `tb_isa_sin_fpu` | Lo mismo, en la versión sin punto flotante | 120,000 instrucciones |
 | `tb_fpu` | Cada operación de punto flotante, con los cinco redondeos | 132,000 casos |
-| `tb_memoria` | El controlador con los dos buses trabajando a la vez | 100,000 ciclos; en 15,220 se escribió un dato y se cargó una instrucción |
-| `tb_programas` | Nueve programas completos: el resultado, y que los ciclos sean la suma de lo que tarda cada instrucción | 91,765 ciclos |
+| `tb_memoria` | El controlador, la flash y el temporizador, con los dos buses trabajando a la vez y accesos que se abandonan | 400,000 ciclos; en 29,969 se escribió un dato y se cargó una instrucción |
+| `tb_programas` | Once programas completos: el resultado, y que los ciclos sean la suma de lo que tarda cada instrucción más las esperas | 126,029 ciclos |
 | `tb_oficiales` | [`riscv-tests`](https://github.com/riscv-software-src/riscv-tests), de la organización de RISC-V | 73 pruebas: todas las que aplican |
 
-Para saber si las pruebas encuentran errores, se metieron 118 a propósito en el RTL, uno a la vez. Los detectaron todos.
+Para saber si las pruebas encuentran errores, se metieron 158 a propósito en el RTL, uno a la vez. Detectaron 156; los otros dos no cambian lo que hace el circuito, porque quitan una protección que otra parte ya cumple.
 
 ---
 
-## 🛠️ Cómo se usa
+## 🛠️ Trabajar con el circuito
 
 Desde la raíz del repo, con Vivado y Python 3:
 
@@ -160,8 +201,8 @@ Desde la raíz del repo, con Vivado y Python 3:
 vivado -mode batch -source scripts/vivado/build.tcl -tclargs sim      Corre todas las pruebas
 vivado -mode batch -source scripts/vivado/build.tcl -tclargs check    Revisa el RTL; falla si a algún módulo le sobra un puerto
 vivado -mode batch -source scripts/vivado/build.tcl -tclargs measure  Mide el reloj máximo y el tamaño
+vivado -mode batch -source scripts/vivado/build.tcl -tclargs synth programa.hex   Sintetiza con tu programa adentro
 python scripts/sw/compilar.py                                         Recompila los programas; necesita GCC para RISC-V
-python scripts/docs/generar_pdf.py                                    Regenera el PDF; necesita Chrome o Edge
 ```
 
 Los programas ya compilados están en `sw/hex`, así que para simular no hace falta compilador. Para correr también `riscv-tests` hay que descargarlas y prepararlas con `scripts/sw/oficiales.py`, que dice cómo.
@@ -172,12 +213,13 @@ Los programas ya compilados están en `sw/hex`, así que para simular no hace fa
 
 | Carpeta | Contenido |
 |---|---|
-| `rtl/` | El núcleo y las memorias, un módulo por archivo; `rtl/CORE/CORE.xpr` es el proyecto de Vivado |
+| `rtl/` | El núcleo, las memorias y los periféricos, un módulo por archivo; `rtl/CORE/CORE.xpr` es el proyecto de Vivado |
 | `tb/` | Las pruebas y el modelo de referencia |
+| `ide/` | El código de `MISIRI.exe`; se construye con `ide\compilar.cmd` |
 | `sw/` | Programas en C y en ensamblador, y lo que necesitan para arrancar |
-| `constrs/` | Pines de la placa AX7035B |
-| `scripts/` | Compilar, simular y generar el PDF |
-| `docs/` | El documento de arquitectura, el plan y el estado del trabajo |
+| `constrs/` | Pines de la placa AX7035B: reloj, botones, LEDs y UART. Todavía no se asignan a `misiri_soc` |
+| `scripts/` | Compilar los programas, simular, sintetizar y medir |
+| `docs/` | El manual del programador y el documento de arquitectura |
 
 ---
 
@@ -194,4 +236,4 @@ Todos los derechos reservados.
 ---
 
 **MISIRI** – Núcleo RISC-V hecho en México, con identidad y determinismo.  
-Para preguntas, contribuciones o reportes, contacta al autor.
+Para preguntas o reportes, abre un [*issue*](https://github.com/noescine/misiri-core/issues).
