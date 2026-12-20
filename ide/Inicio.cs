@@ -64,6 +64,7 @@ static class Inicio
         m.Chip.Grabar = 100; m.Chip.Borrar = 250;        // Los tiempos acortados de tb/w25q.svh
         foreach (string hex in Directory.GetFiles(Path.Combine(repo, @"sw\hex"), "*.hex").OrderBy(x => x))
         {
+            if (Path.GetFileNameWithoutExtension(hex) == "placa") continue;     // Es para la placa: no termina
             Correr(Cargar(hex, m), 1000000);
             bool bien = m.Termino && m.Resultado == 0;
             if (!bien) malos++;
