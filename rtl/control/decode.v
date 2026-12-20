@@ -15,7 +15,7 @@ module decode (
     output reg  [4:0] rd,
 
     // ALU
-    output reg  [3:0] alu_fn,        // ALU op encoding (same as your ALU.v constants)
+    output reg  [3:0] alu_fn,        // ALU op encoding (ver instructions.v)
     output reg        alu_src,       // 0 -> rs2, 1 -> imm (maps from alu_src_b_imm)
     output reg  [1:0] alu_a_sel,     // operando A: rs1, PC o 0 (ver instructions.v)
 
@@ -63,7 +63,7 @@ module decode (
         rs2 = instr[24:20];
         rd  = instr[11:7];
 
-        alu_fn        = `ALU_ADD;      // map to ALU.v encodings (use your defines)
+        alu_fn        = `ALU_ADD;      // codigos en instructions.v
         alu_src       = 1'b0;          // default: use rs2
         alu_a_sel     = `ALU_A_RS1;
         is_alu        = 1'b0;

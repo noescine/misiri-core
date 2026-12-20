@@ -3,7 +3,7 @@
 > Estado del proyecto para retomar el trabajo, sobre todo para agentes de IA que empiezan desde cero:
 > reglas, qué hay hecho, decisiones vigentes, errores, pendientes y entorno. No es una bitácora
 > (pautas en §1). Los pasos y sus criterios están en [PLAN_DE_ACCION.md](PLAN_DE_ACCION.md).
-> Versión 0.1.0 · última actualización: 20 de diciembre de 2026.
+> Versión 0.2.0 · última actualización: 20 de diciembre de 2026.
 
 ## 1. Reglas de trabajo
 
@@ -26,12 +26,11 @@
 - **Prueba primero:** cada corrección del RTL empieza con la prueba que falla y termina con esa prueba
   pasando. Después de editar RTL se corren `sim` y `check` (§7). Las pruebas incluyen siempre resultados
   en 0: ahí se escondía el error que detenía el PC.
-- **Un módulo por archivo**, con el nombre del módulo. Un `.v` nuevo se agrega también al proyecto de
-  Vivado.
-- **No se editan** las carpetas que genera Vivado (`CORE.cache`, `CORE.runs`, `CORE.sim`, `CORE.hw`,
-  `CORE.ip_user_files`, `.Xil`, `build/`).
+- **Un módulo por archivo**, con el nombre del módulo.
+- **No se editan ni se versionan** `vivado/` y `build/`: se generan. Los ajustes del proyecto van en
+  `scripts/vivado/build.tcl`.
 - **Vivado abierto:** con el proyecto abierto en la GUI, desde la terminal solo se corren `sim` y `check`. Para
-  `synth`, `impl` o `bit` se le pide al operador que cierre el proyecto; no se cierra a la fuerza.
+  `project`, `synth`, `impl` o `bit` se le pide al operador que cierre el proyecto; no se cierra a la fuerza.
 - **Commits:** Conventional Commits en español, `<tipo>(<módulo>): <resumen>`, sin trailers de coautoría
   ni firmas de herramientas.
 - **Ramas:** `feature/…`, `fix/…`, `chore/…` o `docs/…` → PR a `develop` → PR `develop` → `main`, con merge
@@ -43,12 +42,14 @@
 ## 2. Estado del repositorio
 
 - **Ramas:** `main` (fases cerradas, con etiqueta) y `develop` (integración). Sin CI.
-- **Lo que genera Vivado ya no se versiona** (`.gitignore` por carpetas).
+- **El proyecto de Vivado no se versiona:** `build.tcl` lo crea en `vivado/misiri.xpr` con lo que haya en
+  `rtl/`, `constrs/` y `tb/`.
 - **Qué trajo cada versión:**
 
   | Versión | Cambio |
   |---|---|
   | 0.1.0 | Núcleo corregido y verificado contra un modelo de referencia; base de trabajo: compilación por terminal, MCW, plan y evidencia |
+  | 0.2.0 | Repo ordenado: el RTL fuera del proyecto de Vivado, cada archivo con el nombre de su módulo y el proyecto generado por script |
 
 ## 3. Qué hay hecho
 
@@ -59,26 +60,26 @@ verificar. Placa: Alinx AX7035B (`xc7a35tfgg484-2`, reloj de 50 MHz).
 **Faltan las memorias** (E8–E10) para correr programas completos y el top de la placa (E11). Nunca se ha
 generado un bitstream que funcione en la placa.
 
-| Módulo (archivo) | Qué hace | Estado |
+| Módulo | Qué hace | Estado |
 |---|---|---|
 | `misiri_top` | Une el núcleo; saca los buses de instrucciones y datos | Verificado |
-| `pc_reg` (`Program_counter.v`) | Registro del PC | Verificado |
+| `pc_reg` | Registro del PC | Verificado |
 | `pc_mux` | Siguiente PC: JALR, JAL, branch, +4 | Verificado |
-| `branch_unit` (`Brch_M.v`) | Condición del salto | Verificado |
+| `branch_unit` | Condición del salto | Verificado |
 | `decode` | Todas las señales de control | Verificado |
-| `imm_gen` | Inmediatos I, S, B, J, U | Verificado (está en `memory/`, es de `control/`) |
-| `alu` (`ALU.v`) | 10 operaciones y flags | Verificado |
+| `imm_gen` | Inmediatos I, S, B, J, U | Verificado |
+| `alu` | 10 operaciones y flags | Verificado |
 | `regfile_32x32` | 32 registros, lectura combinacional | Verificado |
 | `lsu_align`, `lsu_bus_if` | Alineación y byte enables | Verificados con accesos alineados |
-| `imem` (`rtl/lib/IMEM.v`) | ROM de programa | Lectura registrada (E8) y programa mal codificado (E10) |
-| `dmem` (`rtl/lib/dmem.v`) | 1 KiB con byte enables | Lectura registrada (E8) |
+| `imem` | ROM de programa | Lectura registrada (E8) y programa mal codificado (E10) |
+| `dmem` | 1 KiB con byte enables | Lectura registrada (E8) |
 | `memory_controller` | Decodifica IMEM/DMEM | No sirve con este núcleo (E9) |
-| `Control_unit` (`Control_Unit.v`) | Control de una versión anterior | Fuera del proyecto de Vivado; se borra en la fase 0 |
 
 - **Verificado** quiere decir: pasa `tb/tb_isa.sv`, que compara cada instrucción contra un modelo de
   referencia (500 vectores cada una: registros, PC y bus de datos), más `core_enable` y el reset.
-- **Compilación por terminal:** `scripts/vivado/build.tcl` con `check`, `sim`, `synth`, `impl` y `bit`.
-  Probados `check` y `sim` (~20 s cada uno).
+- **Compilación por terminal:** `scripts/vivado/build.tcl` con `check`, `sim`, `project`, `synth`, `impl`
+  y `bit`. Faltan por probar `impl` y `bit`, que necesitan el top de la placa.
+- **Síntesis del núcleo solo:** 1425 LUT (7 %), 1023 registros (2 %), 0 latches.
 
 ## 4. Decisiones vigentes
 
@@ -95,8 +96,8 @@ generado un bitstream que funcione en la placa.
 - **`FENCE`, `ECALL` y `EBREAK`** no hacen nada y el PC avanza; la simulación usa `EBREAK` como fin del
   programa.
 - **El monociclo cabe a 50 MHz:** con IMEM de 4 KiB y DMEM de 1 KiB en LUTRAM cerró después del ruteo con
-  2.46 ns de margen (límite ≈ 57 MHz). Cada cosa que se agregue al bus de datos le
-  quita margen.
+  2.46 ns de margen (límite ≈ 57 MHz). Cada cosa que se agregue al bus de datos
+  le quita margen.
 - **Memorias en LUTRAM con lectura combinacional** (D1); la BRAM contesta un ciclo tarde.
 - **La placa muestra el resultado primero en los LEDs y después por la UART** (D4).
 
@@ -109,17 +110,16 @@ reusan.
 |---|---|---|---|
 | E8 | `imem` y `dmem` entregan el dato un ciclo tarde | Lectura registrada; cada instrucción se ejecuta con el PC de la siguiente | sim |
 | E9 | `memory_controller` devuelve solo 1 bit de la DMEM (`0xDEADBEEF` se lee `0x00000001`) | `dmem_rdata` sin declarar. Además tiene un solo puerto para los dos buses y pide `size` en vez de `d_we` | sim |
-| E10 | El programa de `IMEM.v` no es el del README | `JAL` codificado con +16 en vez de +8 (debe ser `0x0080006F`) y el `ADD` a x8 lee x24 en vez de x6 (debe ser `0x00730433`). Además, de las 2048 palabras solo se alcanzan 1024 | sim |
+| E10 | El programa de `imem.v` no es el del README | `JAL` codificado con +16 en vez de +8 (debe ser `0x0080006F`) y el `ADD` a x8 lee x24 en vez de x6 (debe ser `0x00730433`). Además, de las 2048 palabras solo se alcanzan 1024 | sim |
 | E11 | Los 26 critical warnings: ningún puerto del XDC existe en `misiri_top`, ni siquiera el reloj | El XDC viene de otro diseño (`CLK`, `RESET`, `OUT_DP`…). Sin reloj restringido no hay timing válido | `check` |
 
 ## 6. Pendientes
 
 El orden y los criterios están en el plan.
 
-1. **Fase 0:** falta mover las carpetas (con Vivado cerrado).
-2. **Fase 2:** memorias y programas (E8–E10).
-3. **Fase 3:** top de la placa, XDC (E11) y bitstream.
-4. **Fase 4:** CI y versión 1.0.0.
+1. **Fase 2:** memorias y programas (E8–E10).
+2. **Fase 3:** top de la placa, XDC (E11) y bitstream.
+3. **Fase 4:** CI y versión 1.0.0.
 
 Fuera del plan por ahora (README, "Trabajo Futuro"): interrupciones con CSR y versión con pipeline.
 
@@ -137,8 +137,10 @@ Fuera del plan por ahora (README, "Trabajo Futuro"): interrupciones con CSR y ve
 - **Compilador RISC-V:** el GCC de ESP-IDF sirve para este núcleo con `-march=rv32i -mabi=ilp32 -nostdlib`
   (probado con el programa del README):
   `C:\Espressif\tools\riscv32-esp-elf\esp-15.2.0_20251204\riscv32-esp-elf\bin\riscv32-esp-elf-gcc.exe`.
-- **Proyecto:** `rtl/CORE/CORE.xpr`, top `misiri_top`. El top de simulación es `memory_controller`, elegido
-  solo por Vivado: la simulación desde la GUI todavía no sirve; usar `sim`.
+- **En la GUI:** correr `project` una vez y abrir `vivado/misiri.xpr`. *Run Simulation* corre `tb_isa`.
+- **Agentes:** `launch_simulation` falla con «Spawn failed» si la terminal tiene la variable
+  `NoDefaultCurrentDirectoryInExePath` (Claude Code la pone). Usar `sim`, o quitarla con
+  `env -u NoDefaultCurrentDirectoryInExePath`.
 
 ## 8. Hardware
 
@@ -151,22 +153,25 @@ Fuera del plan por ahora (README, "Trabajo Futuro"): interrupciones con CSR y ve
 Lo reescribe completo quien termina una sesión (§1). Última: 20 de diciembre de 2026.
 
 **Qué se hizo:** lectura completa del código; `develop` y limpieza de lo generado; testbench contra un
-modelo de referencia; corrección de E1–E7 y E12, un commit por error; README aclarado; versión 0.1.0.
+modelo de referencia; corrección de E1–E7 y E12, un commit por error; README aclarado (0.1.0).
+Después, carpetas nuevas y proyecto de Vivado generado por script (0.2.0).
 
 **El camino:**
 
-- Se hizo la fase 1 antes de terminar la 0 porque mover carpetas pide cerrar Vivado y corregir no.
+- Se hizo la fase 1 antes de terminar la 0 porque mover carpetas pide cerrar Vivado y corregir no. La
+  estructura nueva se preparó en un `git worktree` aparte.
 - La primera versión del testbench dio por buenas 14 instrucciones cuando solo lo estaban 6: los vectores
   casi nunca producían un resultado 0. Por eso uno de cada cuatro opera 0 + 0.
-- E1 solo destrabó 28 instrucciones; las demás fallaban nada más por él.
+- Corregir E1 bastó para 28 de las 34 instrucciones que fallaban.
 - El commit `5ea3cff` dice que el mini programa se verificó, pero el código cambió después, en `87f64fd`.
 
-**Quedó a medias:** mover las carpetas (fase 0, pasos 4 a 6).
+**Quedó a medias:** nada. Sigue la fase 2.
 
 ## 10. Evidencia
 
 - `2026-12-20_lectura_inicial/`: el estado del núcleo antes de corregir nada (§3, §5).
   - `01`: las 40 instrucciones con el núcleo sin corregir; `02`: con la copia corregida.
+  - Los nombres de archivo son los de antes de la 0.2.0.
   - `03`: el programa de `IMEM.v` y `memory_controller`.
   - `04`: el timing a 50 MHz de la copia corregida (§4).
   - `05`: las correcciones probadas. Es una prueba, no el código final: pone el vector de reset en
