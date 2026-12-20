@@ -107,7 +107,7 @@ module misiri_top (
         .rs2_addr (rs2),
         .rs1_data (rs1_data),
         .rs2_data (rs2_data),
-        .write_en (reg_write),
+        .write_en (reg_write & core_enable),
         .rd_addr  (rd),
         .rd_data  (rd_data)
     );
@@ -185,8 +185,8 @@ module misiri_top (
     lsu_bus_if u_lsu_bus_if (
         .addr_base   (alu_result),
         .store_data  (store_data_formatted),
-        .mem_read    (is_load),
-        .mem_write   (is_store),
+        .mem_read    (is_load & core_enable),
+        .mem_write   (is_store & core_enable),
         .mem_size    (lsu_size),
         .addr_lsb    (alu_result[1:0]),
         .d_addr      (d_addr),
