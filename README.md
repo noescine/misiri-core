@@ -7,7 +7,7 @@ Ejecuta 78 instrucciones: enteros, multiplicación y división, punto flotante d
 | | |
 |---|---|
 | 🚀 **[MISIRI.exe](https://github.com/noescine/misiri-core/releases)** | Para escribir un programa y correrlo en la PC, sin Vivado ni placa |
-| 📘 **[Manual del programador](docs/MANUAL_DEL_PROGRAMADOR.md)** | Del primer programa a las interrupciones, con ejemplos para copiar |
+| 📘 **[Manual del programador](docs/MANUAL_DEL_PROGRAMADOR.pdf)** | Del primer programa a la placa, con ejemplos para copiar |
 | 📄 **[Documento de arquitectura (PDF)](docs/arquitectura/arquitectura.pdf)** | Cada módulo por dentro, el recorrido de los datos paso a paso, las 78 instrucciones y el porqué del diseño |
 
 ---
@@ -43,9 +43,9 @@ La aplicación cuenta los mismos ciclos que el circuito. ¿Hiciste algo con MISI
 | Qué | Cuánto |
 |---|---|
 | Ciclos por instrucción | 1, 2 o 6, según cuál sea |
-| Memoria | 64 KiB para el programa, 64 KiB para los datos y hasta 16 MiB de flash W25Q |
-| Reloj máximo | 53.9 MHz; 56.2 sin punto flotante |
-| Tamaño | 5,048 LUT, el 24 % de la FPGA; 2,491 sin punto flotante |
+| Memoria | 64 KiB para el programa, 64 KiB para los datos y hasta 16 MiB de flash SPI (W25Q, o la N25Q128 de la placa) |
+| Reloj máximo | 57.6 MHz; 59.5 sin punto flotante |
+| Tamaño | 5,046 LUT, el 24 % de la FPGA; 2,495 sin punto flotante |
 | Punto flotante | 33 veces más rápido que calcularlo con instrucciones de enteros, en el ejemplo `mandelbrot` |
 | Comprobado | En simulación, también con las pruebas que publica la organización de RISC-V. **No se ha corrido en una placa** |
 
@@ -120,10 +120,12 @@ Puertos de `misiri_soc`:
 | `x_req` | salida | 1 | Hay un acceso al bus externo. Se sostiene, con su dirección y su dato, hasta que `x_ready` vale 1; si baja antes, el acceso se canceló |
 | `x_rdata` | entrada | 32 | Dato que llega de afuera, junto con `x_ready` |
 | `x_ready` | entrada | 1 | El aparato ya contestó. Si siempre contesta en el mismo ciclo, va fijo en 1 |
-| `flash_sck` `flash_cs_n` `flash_mosi` | salida | 1 | Reloj, selección y dato hacia la flash W25Q |
+| `flash_sck` `flash_cs_n` `flash_mosi` | salida | 1 | Reloj, selección y dato hacia la flash |
 | `flash_miso` | entrada | 1 | Dato que viene de la flash |
 
 Parámetros: `IMEM_FILE` es el programa, en hexadecimal; `IMEM_WORDS` y `DMEM_WORDS`, el tamaño de cada memoria en palabras de 32 bits (potencias de 2); `FPU = 0` quita el punto flotante.
+
+En la placa AX7035B lo envuelve [`ax7035b_top`](rtl/board/ax7035b_top.v): le da el reloj de 50 MHz y el botón de reset, pone los cuatro LEDs en `0x20000010` del bus externo y lo conecta con la flash N25Q128 de la placa, la misma de donde la FPGA lee su configuración. Sus pines están en [`constrs/AX7035B.xdc`](constrs/AX7035B.xdc).
 
 | Direcciones | Qué hay |
 |---|---|
@@ -186,7 +188,8 @@ Cada prueba compara el RTL con un modelo de referencia escrito aparte, salvo `tb
 | `tb_isa_sin_fpu` | Lo mismo, en la versión sin punto flotante | 120,000 instrucciones |
 | `tb_fpu` | Cada operación de punto flotante, con los cinco redondeos | 132,000 casos |
 | `tb_memoria` | El controlador, la flash y el temporizador, con los dos buses trabajando a la vez y accesos que se abandonan | 400,000 ciclos; en 29,969 se escribió un dato y se cargó una instrucción |
-| `tb_programas` | Once programas completos: el resultado, y que los ciclos sean la suma de lo que tarda cada instrucción más las esperas | 126,029 ciclos |
+| `tb_programas` | Once programas completos: el resultado, y que los ciclos sean la suma de lo que tarda cada instrucción más las esperas | 130,345 ciclos |
+| `tb_placa` | El sistema en la placa: la flash queda libre mientras arranca, el programa de prueba prende los LEDs y el botón de reset los apaga | `placa.hex` |
 | `tb_oficiales` | [`riscv-tests`](https://github.com/riscv-software-src/riscv-tests), de la organización de RISC-V | 73 pruebas: todas las que aplican |
 
 Para saber si las pruebas encuentran errores, se metieron 158 a propósito en el RTL, uno a la vez. Detectaron 156; los otros dos no cambian lo que hace el circuito, porque quitan una protección que otra parte ya cumple.
@@ -202,6 +205,7 @@ vivado -mode batch -source scripts/vivado/build.tcl -tclargs sim      Corre toda
 vivado -mode batch -source scripts/vivado/build.tcl -tclargs check    Revisa el RTL; falla si a algún módulo le sobra un puerto
 vivado -mode batch -source scripts/vivado/build.tcl -tclargs measure  Mide el reloj máximo y el tamaño
 vivado -mode batch -source scripts/vivado/build.tcl -tclargs synth programa.hex   Sintetiza con tu programa adentro
+vivado -mode batch -source scripts/vivado/build.tcl -tclargs bit programa.hex     Genera el .bit para la placa
 python scripts/sw/compilar.py                                         Recompila los programas; necesita GCC para RISC-V
 ```
 
@@ -213,11 +217,11 @@ Los programas ya compilados están en `sw/hex`, así que para simular no hace fa
 
 | Carpeta | Contenido |
 |---|---|
-| `rtl/` | El núcleo, las memorias y los periféricos, un módulo por archivo; `rtl/CORE/CORE.xpr` es el proyecto de Vivado |
+| `rtl/` | El núcleo, las memorias y los periféricos, un módulo por archivo; `rtl/board/`, el sistema en la placa; `rtl/CORE/CORE.xpr` es el proyecto de Vivado |
 | `tb/` | Las pruebas y el modelo de referencia |
 | `ide/` | El código de `MISIRI.exe`; se construye con `ide\compilar.cmd` |
 | `sw/` | Programas en C y en ensamblador, y lo que necesitan para arrancar |
-| `constrs/` | Pines de la placa AX7035B: reloj, botones, LEDs y UART. Todavía no se asignan a `misiri_soc` |
+| `constrs/` | Pines de la placa AX7035B que usa `ax7035b_top`: reloj, botón de reset, LEDs y flash |
 | `scripts/` | Compilar los programas, simular, sintetizar y medir |
 | `docs/` | El manual del programador y el documento de arquitectura |
 

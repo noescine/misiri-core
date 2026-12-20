@@ -14,7 +14,7 @@ using System.Windows.Forms;
 
 class Ventana : Form
 {
-    const string MANUAL = "https://github.com/noescine/misiri-core/blob/main/docs/MANUAL_DEL_PROGRAMADOR.md";
+    const string MANUAL = "https://github.com/noescine/misiri-core/blob/main/docs/MANUAL_DEL_PROGRAMADOR.pdf";
     const string NUEVO_C = "#include \"misiri.h\"\n\nint main(void) {\n    imprimir(\"Hola desde MISIRI\\n\");\n    return 0;\n}\n";
     const string NUEVO_S = "# Al terminar, escribe el resultado en 0x20000004: 0 = todo bien\n    .section .init, \"ax\"\n    .globl _start\n_start:\n" +
                            "    li   a0, 0\n    li   t0, 0x20000004\n    sw   a0, 0(t0)\n1:  j    1b\n";
