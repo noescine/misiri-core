@@ -1,0 +1,23 @@
+{
+  // Revisión de sintaxis al guardar con xvlog (extensión Verilog-HDL de mshr-h)
+  "verilog.linting.linter": "xvlog",
+  "verilog.linting.path": "D:/xilinx/2026.1/Vivado/bin/",
+
+  // Oculta de búsquedas y del vigilante de archivos lo que genera Vivado
+  "search.exclude": {
+    "**/*.cache": true,
+    "**/*.hw": true,
+    "**/*.ip_user_files": true,
+    "**/*.runs": true,
+    "**/*.sim": true,
+    "**/.Xil": true,
+    "build": true
+  },
+  "files.watcherExclude": {
+    "**/*.cache/**": true,
+    "**/*.runs/**": true,
+    "**/*.sim/**": true,
+    "**/.Xil/**": true,
+    "build/**": true
+  }
+}
