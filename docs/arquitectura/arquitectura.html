@@ -1,0 +1,564 @@
+<!DOCTYPE html>
+<!-- Fuente de arquitectura.pdf. Se edita este archivo y se corre: python scripts/docs/generar_pdf.py
+     Las etiquetas <datapath>, <puertos>, <campos>, <tabla>... las rellena ese script. -->
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<title>MISIRI Core: arquitectura</title>
+<link rel="stylesheet" href="estilo.css">
+</head>
+<body>
+
+<header>
+<h1>MISIRI Core: arquitectura</h1>
+<p class="dato">Versión {{version}} · {{fecha}} · núcleo RISC-V RV32I monociclo en Verilog para la placa Alinx AX7035B</p>
+</header>
+
+<div class="caja">
+<p><strong>Lo esencial</strong></p>
+<ul>
+<li>El núcleo ejecuta las 40 instrucciones de RV32I, <strong>una por ciclo de reloj</strong>. Está comprobado en simulación, instrucción por instrucción y con programas completos.</li>
+<li>Eso depende de que la memoria conteste en el mismo ciclo. Las memorias que hoy están en el repositorio no lo hacen, así que <strong>todavía no corre en la placa</strong>.</li>
+<li>Lo que distingue a un núcleo así no es la velocidad, sino que <strong>el tiempo de un programa se cuenta en vez de estimarse</strong>: tantas instrucciones, tantos ciclos.</li>
+<li>Para crecer sin perder eso, se probó intercalar hilos: el mismo camino de datos, con dos o tres hilos, usa un reloj más rápido y da resultados idénticos a los del monociclo (sección 7).</li>
+</ul>
+</div>
+
+<ol class="indice">
+<li><a href="#s1">1. Qué es el núcleo y qué no</a></li>
+<li><a href="#s2">2. El camino de datos</a></li>
+<li><a href="#s3">3. Una instrucción, paso a paso</a></li>
+<li><a href="#s4">4. El set de instrucciones</a></li>
+<li><a href="#s5">5. Cada archivo</a></li>
+<li><a href="#s6">6. ¿Qué tan real es «un solo ciclo»?</a></li>
+<li><a href="#s7">7. Cómo puede crecer y qué aporta</a></li>
+<li><a href="#s8">8. Qué falta</a></li>
+</ol>
+
+<h2 id="s1" style="break-before:auto">1. Qué es el núcleo y qué no</h2>
+<p>El núcleo es <code>misiri_top</code> y los módulos que instancia. Todo lo demás está al otro lado de sus dos buses o fuera del chip. La carpeta no basta para saberlo: <code>rtl/memory/</code> tiene dos módulos del núcleo (<code>lsu_align</code> y <code>lsu_bus_if</code>) y tres que no. La frontera importa: la promesa de un ciclo se cumple dentro del núcleo y se puede romper fuera de él (sección 6).</p>
+<figure><capas></capas></figure>
+
+<tabla>
+Grupo | Qué hace | Qué no hace
+**Núcleo** | Pide una instrucción, la decodifica, opera, pide o entrega un dato y decide el siguiente PC | No guarda programas ni datos. No sabe qué memoria hay del otro lado
+**Memorias y controlador** | Son lo opuesto al núcleo: guardan y contestan. Reciben una dirección y entregan una palabra; el controlador elige qué memoria responde | No interpretan instrucciones ni saben si una palabra es código o dato
+**Alrededor** | Comprueba el núcleo, lo conecta a los pines y lo compila | No cambia lo que el núcleo hace
+</tabla>
+
+<div class="apaisada">
+<h2 id="s2">2. El camino de datos</h2>
+<p>Línea continua: datos. Línea punteada: control. Azul: núcleo. Verde: memorias. <code>A</code>, <code>B</code> y <code>WB</code> son los multiplexores escritos dentro de <code>misiri_top</code>.</p>
+<datapath titulo="Camino de datos completo"></datapath>
+</div>
+
+<h3 style="margin-top:0">Cómo fluye la información</h3>
+<p>Solo dos piezas del núcleo guardan estado: el PC (<code>pc_reg</code>) y los 32 registros (<code>regfile_32x32</code>). Todo lo demás es lógica combinacional. El recorrido empieza en el PC, justo después de un flanco de reloj, y termina en las entradas de esos mismos registros, justo antes del siguiente.</p>
+<ol>
+<li><strong>Leer.</strong> El PC sale por <code>i_addr</code> y la memoria devuelve la instrucción por <code>i_rdata</code>.</li>
+<li><strong>Decodificar.</strong> <code>decode</code> separa los campos, arma el inmediato con <code>imm_gen</code> y fija todas las señales de control. Ningún otro módulo vuelve a mirar el opcode.</li>
+<li><strong>Tomar operandos.</strong> <code>regfile_32x32</code> entrega dos registros. El multiplexor A elige entre <code>rs1</code>, el PC y cero; el B, entre <code>rs2</code> y el inmediato.</li>
+<li><strong>Operar.</strong> La ALU calcula un resultado, una dirección o una comparación, según la instrucción.</li>
+<li><strong>Acceder al dato,</strong> solo en cargas y almacenamientos. <code>lsu_align</code> acomoda los bytes y <code>lsu_bus_if</code> maneja el bus.</li>
+<li><strong>Elegir qué se escribe.</strong> El multiplexor WB toma el resultado de la ALU, el dato leído o PC + 4.</li>
+<li><strong>Elegir el siguiente PC.</strong> <code>pc_mux</code> lo hace en paralelo con los pasos 5 y 6, con la condición que calcula <code>branch_unit</code>.</li>
+</ol>
+<p>En el flanco, el registro destino y el PC se actualizan a la vez, y empieza la instrucción siguiente. Hay dos buses, uno de instrucciones y otro de datos, porque en un mismo ciclo se lee una instrucción y se puede acceder a un dato.</p>
+
+<h3>Cómo se elige el siguiente PC</h3>
+<tabla>
+Prioridad | Caso | Siguiente PC
+1 | <code>jalr</code> | <code>(rs1 + imm_I) &amp; ~1</code>
+2 | <code>jal</code> | <code>pc + imm_J</code>
+3 | Salto condicional tomado | <code>pc + imm_B</code>
+4 | Todo lo demás | <code>pc + 4</code>
+</tabla>
+
+<h3>Reset y congelado</h3>
+<p><code>rst_n</code> es activo bajo y asíncrono: lleva el PC a <code>RESET_VECTOR</code> y los registros a cero sin esperar al reloj. Con <code>core_enable</code> en 0 el núcleo se congela: no avanza el PC, no se escriben registros y no se usa el bus de datos.</p>
+
+<h2 id="s3">3. Una instrucción, paso a paso</h2>
+<p>Cuatro instrucciones, una por cada tipo de recorrido. En todas, el PC vale <code>00000008</code>. En naranja, lo que la instrucción usa; los números del dibujo son los de la tabla. Los valores salieron de simular <code>misiri_top</code> y están en hexadecimal, salvo los que llevan signo o se dan como cantidad.</p>
+
+<h3>Aritmética: <code>add x3, x1, x2</code></h3>
+<p>Suma dos registros y guarda el resultado en otro. Antes: <code>x1</code> = 5 y <code>x2</code> = 10.</p>
+<campos def="funct7:7:fijo rs2=x2:5:reg rs1=x1:5:reg funct3:3:fijo rd=x3:5:reg opcode:7:fijo" valor="002081b3"></campos>
+<figure><datapath titulo="Recorrido de add" activo="i_addr instr imem pc_reg decode indices regfile rs1 rs2 mux_a mux_b a b alu control control2 alu_y alu_wb mux_wb wb pc_mux pc pc_next" pasos="fetch decode regs alu wb fin"></datapath></figure>
+<tabla clase="pasos">
+# | Dónde | Qué pasa | Valores
+1 | Bus de instrucciones | La memoria devuelve la palabra que está en el PC | <code>i_rdata</code> = <code>002081b3</code>
+2 | <code>decode</code> | Opcode tipo R con <code>funct3</code> y <code>funct7</code> en 0: es una suma entre registros | <code>alu_fn</code> = 0 (ADD), <code>alu_src</code> = 0, <code>reg_write</code> = 1
+3 | <code>regfile_32x32</code> | Entrega los dos operandos | <code>rs1_data</code> = 5, <code>rs2_data</code> = 10
+4 | <code>alu</code> | Suma | <code>alu_result</code> = <code>0000000f</code>
+5 | Multiplexor WB | Deja pasar el resultado de la ALU | <code>wb_sel</code> = 00
+6 | Flanco de reloj | Se escribe el registro y avanza el PC | <code>x3</code> = 15, <code>pc</code> = <code>0000000c</code>
+</tabla>
+
+<h3 class="pagina">Carga: <code>lb x5, 3(x6)</code></h3>
+<p>Lee un byte de memoria y le extiende el signo. Antes: <code>x6</code> = <code>00002000</code>, y la palabra en esa dirección es <code>80ff7f01</code>. Una carga recorre el núcleo completo y además la memoria de datos.</p>
+<campos def="imm[11:0]=3:12:inm rs1=x6:5:reg funct3:3:fijo rd=x5:5:reg opcode:7:fijo" valor="00330283"></campos>
+<figure><datapath titulo="Recorrido de lb" activo="i_addr instr imem pc_reg decode imm_gen indices regfile rs1 imm mux_a mux_b a b alu control control2 alu_y alu_bus lsu_bus_if d_bus dmem d_rdata lsu_align load mux_wb wb pc_mux pc pc_next" pasos="fetch decode regs alu bus dmem align wb fin"></datapath></figure>
+<tabla clase="pasos">
+# | Dónde | Qué pasa | Valores
+1 | Bus de instrucciones | Llega la instrucción | <code>i_rdata</code> = <code>00330283</code>
+2 | <code>decode</code>, <code>imm_gen</code> | Es una carga de un byte con signo | <code>is_load</code> = 1, <code>lsu_size</code> = 00, <code>mem_signed</code> = 1, <code>imm_I</code> = 3
+3 | <code>regfile_32x32</code> | Entrega la dirección base | <code>rs1_data</code> = <code>00002000</code>
+4 | <code>alu</code> | Suma base y desplazamiento | <code>alu_result</code> = <code>00002003</code>
+5 | <code>lsu_bus_if</code> | Pide el dato, sin escribir | <code>d_addr</code> = <code>00002003</code>, <code>d_req</code> = 1, <code>d_we</code> = 0000
+6 | Memoria de datos | Devuelve la palabra completa | <code>d_rdata</code> = <code>80ff7f01</code>
+7 | <code>lsu_align</code> | Toma el byte 3 (<code>80</code>) y copia su signo a los bits altos | <code>load_data</code> = <code>ffffff80</code>
+8 | Multiplexor WB | Deja pasar el dato de memoria | <code>wb_sel</code> = 01
+9 | Flanco de reloj | Se escribe el registro y avanza el PC | <code>x5</code> = −128, <code>pc</code> = <code>0000000c</code>
+</tabla>
+
+<h3 class="pagina">Almacenamiento: <code>sh x7, 2(x6)</code></h3>
+<p>Guarda los 16 bits bajos de un registro. Antes: <code>x6</code> = <code>00002000</code> y <code>x7</code> = <code>1234abcd</code>.</p>
+<campos def="imm[11:5]:7:inm rs2=x7:5:reg rs1=x6:5:reg funct3:3:fijo imm[4:0]=2:5:inm opcode:7:fijo" valor="00731123"></campos>
+<figure><datapath titulo="Recorrido de sh" activo="i_addr instr imem pc_reg decode imm_gen indices regfile rs1 rs2_mem imm mux_a mux_b a b alu control control2 alu_y alu_bus lsu_align store lsu_bus_if d_bus dmem pc_mux pc pc_next" pasos="fetch decode regs alu store bus pc"></datapath></figure>
+<tabla clase="pasos">
+# | Dónde | Qué pasa | Valores
+1 | Bus de instrucciones | Llega la instrucción | <code>i_rdata</code> = <code>00731123</code>
+2 | <code>decode</code>, <code>imm_gen</code> | Es un almacenamiento de media palabra; el inmediato viene partido en dos campos | <code>is_store</code> = 1, <code>lsu_size</code> = 01, <code>reg_write</code> = 0, <code>imm_I</code> = 2
+3 | <code>regfile_32x32</code> | Entrega la base y el dato | <code>rs1_data</code> = <code>00002000</code>, <code>rs2_data</code> = <code>1234abcd</code>
+4 | <code>alu</code> | Calcula la dirección | <code>alu_result</code> = <code>00002002</code>
+5 | <code>lsu_align</code> | Mueve los 16 bits a la mitad alta, que es a donde apunta la dirección | <code>store_data</code> = <code>abcd0000</code>
+6 | <code>lsu_bus_if</code> | Marca qué bytes se escriben | <code>d_we</code> = 1100, <code>d_wdata</code> = <code>abcd0000</code>
+7 | Flanco de reloj | La memoria guarda esos dos bytes y avanza el PC. Ningún registro cambia | <code>pc</code> = <code>0000000c</code>
+</tabla>
+
+<h3 class="pagina">Salto condicional: <code>blt x8, x9, +16</code></h3>
+<p>Salta 16 bytes adelante si <code>x8</code> es menor que <code>x9</code>, con signo. Antes: <code>x8</code> = −3 y <code>x9</code> = 5.</p>
+<campos def="imm[12,10:5]:7:inm rs2=x9:5:reg rs1=x8:5:reg funct3:3:fijo imm[4:1,11]:5:inm opcode:7:fijo" valor="00944863"></campos>
+<figure><datapath titulo="Recorrido de blt" activo="i_addr instr imem pc_reg decode imm_gen indices regfile rs1 rs2 mux_a mux_b a b alu control control2 ctrl_br flags branch_unit taken imm_pc pc_mux pc pc_next" pasos="fetch decode regs alu flags branch pcmux pc"></datapath></figure>
+<tabla clase="pasos">
+# | Dónde | Qué pasa | Valores
+1 | Bus de instrucciones | Llega la instrucción | <code>i_rdata</code> = <code>00944863</code>
+2 | <code>decode</code>, <code>imm_gen</code> | Es un salto «menor que, con signo»; arma el desplazamiento | <code>is_branch</code> = 1, <code>branch_type</code> = 100, <code>imm_B</code> = 16
+3 | <code>regfile_32x32</code> | Entrega lo que se compara | <code>rs1_data</code> = −3, <code>rs2_data</code> = 5
+4 | <code>alu</code> | Resta; solo importan las banderas | <code>alu_fn</code> = 1 (SUB), <code>alu_result</code> = −8
+5 | Banderas | El resultado es negativo y no hubo desbordamiento | <code>flag_neg</code> = 1, <code>flag_ovf</code> = 0
+6 | <code>branch_unit</code> | Menor con signo es <code>flag_neg</code> XOR <code>flag_ovf</code>: se toma | <code>branch_taken</code> = 1
+7 | <code>pc_mux</code> | Elige PC más inmediato | <code>pc_next</code> = 8 + 16 = 24
+8 | Flanco de reloj | Solo cambia el PC | <code>pc</code> = <code>00000018</code>
+</tabla>
+<p>Tomado o no, tarda un ciclo. En un procesador con pipeline, un salto tomado suele costar ciclos extra.</p>
+
+<h2 id="s4">4. El set de instrucciones</h2>
+<p>RV32I es el conjunto base de RISC-V de 32 bits: 40 instrucciones, todas de 32 bits de largo. Hay seis formas de repartir esos bits. El <code>opcode</code> siempre está en los bits 6 a 0, y los registros siempre en el mismo lugar, así que se pueden leer sin saber todavía qué instrucción es.</p>
+
+<h3>Las seis formas</h3>
+<p class="dato">Gris: qué operación es. Azul: registros. Naranja: inmediato.</p>
+<div class="forma"><p><strong>R</strong> · dos registros entran, uno sale: <code>add</code>, <code>sub</code>, <code>and</code>…</p>
+<campos def="funct7:7:fijo rs2:5:reg rs1:5:reg funct3:3:fijo rd:5:reg opcode:7:fijo"></campos></div>
+<div class="forma"><p><strong>I</strong> · un registro y un inmediato de 12 bits: <code>addi</code>, cargas, <code>jalr</code></p>
+<campos def="imm[11:0]:12:inm rs1:5:reg funct3:3:fijo rd:5:reg opcode:7:fijo"></campos></div>
+<div class="forma"><p><strong>S</strong> · almacenamientos: dos registros, sin destino; parte del inmediato ocupa el lugar de <code>rd</code></p>
+<campos def="imm[11:5]:7:inm rs2:5:reg rs1:5:reg funct3:3:fijo imm[4:0]:5:inm opcode:7:fijo"></campos></div>
+<div class="forma"><p><strong>B</strong> · saltos condicionales: como la S, con alcance de ±4 KiB en múltiplos de 2</p>
+<campos def="12:1:inm imm[10:5]:6:inm rs2:5:reg rs1:5:reg funct3:3:fijo imm[4:1]:4:inm 11:1:inm opcode:7:fijo"></campos></div>
+<div class="forma"><p><strong>U</strong> · un inmediato de 20 bits que va a la parte alta: <code>lui</code>, <code>auipc</code></p>
+<campos def="imm[31:12]:20:inm rd:5:reg opcode:7:fijo"></campos></div>
+<div class="forma"><p><strong>J</strong> · <code>jal</code>: como la U, con alcance de ±1 MiB en múltiplos de 2</p>
+<campos def="20:1:inm imm[10:1]:10:inm 11:1:inm imm[19:12]:8:inm rd:5:reg opcode:7:fijo"></campos></div>
+
+<h3>Cómo se arma el inmediato</h3>
+<p>Los campos parecen desordenados por una razón: así, cada bit de la instrucción va casi siempre al mismo lugar del inmediato y el circuito es más pequeño. Arriba, el bit del inmediato; dentro, de qué bit de la instrucción sale. El tono claro repite el signo (bit 31) y el gris es un cero fijo. Es lo que hace <code>imm_gen</code>.</p>
+<figure><inmediatos></inmediatos></figure>
+
+<h3 class="pagina">Las 40 instrucciones</h3>
+<p><code>M[d]</code> es la memoria en la dirección <code>d</code>. (s) indica comparación o extensión con signo y (u), sin signo.</p>
+<tabla clase="isa">
+Instrucción | Forma | opcode | funct3 | funct7 | Qué hace
+<code>lui rd, imm</code> | U | 0110111 | | | rd = imm &lt;&lt; 12
+<code>auipc rd, imm</code> | U | 0010111 | | | rd = pc + (imm &lt;&lt; 12)
+<code>jal rd, imm</code> | J | 1101111 | | | rd = pc + 4; pc = pc + imm
+<code>jalr rd, imm(rs1)</code> | I | 1100111 | 000 | | rd = pc + 4; pc = (rs1 + imm) &amp; ~1
+<code>beq rs1, rs2, imm</code> | B | 1100011 | 000 | | si rs1 = rs2, pc = pc + imm
+<code>bne rs1, rs2, imm</code> | B | 1100011 | 001 | | si rs1 ≠ rs2, pc = pc + imm
+<code>blt rs1, rs2, imm</code> | B | 1100011 | 100 | | si rs1 &lt; rs2 (s), pc = pc + imm
+<code>bge rs1, rs2, imm</code> | B | 1100011 | 101 | | si rs1 ≥ rs2 (s), pc = pc + imm
+<code>bltu rs1, rs2, imm</code> | B | 1100011 | 110 | | si rs1 &lt; rs2 (u), pc = pc + imm
+<code>bgeu rs1, rs2, imm</code> | B | 1100011 | 111 | | si rs1 ≥ rs2 (u), pc = pc + imm
+<code>lb rd, imm(rs1)</code> | I | 0000011 | 000 | | rd = byte en M[rs1 + imm] (s)
+<code>lh rd, imm(rs1)</code> | I | 0000011 | 001 | | rd = 16 bits en M[rs1 + imm] (s)
+<code>lw rd, imm(rs1)</code> | I | 0000011 | 010 | | rd = 32 bits en M[rs1 + imm]
+<code>lbu rd, imm(rs1)</code> | I | 0000011 | 100 | | rd = byte en M[rs1 + imm] (u)
+<code>lhu rd, imm(rs1)</code> | I | 0000011 | 101 | | rd = 16 bits en M[rs1 + imm] (u)
+<code>sb rs2, imm(rs1)</code> | S | 0100011 | 000 | | M[rs1 + imm] = 8 bits bajos de rs2
+<code>sh rs2, imm(rs1)</code> | S | 0100011 | 001 | | M[rs1 + imm] = 16 bits bajos de rs2
+<code>sw rs2, imm(rs1)</code> | S | 0100011 | 010 | | M[rs1 + imm] = rs2
+<code>addi rd, rs1, imm</code> | I | 0010011 | 000 | | rd = rs1 + imm
+<code>slti rd, rs1, imm</code> | I | 0010011 | 010 | | rd = 1 si rs1 &lt; imm (s); si no, 0
+<code>sltiu rd, rs1, imm</code> | I | 0010011 | 011 | | rd = 1 si rs1 &lt; imm (u); si no, 0
+<code>xori rd, rs1, imm</code> | I | 0010011 | 100 | | rd = rs1 XOR imm
+<code>ori rd, rs1, imm</code> | I | 0010011 | 110 | | rd = rs1 OR imm
+<code>andi rd, rs1, imm</code> | I | 0010011 | 111 | | rd = rs1 AND imm
+<code>slli rd, rs1, n</code> | I | 0010011 | 001 | 0000000 | rd = rs1 &lt;&lt; n
+<code>srli rd, rs1, n</code> | I | 0010011 | 101 | 0000000 | rd = rs1 &gt;&gt; n; entran ceros
+<code>srai rd, rs1, n</code> | I | 0010011 | 101 | 0100000 | rd = rs1 &gt;&gt; n; entra el signo
+<code>add rd, rs1, rs2</code> | R | 0110011 | 000 | 0000000 | rd = rs1 + rs2
+<code>sub rd, rs1, rs2</code> | R | 0110011 | 000 | 0100000 | rd = rs1 − rs2
+<code>sll rd, rs1, rs2</code> | R | 0110011 | 001 | 0000000 | rd = rs1 &lt;&lt; rs2[4:0]
+<code>slt rd, rs1, rs2</code> | R | 0110011 | 010 | 0000000 | rd = 1 si rs1 &lt; rs2 (s); si no, 0
+<code>sltu rd, rs1, rs2</code> | R | 0110011 | 011 | 0000000 | rd = 1 si rs1 &lt; rs2 (u); si no, 0
+<code>xor rd, rs1, rs2</code> | R | 0110011 | 100 | 0000000 | rd = rs1 XOR rs2
+<code>srl rd, rs1, rs2</code> | R | 0110011 | 101 | 0000000 | rd = rs1 &gt;&gt; rs2[4:0]; entran ceros
+<code>sra rd, rs1, rs2</code> | R | 0110011 | 101 | 0100000 | rd = rs1 &gt;&gt; rs2[4:0]; entra el signo
+<code>or rd, rs1, rs2</code> | R | 0110011 | 110 | 0000000 | rd = rs1 OR rs2
+<code>and rd, rs1, rs2</code> | R | 0110011 | 111 | 0000000 | rd = rs1 AND rs2
+<code>fence</code> | I | 0001111 | 000 | | Sin efecto: cada acceso termina en su ciclo, no hay nada que ordenar
+<code>ecall</code> | I | 1110011 | 000 | | Sin efecto: no hay sistema operativo al cual llamar (bit 20 en 0)
+<code>ebreak</code> | I | 1110011 | 000 | | Sin efecto; las simulaciones lo usan como fin del programa (bit 20 en 1)
+</tabla>
+<p>Las instrucciones tipo R que RV32I no define, como <code>mul</code>, tampoco tienen efecto: solo avanza el PC. El núcleo no avisa de instrucciones ilegales ni de accesos desalineados.</p>
+
+<h2 id="s5">5. Cada archivo</h2>
+<p>El dibujo de la izquierda muestra los puertos del módulo, leídos del código, con su ancho en bits. El de la derecha, su lugar en el camino de datos.</p>
+
+<h3 class="grupo">El núcleo</h3>
+<section class="largo">
+<h3><code>rtl/misiri_top.v</code></h3>
+<p>Une todas las piezas y es la única puerta del núcleo al exterior. Contiene además los tres multiplexores del camino de datos y la suma PC + 4 de <code>jal</code> y <code>jalr</code>.</p>
+<puertos archivo="rtl/misiri_top.v">
+clk: Reloj
+rst_n: Reset, activo en 0 y asíncrono
+core_enable: En 0 congela el núcleo
+i_addr: Dirección de la instrucción: es el PC
+i_req: Pide instrucción; es igual a <code>core_enable</code>
+i_rdata: La instrucción, en el mismo ciclo
+d_addr: Dirección del dato
+d_wdata: Dato por escribir, ya acomodado
+d_we: Qué bytes se escriben; 0000 es lectura
+d_req: Hay una carga o un almacenamiento
+d_rdata: La palabra leída, en el mismo ciclo
+irq_vect: Interrupciones; se ignora
+irq_ack: Siempre 0
+dbg_pc: El PC, para depurar
+</puertos>
+<p>Componentes que no tienen archivo propio, porque están escritos dentro de <code>misiri_top</code>:</p>
+<tabla>
+Componente | Entradas | Quién elige | Para qué
+Multiplexor A | <code>rs1_data</code>, PC, cero | <code>alu_a_sel</code> | Operando A de la ALU: PC para <code>auipc</code>, cero para <code>lui</code>
+Multiplexor B | <code>rs2_data</code>, <code>imm_I</code> | <code>alu_src</code> | Operando B de la ALU
+Multiplexor WB | ALU, memoria, PC + 4 | <code>wb_sel</code> | Dato que se escribe en el registro
+Sumador PC + 4 | PC | | Dirección de regreso de <code>jal</code> y <code>jalr</code>
+</tabla>
+</section>
+
+<section>
+<h3><code>rtl/frontend/pc_reg.v</code></h3>
+<p>Guarda la dirección de la instrucción en curso. Es una de las dos piezas del núcleo que guardan estado.</p>
+<puertos archivo="rtl/frontend/pc_reg.v">
+clk: Reloj
+rst_n: Lleva el PC a <code>RESET_VECTOR</code>
+pc_en: En 0, el PC no cambia
+pc_next: Siguiente dirección, de <code>pc_mux</code>
+pc: Dirección actual
+</puertos>
+</section>
+
+<section>
+<h3><code>rtl/frontend/pc_mux.v</code></h3>
+<p>Calcula las cuatro direcciones posibles y elige una, con la prioridad de la sección 2.</p>
+<puertos archivo="rtl/frontend/pc_mux.v">
+pc_curr: PC actual
+imm_B: Desplazamiento de los saltos condicionales
+imm_J: Desplazamiento de <code>jal</code>
+imm_I: Desplazamiento de <code>jalr</code>
+rs1_val: Base de <code>jalr</code>
+branch_taken: El salto condicional se toma
+is_jal: Es <code>jal</code>
+is_jalr: Es <code>jalr</code>
+pc_next: Siguiente PC
+</puertos>
+</section>
+
+<section>
+<h3><code>rtl/frontend/branch_unit.v</code></h3>
+<p>Decide si un salto condicional se toma, con las banderas de la resta que hace la ALU. No calcula direcciones.</p>
+<puertos archivo="rtl/frontend/branch_unit.v">
+is_branch: Sin ella, nunca se salta
+branch_type: Qué comparación es (<code>funct3</code>)
+flag_zero: Son iguales: <code>beq</code>, <code>bne</code>
+flag_neg: Junto con <code>flag_ovf</code>: <code>blt</code>, <code>bge</code>
+flag_carry: 1 si no hubo préstamo: <code>bltu</code>, <code>bgeu</code>
+flag_ovf: La resta desbordó con signo
+branch_taken: Se toma el salto
+</puertos>
+</section>
+
+<section>
+<h3><code>rtl/control/imm_gen.v</code></h3>
+<p>Reordena los bits del inmediato según la forma y extiende el signo, como en la figura de la sección 4. Vive dentro de <code>decode</code>.</p>
+<puertos archivo="rtl/control/imm_gen.v">
+instr: La instrucción
+imm_type: Forma del inmediato (<code>imm_types.v</code>)
+imm_ext: El inmediato, de 32 bits
+</puertos>
+</section>
+
+<section>
+<h3><code>rtl/control/decode.v</code></h3>
+<p>El centro de control: convierte la instrucción en las señales que los demás módulos obedecen. Para agregar una instrucción se empieza aquí.</p>
+<puertos archivo="rtl/control/decode.v">
+instr: La instrucción
+valid: Sin uso
+rs1: Primer registro fuente
+rs2: Segundo registro fuente
+rd: Registro destino
+alu_fn: Operación de la ALU
+alu_src: Operando B: 0 <code>rs2</code>, 1 inmediato
+alu_a_sel: Operando A: 0 <code>rs1</code>, 1 PC, 2 cero
+reg_write: Escribir <code>rd</code>
+is_load: Es una carga
+is_store: Es un almacenamiento
+lsu_size: 00 byte, 01 media palabra, 10 palabra
+mem_signed: Extender el signo de la carga
+lsu_we: Sin uso; los bytes los marca <code>lsu_bus_if</code>
+wb_sel: Qué se escribe: 00 ALU, 01 memoria, 10 PC + 4
+branch_type: Comparación del salto (<code>funct3</code>)
+imm_I: Inmediato de la instrucción, de cualquier forma
+imm_B: Inmediato, solo si es forma B; si no, 0
+imm_J: Inmediato, solo si es forma J; si no, 0
+is_branch: Es un salto condicional
+is_jal: Es <code>jal</code>
+is_jalr: Es <code>jalr</code>
+is_alu: Sin uso
+</puertos>
+</section>
+
+<section>
+<h3><code>rtl/backend/alu.v</code></h3>
+<p>Diez operaciones; <code>alu_op</code> elige cuál sale. También suma las direcciones de memoria y resta para comparar en los saltos.</p>
+<puertos archivo="rtl/backend/alu.v">
+a: Operando A
+b: Operando B; en los desplazamientos, solo sus 5 bits bajos
+alu_op: Operación (<code>instructions.v</code>)
+result: Resultado
+flag_carry: Acarreo; en una resta, 1 es «no hubo préstamo»
+flag_zero: El resultado es 0
+flag_neg: Signo del resultado
+flag_ovf: <code>a</code> − <code>b</code> desborda con signo
+</puertos>
+</section>
+
+<section>
+<h3><code>rtl/backend/regfile_32x32.v</code></h3>
+<p>Los 32 registros. Se leen dos a la vez sin esperar al reloj y se escribe uno en el flanco. <code>x0</code> siempre vale 0.</p>
+<puertos archivo="rtl/backend/regfile_32x32.v">
+clk: Reloj
+rst_n: Pone todos en 0
+rs1_addr: Qué registro sale por <code>rs1_data</code>
+rs2_addr: Qué registro sale por <code>rs2_data</code>
+rs1_data: Contenido del primero
+rs2_data: Contenido del segundo
+write_en: Escribir en el flanco
+rd_addr: Registro por escribir
+rd_data: Dato por escribir
+</puertos>
+</section>
+
+<section>
+<h3><code>rtl/memory/lsu_align.v</code></h3>
+<p>La memoria trabaja con palabras de 4 bytes. En una carga, este módulo saca el byte o la media palabra y la extiende a 32 bits; en un almacenamiento, mueve el dato a su posición.</p>
+<puertos archivo="rtl/memory/lsu_align.v">
+mem_word: Palabra leída
+rs2_data: Dato por guardar
+addr_lsb: Qué byte de la palabra
+mem_size: Tamaño del acceso
+mem_signed: Extender con signo o con ceros
+is_load: Es una carga
+is_store: Es un almacenamiento
+load_data: Dato listo para el registro
+store_data: Dato listo para el bus
+</puertos>
+</section>
+
+<section>
+<h3><code>rtl/memory/lsu_bus_if.v</code></h3>
+<p>La salida al bus de datos. Marca con <code>d_we</code> qué bytes se escriben, para no tocar los vecinos. Es del núcleo, aunque esté en <code>rtl/memory/</code>.</p>
+<puertos archivo="rtl/memory/lsu_bus_if.v">
+addr_base: Dirección, de la ALU
+store_data: Dato, de <code>lsu_align</code>
+mem_read: Carga, con el núcleo activo
+mem_write: Almacenamiento, con el núcleo activo
+mem_size: Tamaño del acceso
+addr_lsb: Posición dentro de la palabra
+d_addr: Dirección hacia la memoria
+d_wdata: Dato hacia la memoria
+d_we: Bytes por escribir
+d_req: Hay un acceso
+</puertos>
+</section>
+
+<section>
+<h3><code>rtl/common/instructions.v</code></h3>
+<p>Nombres para los opcodes y las operaciones de la ALU. Lo usan <code>decode</code>, <code>alu</code> y <code>misiri_top</code>. Los códigos 12 a 14 están apartados para instrucciones propias.</p>
+<macros archivo="rtl/common/instructions.v"></macros>
+</section>
+
+<section>
+<h3><code>rtl/common/imm_types.v</code></h3>
+<p>Nombres para las formas de inmediato, entre <code>decode</code> e <code>imm_gen</code>.</p>
+<macros archivo="rtl/common/imm_types.v"></macros>
+</section>
+
+<h3 class="grupo pagina">Las memorias y su controlador</h3>
+<p>Estos tres archivos no son parte del núcleo y <strong>hoy no funcionan con él</strong>. Se corrigen en la fase 2 del plan; aquí está lo que hacen ahora.</p>
+
+<section>
+<h3><code>rtl/memory/imem.v</code></h3>
+<p>La memoria de programa. Entrega la instrucción un ciclo tarde, y el programa de ejemplo que trae tiene dos instrucciones mal codificadas.</p>
+<puertos archivo="rtl/memory/imem.v">
+clk: Reloj
+addr: Dirección en bytes; solo usa los bits 11 a 2
+rdata: Instrucción, <strong>un ciclo después</strong>
+</puertos>
+</section>
+
+<section>
+<h3><code>rtl/memory/dmem.v</code></h3>
+<p>La memoria de datos: 1 KiB, con escritura por bytes. También contesta un ciclo tarde.</p>
+<puertos archivo="rtl/memory/dmem.v">
+clk: Reloj
+we: Escribir
+be: Qué bytes
+addr: Número de palabra
+wdata: Dato por escribir
+rdata: Palabra leída, <strong>un ciclo después</strong>
+</puertos>
+</section>
+
+<section>
+<h3><code>rtl/memory/memory_controller.v</code></h3>
+<p>Elige entre <code>imem</code> (desde <code>0x0000</code>) y <code>dmem</code> (desde <code>0x2000</code>) según la dirección. Tiene un solo puerto para los dos buses del núcleo, así que no puede dar instrucción y dato en el mismo ciclo. Además, un cable sin declarar deja pasar solo un bit de los datos.</p>
+<puertos archivo="rtl/memory/memory_controller.v">
+clk: Reloj
+addr: Dirección en bytes
+wdata: Dato por escribir
+mem_read: Petición de lectura; no se usa
+mem_write: Petición de escritura
+size: Tamaño del acceso
+rdata: Palabra leída, <strong>dos ciclos después</strong>
+</puertos>
+</section>
+
+<h3 class="grupo">Lo que está alrededor</h3>
+<tabla>
+Archivo | Para qué sirve
+<code>tb/tb_isa.sv</code> | Compara cada instrucción contra un modelo de referencia, con 500 casos al azar cada una
+<code>tb/tb_ciclos.sv</code> | Corre programas completos y cuenta los ciclos
+<code>constrs/AX7035B.xdc</code> | Pines y reloj de la placa. Todavía usa los nombres de otro diseño
+<code>scripts/vivado/build.tcl</code> | Revisa, simula, sintetiza e implementa desde la terminal
+<code>scripts/docs/generar_pdf.py</code> | Genera este documento
+<code>rtl/CORE/CORE.xpr</code> | El proyecto de Vivado; apunta a los archivos anteriores
+</tabla>
+
+<h2 id="s6">6. ¿Qué tan real es «un solo ciclo»?</h2>
+<p><strong>Es real dentro del núcleo, y tiene un precio y una condición.</strong> Cada instrucción empieza y termina en el mismo ciclo, sin excepciones. El precio es la velocidad del reloj. La condición es que la memoria conteste en ese mismo ciclo.</p>
+
+<h3>Lo que está comprobado</h3>
+<p><code>tb_ciclos</code> corre programas completos desde el reset hasta <code>ebreak</code>, con memorias ideales que contestan en el mismo ciclo. El número de instrucciones de cada programa se contó a mano, aparte del núcleo.</p>
+<tabla clase="num">
+Programa | Instrucciones | Ciclos
+Ejemplo del README | 8 | 8
+Fibonacci(0) | 6 | 6
+Fibonacci(10) | 66 | 66
+Fibonacci(47) | 288 | 288
+Suma de 8 bytes con llamadas a función, 500 juegos de datos al azar | 61 | 61 en los 500
+</tabla>
+<p>También se comprobó que la prueba sirve: falla si la memoria contesta un ciclo tarde, si las cargas tardan dos ciclos o si los saltos tomados tardan dos ciclos.</p>
+
+<h3>El precio: el reloj</h3>
+<p>Como todo cabe en un ciclo, el ciclo dura lo que tarda la instrucción más lenta, que es una carga. Con 4 KiB de programa y 1 KiB de datos, el núcleo llega a <strong>unos 69 MHz</strong> en la FPGA de la placa, medido después del ruteo; el reloj de la placa es de 50 MHz, así que hay margen. Este es el recorrido más lento de una de esas mediciones, en nanosegundos:</p>
+<figure><ciclo>
+PC y lectura de la instrucción | 3.38
+Lectura de registros y operandos | 2.67
+ALU: dirección del dato | 3.96
+Lectura de la memoria de datos | 1.44
+Alineación y llegada al registro | 3.26
+</ciclo></figure>
+<p>El 78 % de ese tiempo son cables, no compuertas. Una suma no usa la memoria de datos y terminaría antes, pero espera al mismo reloj que la carga.</p>
+
+<h3 class="pagina">La condición: la memoria</h3>
+<tabla>
+Memoria | Cuándo contesta | ¿Sirve?
+LUTRAM (hecha con LUT) | En el mismo ciclo | Sí. Es lo que se usará en la fase 2; alcanza para pocos KiB
+BRAM (bloques de la FPGA) | Un ciclo después | No, sin cambiar el núcleo. Es lo que usan hoy <code>imem</code> y <code>dmem</code>
+DDR3 de la placa | Muchos ciclos después, y no siempre los mismos | No
+</tabla>
+
+<h3>Qué se puede prometer</h3>
+<tabla>
+Afirmación | ¿Se sostiene?
+Cada instrucción tarda un ciclo, sea cual sea | **Sí**, con memoria en el mismo ciclo
+El tiempo de un programa es el número de instrucciones que ejecuta por el periodo del reloj: a 50 MHz, 20 ns cada una | **Sí**. Si los datos cambian el camino del programa, cambia la cuenta, pero sigue siendo exacta
+Es un núcleo rápido | **No**. Un pipeline usa un reloj más alto
+Funciona así con cualquier memoria | **No**. Solo con la que contesta en el mismo ciclo
+Ya corre en la placa | **Todavía no**. Faltan las memorias y el top de la placa
+</tabla>
+<p>Por eso el README deja de presentar el ciclo único como un fin y lo presenta como el medio para algo útil: <strong>una instrucción por ciclo, siempre; el tiempo se cuenta, no se estima</strong>. En un procesador con pipeline, caché y predicción de saltos, el mismo programa puede tardar distinto cada vez. Para controlar un motor, generar una señal o responder a un sensor, saberlo exacto vale más que ir rápido.</p>
+
+<h2 id="s7">7. Cómo puede crecer y qué aporta</h2>
+<p>La pregunta es cómo obtener más trabajo por segundo, o más memoria, sin perder el tiempo exacto.</p>
+<figure><ruta></ruta></figure>
+
+<h3>Primer paso: intercalar hilos</h3>
+<p>La idea es partir el camino de datos en etapas, pero poner en cada una <strong>un programa distinto</strong> (un hilo). Cuando la instrucción del hilo A pasa a la segunda etapa, en la primera entra una del hilo B. Un hilo no vuelve a entrar hasta que su instrucción anterior terminó, así que no hay que adivinar saltos, adelantar resultados ni esperar.</p>
+<figure><hilos></hilos></figure>
+<p class="dato">Cada cuadro dice qué hilo ocupa la etapa y qué instrucción de ese hilo es.</p>
+<p>Esto conserva la promesa: cada hilo ejecuta una instrucción cada dos o tres ciclos, siempre. Y trae una ventaja: <strong>el retraso de la BRAM deja de estorbar</strong>, porque ocurre mientras trabaja otro hilo. Con dos hilos, el programa puede vivir en BRAM; con tres, también los datos. La FPGA tiene 225 KiB de BRAM.</p>
+
+<h3>Qué se midió</h3>
+<p>Se hizo un prototipo que reutiliza sin cambios seis módulos del núcleo (<code>decode</code>, <code>alu</code>, <code>branch_unit</code>, <code>pc_mux</code>, <code>lsu_align</code> y <code>lsu_bus_if</code>) y solo replica el PC y los registros. No está en <code>rtl/</code>: vive con sus pruebas en <code>docs/evidencia/2026-12-20_hilos/</code>.</p>
+<p>Cada hilo se comparó con su propio <code>misiri_top</code> corriendo el mismo programa de instrucciones al azar: PC y 32 registros después de cada ciclo, y la memoria al final. En 1,200 programas por hilo, <strong>ninguna diferencia</strong>.</p>
+<tabla clase="num">
+Variante | Reloj máximo | Millones de instr./s, en total | Por hilo | LUT | Registros | BRAM
+Núcleo actual, 1 hilo | 69 MHz | 69 | 69 | 2613 | 1209 | 0
+1 hilo, registros en LUTRAM | 71 MHz | 71 | 71 | 2069 | 210 | 0
+2 hilos, registros en LUTRAM | 78 MHz | 78 | 39 | 1107 | 209 | 1
+3 hilos, registros en LUTRAM | 83 MHz | 83 | 28 | 1234 | 288 | 1.5
+</tabla>
+<p class="dato">4 KiB de programa y 1 KiB de datos, en la FPGA de la placa, después del ruteo. Mejor resultado de cada variante entre varios periodos pedidos; otra corrida puede variar unos MHz. Los registros incluyen unos 140 del montaje de medición.</p>
+<p>Cómo leerla:</p>
+<ul>
+<li><strong>La ganancia principal no es el reloj,</strong> que sube entre 10 y 16 % frente al monociclo equivalente. Es el espacio: entre 800 y 1000 LUT menos y el programa en BRAM, donde hay lugar para crecer.</li>
+<li><strong>Cada hilo va más lento</strong> que el monociclo. Conviene solo si hay dos o tres tareas que correr a la vez, por ejemplo control, comunicación y vigilancia, cada una sin estorbar a las otras.</li>
+<li><strong>El tercer hilo casi no acelera,</strong> porque decodificar, operar y resolver el salto quedaron en la misma etapa. El siguiente corte debería ir ahí.</li>
+<li><strong>Pasar los registros a LUTRAM</strong> ahorra unas 540 LUT y 1000 registros en el núcleo actual, sin hilos. A cambio, el reset ya no los pone en cero. Es una decisión pendiente.</li>
+</ul>
+
+<h3>Después: varios núcleos y chiplets</h3>
+<p>Estos dos pasos son propuestas; no hay nada hecho ni medido.</p>
+<ul>
+<li><strong>Varios núcleos en la misma FPGA.</strong> Compartir una memoria rompería el tiempo exacto: un núcleo tendría que esperar a otro. La alternativa es que cada núcleo tenga su memoria y se manden mensajes por una red con <strong>turnos fijos</strong>: cada par de núcleos tiene asignado su momento, haya o no mensaje, y el plazo de entrega se conoce de antemano.</li>
+<li><strong>Chiplets.</strong> Cruzar de un chip a otro tarda varios ciclos, así que una lectura remota no cabe en uno. Con la misma red de turnos fijos no hace falta: la instrucción escribe el mensaje en un registro local, en un ciclo, y el mensaje llega tras un número fijo y conocido de ciclos. Se puede ensayar sin fabricar nada, con dos FPGA o con dos mitades de la misma y un retraso fijo entre ellas.</li>
+</ul>
+<p>Los tres pasos usan la misma idea: <strong>un retraso fijo no es un problema si se declara</strong>; lo que rompe la promesa es un retraso variable.</p>
+
+<h3>Qué existe ya y qué puede aportar MISIRI</h3>
+<p>Las piezas no son nuevas, y conviene decirlo:</p>
+<tabla>
+Proyecto o técnica | Qué hace
+<a href="https://www2.eecs.berkeley.edu/Pubs/TechRpts/2013/EECS-2013-172.html">FlexPRET</a> (Berkeley) | Procesador RISC-V con hilos intercalados y tiempo predecible
+<a href="https://patmos.compute.dtu.dk/">Patmos y T-CREST</a> (DTU) | Varios núcleos de tiempo predecible unidos por una red con turnos fijos
+<a href="https://arxiv.org/abs/1606.01037">GRVI Phalanx</a> | Muchos núcleos RV32I en una FPGA, enfocado en rendimiento
+<a href="https://en.wikipedia.org/wiki/C-slowing">C-slow</a> y <a href="https://en.wikipedia.org/wiki/Barrel_processor">procesadores barrel</a> | La técnica de intercalar hilos en un circuito, conocida desde hace décadas
+</tabla>
+<p>Lo que MISIRI puede aportar es más modesto y está a su alcance:</p>
+<ol>
+<li><strong>El monociclo como referencia.</strong> Un núcleo tan simple que se puede revisar completo, usado como modelo contra el que se compara cada versión más grande, instrucción por instrucción. Así, crecer no obliga a confiar de nuevo. El prototipo ya se verificó de esta forma.</li>
+<li><strong>Una ruta completa y en español,</strong> desde el monociclo hasta varios hilos y núcleos, con el mismo código base, las mismas pruebas y las mediciones de cada paso. En la búsqueda que se hizo para este documento no apareció una, pero fue breve: antes de afirmar que es la primera hay que buscar a fondo.</li>
+</ol>
+
+<h2 id="s8" style="break-before:auto; margin-top:9mm">8. Qué falta</h2>
+<tabla>
+Falta | Fase del plan
+Memorias que contesten en el mismo ciclo, un controlador para el bus de datos y programas completos con ellas | 2
+Top de la placa, pines correctos y un programa corriendo en la AX7035B | 3
+Pruebas automáticas en GitHub y versión 1.0.0 | 4
+Llevar los hilos del prototipo a <code>rtl/</code> | Después de la 1.0.0
+</tabla>
+<p>El detalle está en <code>docs/PLAN_DE_ACCION.md</code>, y el estado al día, en <code>docs/MASTERCONTEXTWINDOW.md</code>.</p>
+</body>
+</html>
