@@ -61,6 +61,7 @@ module misiri_top (
     wire [31:0] imm_I, imm_B, imm_J;
     wire        is_jal;
     wire        is_jalr;
+    wire        is_branch;
 
     decode u_decode (
         .instr      (i_rdata),
@@ -83,7 +84,7 @@ module misiri_top (
         .is_jal     (is_jal),
         .is_jalr    (is_jalr),
         .is_alu     (),
-        .is_branch  ()
+        .is_branch  (is_branch)
     );
 
     // --------------------------------------------------------------
@@ -126,6 +127,7 @@ module misiri_top (
     // BRANCH UNIT
     // --------------------------------------------------------------
     branch_unit u_branch (
+        .is_branch   (is_branch),
         .branch_type (branch_type),
         .flag_zero   (flag_zero),
         .flag_neg    (flag_neg),

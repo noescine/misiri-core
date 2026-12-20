@@ -11,6 +11,7 @@
 // -----------------------------------------------------------------------------
 
 module branch_unit (
+    input  wire       is_branch,    // 1 solo en instrucciones de salto condicional
     input  wire [2:0] branch_type,
     input  wire       flag_zero,
     input  wire       flag_neg,
@@ -19,7 +20,11 @@ module branch_unit (
 );
 
     always @(*) begin
-        case (branch_type)
+        // branch_type vale 000 (BEQ) en las demas instrucciones: sin is_branch,
+        // cualquier resultado en 0 se tomaria como un salto y detendria el PC.
+        if (!is_branch)
+            branch_taken = 1'b0;
+        else case (branch_type)
             3'b000: branch_taken = flag_zero;             // BEQ
             3'b001: branch_taken = ~flag_zero;            // BNE
             3'b100: branch_taken = flag_neg;              // BLT
