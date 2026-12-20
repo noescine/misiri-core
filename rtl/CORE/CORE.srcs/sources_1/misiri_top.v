@@ -1,5 +1,7 @@
 `timescale 1ns / 1ps
 
+`include "common/instructions.v"
+
 module misiri_top (
     input  wire         clk,
     input  wire         rst_n,
@@ -52,6 +54,7 @@ module misiri_top (
     wire [4:0]  rs1, rs2, rd;
     wire [3:0]  alu_fn;
     wire        alu_src;
+    wire [1:0]  alu_a_sel;
     wire        reg_write;
     wire        is_load;
     wire        is_store;
@@ -71,6 +74,7 @@ module misiri_top (
         .rd         (rd),
         .alu_fn     (alu_fn),
         .alu_src    (alu_src),
+        .alu_a_sel  (alu_a_sel),
         .reg_write  (reg_write),
         .is_load    (is_load),
         .is_store   (is_store),
@@ -109,12 +113,15 @@ module misiri_top (
     // --------------------------------------------------------------
     // ALU (con flag_carry corregido)
     // --------------------------------------------------------------
+    wire [31:0] alu_a = (alu_a_sel == `ALU_A_PC)   ? pc    :
+                        (alu_a_sel == `ALU_A_ZERO) ? 32'd0 :
+                        rs1_data;
     wire [31:0] alu_b = alu_src ? imm_I : rs2_data;
     wire [31:0] alu_result;
     wire        flag_zero, flag_neg, flag_carry;
 
     alu u_alu (
-        .a          (rs1_data),
+        .a          (alu_a),
         .b          (alu_b),
         .alu_op     (alu_fn),
         .result     (alu_result),

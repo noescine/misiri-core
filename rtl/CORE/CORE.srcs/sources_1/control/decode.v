@@ -17,6 +17,7 @@ module decode (
     // ALU
     output reg  [3:0] alu_fn,        // ALU op encoding (same as your ALU.v constants)
     output reg        alu_src,       // 0 -> rs2, 1 -> imm (maps from alu_src_b_imm)
+    output reg  [1:0] alu_a_sel,     // operando A: rs1, PC o 0 (ver instructions.v)
 
     // Register write / memory
     output reg        reg_write,
@@ -63,6 +64,7 @@ module decode (
 
         alu_fn        = `ALU_ADD;      // map to ALU.v encodings (use your defines)
         alu_src       = 1'b0;          // default: use rs2
+        alu_a_sel     = `ALU_A_RS1;
         is_alu        = 1'b0;
 
         reg_write     = 1'b0;
@@ -190,15 +192,16 @@ module decode (
             `OPCODE_LUI: begin
                 reg_write     = 1'b1;
                 alu_src       = 1'b1;
+                alu_a_sel     = `ALU_A_ZERO;   // rd = 0 + imm_U
                 alu_fn        = `ALU_ADD;
                 wb_sel        = 2'b00;
                 imm_type      = `IMM_U;
-                // AUIPC set via opcode AUIPC below, LUI similarly uses imm U
             end
 
             `OPCODE_AUIPC: begin
                 reg_write     = 1'b1;
                 alu_src       = 1'b1;
+                alu_a_sel     = `ALU_A_PC;     // rd = PC + imm_U
                 alu_fn        = `ALU_ADD;
                 wb_sel        = 2'b00;
                 imm_type      = `IMM_U;

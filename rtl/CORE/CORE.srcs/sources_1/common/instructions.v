@@ -37,6 +37,11 @@
 `define ALU_SLTU   4'd9
 `define ALU_NOP    4'd15
 
+// Operando A de la ALU (alu_a_sel)
+`define ALU_A_RS1  2'd0
+`define ALU_A_PC   2'd1   // AUIPC
+`define ALU_A_ZERO 2'd2   // LUI
+
 // Reservado para extensiones custom
 `define ALU_CUSTOM0 4'd12
 `define ALU_CUSTOM1 4'd13
