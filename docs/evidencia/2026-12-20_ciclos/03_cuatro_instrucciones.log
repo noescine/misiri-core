@@ -1,0 +1,24 @@
+add x3, x1, x2  instr=002081b3 pc=00000008
+  rs1=x1=00000005 rs2=x2=0000000a rd=x3 imm=00000000 imm_B=00000000
+  alu_a_sel=0 alu_src=0 alu_fn=0 lsu_size=10 mem_signed=0 wb_sel=00 reg_write=1 is_load=0 is_store=0 is_branch=0 branch_type=000
+  alu: a=00000005 b=0000000a -> 0000000f  zero=0 neg=0 carry=0 ovf=0  branch_taken=0
+  bus: d_req=0 d_addr=0000000f d_we=0000 d_wdata=00000000 d_rdata=00000000  rd_data=0000000f pc_next=0000000c
+  tras el flanco: pc=0000000c x3=0000000f
+lb x5, 3(x6)  instr=00330283 pc=00000008
+  rs1=x6=00002000 rs2=x3=00000000 rd=x5 imm=00000003 imm_B=00000000
+  alu_a_sel=0 alu_src=1 alu_fn=0 lsu_size=00 mem_signed=1 wb_sel=01 reg_write=1 is_load=1 is_store=0 is_branch=0 branch_type=000
+  alu: a=00002000 b=00000003 -> 00002003  zero=0 neg=0 carry=0 ovf=0  branch_taken=0
+  bus: d_req=1 d_addr=00002003 d_we=0000 d_wdata=00000000 d_rdata=80ff7f01  rd_data=ffffff80 pc_next=0000000c
+  tras el flanco: pc=0000000c x5=ffffff80
+sh x7, 2(x6)  instr=00731123 pc=00000008
+  rs1=x6=00002000 rs2=x7=1234abcd rd=x2 imm=00000002 imm_B=00000000
+  alu_a_sel=0 alu_src=1 alu_fn=0 lsu_size=01 mem_signed=0 wb_sel=00 reg_write=0 is_load=0 is_store=1 is_branch=0 branch_type=000
+  alu: a=00002000 b=00000002 -> 00002002  zero=0 neg=0 carry=0 ovf=0  branch_taken=0
+  bus: d_req=1 d_addr=00002002 d_we=1100 d_wdata=abcd0000 d_rdata=00000000  rd_data=00002002 pc_next=0000000c
+  tras el flanco: pc=0000000c x7=1234abcd
+blt x8, x9, +16  instr=00944863 pc=00000008
+  rs1=x8=fffffffd rs2=x9=00000005 rd=x16 imm=00000010 imm_B=00000010
+  alu_a_sel=0 alu_src=0 alu_fn=1 lsu_size=10 mem_signed=0 wb_sel=00 reg_write=0 is_load=0 is_store=0 is_branch=1 branch_type=100
+  alu: a=fffffffd b=00000005 -> fffffff8  zero=0 neg=1 carry=1 ovf=0  branch_taken=1
+  bus: d_req=0 d_addr=fffffff8 d_we=0000 d_wdata=00000000 d_rdata=00000000  rd_data=fffffff8 pc_next=00000018
+  tras el flanco: pc=00000018 x0=00000000

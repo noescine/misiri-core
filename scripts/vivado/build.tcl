@@ -121,13 +121,15 @@ proc simulate {} {
     file mkdir $dir
     cd $dir
     set failed {}
+    # -debug typical: sin esta opcion, xsim 2026.1 puede dejar en X la salida de lsu_align
+    # con todas sus entradas conocidas (docs/evidencia/2026-12-20_hilos).
     foreach tb [tb_files] {
         set name [file rootname [file tail $tb]]
         puts "\n== sim: $name"
         set out ""
         foreach step [list \
             [concat xvlog -nolog -sv [rtl_files] [list $tb]] \
-            [list xelab -nolog -timescale 1ns/1ps $name -s $name] \
+            [list xelab -nolog -debug typical -timescale 1ns/1ps $name -s $name] \
             [list xsim -nolog $name -runall]] {
             set status [catch {exec {*}[auto_execok [lindex $step 0]] {*}[lrange $step 1 end] 2>@1} out]
             foreach line [split $out "\n"] {
