@@ -1,4 +1,4 @@
-// misiri.c: salida de texto por la consola del bus externo.
+// misiri.c: salida de texto por la consola del bus externo y manejo de la flash.
 #include "misiri.h"
 
 void imprimir(const char *texto) {
@@ -12,4 +12,39 @@ void imprimir_num(u32 n) {
 
 void imprimir_hex(u32 n) {
     for (int k = 28; k >= 0; k -= 4) CONSOLA = "0123456789abcdef"[n >> k & 15];
+}
+
+// ---- Flash. Cada orden va con el chip seleccionado de principio a fin
+static u32 spi(u32 byte) {
+    SPI_BYTE = byte;
+    return SPI_BYTE;                                     // Espera a que termine
+}
+
+static void orden(u32 codigo, u32 dir) {
+    SPI_SELECCION = 1; spi(0x06); SPI_SELECCION = 0;     // Permitir una escritura
+    SPI_SELECCION = 1; spi(codigo); spi(dir >> 16); spi(dir >> 8); spi(dir);
+}
+
+static void terminar(void) {
+    SPI_SELECCION = 0;                                   // Aquí empieza a borrar o a grabar
+    SPI_SELECCION = 1; spi(0x05);
+    while (spi(0) & 1) ;                                 // Ocupada
+    SPI_SELECCION = 0;
+}
+
+u32 flash_identificar(void) {
+    SPI_SELECCION = 1; spi(0x9F);
+    u32 id = spi(0) << 16;
+    id |= spi(0) << 8;
+    id |= spi(0);
+    SPI_SELECCION = 0;
+    return id;
+}
+
+void flash_borrar(u32 dir) { orden(0x20, dir); terminar(); }
+
+void flash_grabar(u32 dir, const void *datos, u32 n) {
+    orden(0x02, dir);
+    for (const u8 *d = datos; n--; d++) spi(*d);
+    terminar();
 }

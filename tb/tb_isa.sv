@@ -6,10 +6,10 @@
 // No hay programa: cada vez que el núcleo pide una instrucción recibe otra al azar, sin
 // importar la dirección. En cada ciclo se comparan los pines, el PC, los 32 registros y los
 // CSR. También al azar llegan interrupciones, errores de los buses, instrucciones con un bit
-// cambiado, core_enable = 0 y resets a media instrucción.
+// cambiado, core_enable = 0 y resets a media instrucción, y las dos memorias se tardan en contestar.
 //
-// El bus de datos contesta X hasta medio ciclo, y también cuando no se le pidió nada: si
-// el núcleo usara el dato antes de tiempo o sin pedirlo, se notaría.
+// Los buses dan X mientras no están listos, y el de datos también hasta medio ciclo y cuando no
+// se le pidió nada: si el núcleo usara algo antes de tiempo o sin pedirlo, se notaría.
 // -----------------------------------------------------------------------------
 module tb_isa #(parameter FPU = 1);
     import modelo_fp::*;
@@ -18,8 +18,12 @@ module tb_isa #(parameter FPU = 1);
     localparam            MINIMO        = 300;          // Veces que debe terminar cada instrucción
     localparam bit [31:0] BOOT          = 32'h0000_0100;
 
-    reg         clk = 0, rst_n = 0, en = 1, i_err = 0;
+    reg         clk = 0, rst_n = 0, en = 1, i_err = 0, i_ready = 1, d_ready = 'x;
     reg  [31:0] instr = 'x, d_rdata = 'x;
+    // Lo que entrega una memoria antes de estar lista, o una que no existe, no vale nada: se
+    // simula con basura y no con X, porque un if (X) de Verilog no se ejecuta y ocultaría el error
+    reg  [31:0] basura = 0;
+    reg         basura_err = 0;
     reg  [7:0]  irq = 0;
     wire [31:2] i_addr, d_addr;
     wire [31:0] d_wdata;
@@ -30,18 +34,22 @@ module tb_isa #(parameter FPU = 1);
 
     // Una de cada ocho regiones de datos no existe
     function automatic bit no_existe(bit [31:2] dir); return dir[31:29] == 3'b101; endfunction
-    wire d_err = d_req & no_existe(d_addr);
+    wire d_err = !d_req ? 1'b0 : d_ready ? no_existe(d_addr) : basura_err;   // Sin petición, el controlador da 0
 
     misiri_top #(.RESET_VECTOR(BOOT), .FPU(FPU)) dut (
         .clk(clk), .rst_n(rst_n), .core_enable(en),
-        .i_addr(i_addr), .i_req(i_req), .i_rdata(instr), .i_err(i_err),
+        .i_addr(i_addr), .i_req(i_req), .i_rdata(i_ready ? instr : basura), .i_err(i_ready ? i_err : basura_err),
+        .i_ready(i_ready),
         .d_addr(d_addr), .d_wdata(d_wdata), .d_we(d_we), .d_req(d_req), .d_rdata(d_rdata), .d_err(d_err),
+        .d_ready(d_ready),
         .irq_vect(irq), .irq_ack(irq_ack)
     );
 
     localparam ULTIMA = FPU ? TOTAL : PRIMERA_FP;        // Cuántas instrucciones de la tabla hay
     nucleo m = new();
     int    total = 0, congelados = 0, resets = 0, esperas = 0, vectorizadas = 0;
+    int    esperas_i = 0, esperas_d = 0, cortadas = 0;   // Ciclos de espera e interrupciones que la cortaron
+    bit    esperaba = 0;
     int    veces [0:TOTAL-1], tomados [0:TOTAL-1], causas [0:63];
     int    k_actual = -1;                                // TOTAL: con algún bit cambiado
     bit [31:0] op_a, op_b, op_c;                         // Operandos, para describir un fallo
@@ -134,7 +142,10 @@ module tb_isa #(parameter FPU = 1);
         while (total < INSTRUCCIONES && errores < 50) begin
             // 1 ns después del flanco: empieza un ciclo
             comparar_estado();
-            d_rdata = 'x;
+            basura = $urandom(); basura_err = $urandom_range(0, 1);
+            d_rdata = $urandom(); d_ready = $urandom_range(0, 1);
+            if (m.i_req || !rst_n) i_ready = $urandom_range(0, 7) != 0;       // Recién pedida
+            else if (!i_ready)     i_ready = $urandom_range(0, 3) == 0;
             if (!m.valido) k_actual = -1;
             else if (m.hecha >= 0 || m.causa >= 0 || k_actual == -1) elegir();
             en = $urandom_range(0, 15) != 0;
@@ -150,23 +161,28 @@ module tb_isa #(parameter FPU = 1);
 
             // A medio ciclo contesta el bus de datos
             @(negedge clk) #1;
-            if (d_req && d_we == 0) d_rdata = d_err ? 'x : valor_al_azar();
+            if (d_req) d_ready = $urandom_range(0, 3) != 0;
+            if (d_req && d_ready && d_we == 0 && !no_existe(d_addr)) d_rdata = valor_al_azar();
             #5;
-            if ($urandom_range(0, 4999) == 0) begin      // Reset asíncrono, lejos de cualquier flanco
-                resets++;
-                rst_n = 0; m.reiniciar(); m.hecha = -1; m.causa = -1; k_actual = -1;
-                #1 comparar_estado();
-                @(posedge clk) #1 rst_n = 1;
-                continue;
-            end
-            m.ciclo(en, instr, i_err, d_rdata, no_existe(m.direccion(instr) >> 2), irq);
+            // Un reset a media instrucción no debe mover ningún bus hasta la subida del reloj: una
+            // memoria podría tomar la dirección a medias y dañar su contenido
+            if ($urandom_range(0, 4999) == 0) begin resets++; rst_n = 0; #1; end
+            m.ciclo(en, instr, i_err, d_rdata, no_existe(m.direccion(instr) >> 2), irq,
+                    i_ready, d_ready === 1);
             comparar_pines();
             if (!en) congelados++;
+            if (m.espera) begin if (i_ready) esperas_d++; else esperas_i++; end
+            if (esperaba && m.causa >= 32) cortadas++;
+            if (en) esperaba = m.espera;
             if (m.hecha >= 0) begin veces[m.hecha]++; tomados[m.hecha] += m.tomado; total++; end
             if (m.causa >= 0) begin causas[m.causa]++; total++; if (m.causa >= 32 && m.mtvec[0]) vectorizadas++; end
             if (m.i_req) esperando = 0;
-            else if (en && m.paso == 0) begin esperando++; esperas++; end       // Solo WFI se queda sin avanzar
+            else if (en && m.paso == 0 && !m.espera) begin esperando++; esperas++; end       // Solo WFI se queda sin avanzar
             @(posedge clk) #1;
+            if (!rst_n) begin
+                m.reiniciar(); m.hecha = -1; m.causa = -1; k_actual = -1;
+                rst_n = $urandom_range(0, 1);                                    // Dura uno o más ciclos
+            end
         end
 
         // ------------------------------------------------------------------ resumen
@@ -181,6 +197,8 @@ module tb_isa #(parameter FPU = 1);
         for (int j = 0; j < 8; j++) $write(" %0d", causas[48 + j]);
         $display("; %0d con entrada propia", vectorizadas);
         $display("Ciclos congelados %0d, ciclos en WFI %0d, resets %0d", congelados, esperas, resets);
+        $display("Ciclos esperando la instruccion %0d, el dato %0d; interrupciones que cortaron una espera %0d",
+                 esperas_i, esperas_d, cortadas);
         $display("");
 
         if (primero != "") $display("Primer fallo: %s", primero);
@@ -199,7 +217,8 @@ module tb_isa #(parameter FPU = 1);
         foreach (causas[j]) if (j < 8 || j == 11 || (j >= 48 && j < 56)) if (causas[j] < peor) peor = causas[j];
         comprobar($sformatf("cada causa de trampa ocurrio al menos 50 veces (%0d)", peor), peor >= 50);
         comprobar("hubo congelamientos, esperas, resets y entradas propias",
-                  congelados > 100 && esperas > 100 && resets > 10 && vectorizadas > 100);
+                  congelados > 100 && esperas > 100 && resets > 10 && vectorizadas > 100 &&
+                  esperas_i > 1000 && esperas_d > 1000 && cortadas > 100);
 
         if (errores == 0) $display("RESULTADO: OK");
         else              $display("RESULTADO: FALLA (%0d diferencias)", errores);

@@ -4,14 +4,15 @@
 // misiri_top: el núcleo. RV32IM con CSR, interrupciones y punto flotante (Zfinx).
 //
 // Cada instrucción tarda siempre lo mismo: un ciclo, salvo las de punto flotante que
-// redondean (2) y las que dividen o sacan raíz (6).
+// redondean (2) y las que dividen o sacan raíz (6). A eso se suma lo que tarde en contestar la
+// memoria que use: mientras i_ready o d_ready valen 0, la instrucción espera.
 // -----------------------------------------------------------------------------
 module misiri_top #(
     parameter [31:0] RESET_VECTOR = 32'h0000_0000,
     parameter        FPU          = 1      // 0: sin punto flotante
 )(
     input  wire        clk,
-    input  wire        rst_n,
+    input  wire        rst_n,              // Actúa en el flanco de subida
     input  wire        core_enable,        // 0: congela el núcleo
 
     // Bus de instrucciones: la memoria toma i_addr en el flanco de subida
@@ -19,14 +20,17 @@ module misiri_top #(
     output wire        i_req,              // 0: conservar la instrucción actual
     input  wire [31:0] i_rdata,            // Instrucción en curso
     input  wire        i_err,
+    input  wire        i_ready,            // 0: i_rdata e i_err todavía no valen
 
-    // Bus de datos: se lee y se escribe en el mismo ciclo
+    // Bus de datos: la petición se sostiene hasta que d_ready vale 1; en ese ciclo se lee o se
+    // escribe. Si baja antes, por una interrupción, el acceso no ocurrió
     output wire [31:2] d_addr,
     output wire [31:0] d_wdata,
     output wire [3:0]  d_we,
     output wire        d_req,
     input  wire [31:0] d_rdata,
-    input  wire        d_err,
+    input  wire        d_err,              // 0 mientras d_req vale 0
+    input  wire        d_ready,            // Solo cuenta mientras d_req vale 1
 
     // Interrupciones
     input  wire [7:0]  irq_vect,
@@ -34,9 +38,10 @@ module misiri_top #(
 );
     // ---------------------------------------------------------------- Control del ciclo
     wire       trap, irq_now, last, valid;
-    wire       done    = last & ~trap;                     // La instrucción termina bien
+    wire       waiting = valid & ~irq_now & (~i_ready | (d_req & ~d_ready));
+    wire       done    = last & ~trap & ~waiting;          // La instrucción termina bien
     wire       commit  = core_enable & valid & done;       // ... y deja su resultado
-    wire       advance = core_enable & (last | trap);      // Pasar a la siguiente
+    wire       advance = core_enable & (last | trap) & ~waiting;   // Pasar a la siguiente
 
     // ---------------------------------------------------------------- PC
     wire [31:2] pc, pc_next, pc_plus4, trap_vector, mepc;
@@ -71,7 +76,7 @@ module misiri_top #(
 
     decode #(.FPU(FPU)) u_decode (
         .instr       (i_rdata),
-        .valid       (valid & ~i_err),
+        .valid       (valid & i_ready & ~i_err),
         .frm         (frm),
         .rs1         (rs1),
         .rs2         (rs2),
@@ -251,7 +256,7 @@ module misiri_top #(
         .wdata       (csr_imm ? imm : rs1_data),
         .rdata       (csr_rdata),
         .illegal     (csr_illegal),
-        .trap        (trap),
+        .trap        (trap & ~waiting),
         .trap_irq    (irq_now),
         .cause       (cause),
         .tval        (tval),

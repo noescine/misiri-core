@@ -14,8 +14,20 @@ typedef long long          s64;
 // ---- Aparatos del bus externo. Los simula tb/tb_programas.sv
 #define CONSOLA (*(volatile u32 *)0x20000000)   // Escribir: imprime un carácter
 #define FIN     (*(volatile u32 *)0x20000004)   // Escribir: termina el programa; 0 = todo bien
-#define LINEAS  (*(volatile u32 *)0x20000008)   // Escribir: sube esas líneas de interrupción
+#define LINEAS  (*(volatile u32 *)0x20000008)   // Escribir: sube esas líneas de interrupción, 1 a 7
 #define AZAR    (*(volatile u32 *)0x2000000C)   // Leer: un número al azar
+
+// ---- Temporizador: una interrupción en la línea 0 cada PERIODO ciclos; 0 lo detiene
+#define TIMER_PERIODO (*(volatile u32 *)0x40000000)
+#define TIMER_CUENTA  (*(volatile u32 *)0x40000004)   // Ciclos desde el último aviso; solo lectura
+
+// ---- Memoria flash W25Q
+#define FLASH         ((const volatile u32 *)0x30000000)   // Se lee como cualquier memoria
+#define SPI_BYTE      (*(volatile u32 *)0x40000008)   // Escribir manda un byte; leer da el que llegó
+#define SPI_SELECCION (*(volatile u32 *)0x4000000C)   // 1: hablar con el chip byte por byte
+u32  flash_identificar(void);                         // EF4018 es una W25Q128
+void flash_borrar(u32 dir);                           // Los 4 KiB del sector; quedan en 0xFF
+void flash_grabar(u32 dir, const void *datos, u32 n); // Hasta 256 bytes, sin salir de la página
 
 // ---- Registros de control
 #define leer_csr(r)        ({ u32 v_; asm volatile ("csrr %0, " #r : "=r"(v_)); v_; })

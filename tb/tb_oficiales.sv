@@ -13,13 +13,14 @@ module tb_oficiales;
     wire [27:2] x_addr;
     wire [31:0] x_wdata;
     wire [3:0]  x_we;
-    wire [7:0]  irq_ack;
-    wire        x_req;
+    wire [7:1]  irq_ack;
+    wire        x_req, sck, cs_n, mosi;
     always #10 clk = ~clk;
 
     misiri_soc dut (
-        .clk(clk), .rst_n(rst_n), .core_enable(1'b1), .irq_vect(8'd0), .irq_ack(irq_ack),
-        .x_addr(x_addr), .x_wdata(x_wdata), .x_we(x_we), .x_req(x_req), .x_rdata(32'd0)
+        .clk(clk), .rst_n(rst_n), .core_enable(1'b1), .irq_vect(7'd0), .irq_ack(irq_ack),
+        .x_addr(x_addr), .x_wdata(x_wdata), .x_we(x_we), .x_req(x_req), .x_rdata(32'd0),
+        .x_ready(1'b1), .flash_sck(sck), .flash_cs_n(cs_n), .flash_mosi(mosi), .flash_miso(1'b1)
     );
 
     // build/oficiales, a partir de dónde está este archivo
@@ -30,6 +31,8 @@ module tb_oficiales;
 
     task automatic correr(string prueba, bit [31:0] tohost, output bit [31:0] resultado);
         rst_n = 0;
+        repeat (3) @(posedge clk);                       // Tarda dos ciclos en llegar al núcleo
+        #1;
         for (int k = 0; k < 16384; k++) begin
             dut.u_memory_controller.u_imem.mem[k] = 0;
             dut.u_memory_controller.u_dmem.mem[k] = 0;

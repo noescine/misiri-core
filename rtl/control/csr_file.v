@@ -51,8 +51,10 @@ module csr_file #(
     reg        cause_irq;
     reg  [4:0] cause_code;
     reg [63:0] mcycle, minstret;
-    reg  [7:0] irq_meta, mip;          // Dos registros en serie: irq_vect puede ser asíncrona
     reg  [4:0] fflags;
+
+    // Dos registros en serie, porque irq_vect puede ser asíncrona
+    (* ASYNC_REG = "TRUE" *) reg [7:0] irq_meta, mip;
 
     // ---- Lectura
     reg exists;
@@ -95,7 +97,7 @@ module csr_file #(
     wire we = commit & write;
     wire trap_now = core_enable & trap;
 
-    always @(posedge clk or negedge rst_n) begin
+    always @(posedge clk) begin
         if (!rst_n) begin
             mie_bit    <= 1'b0;
             mpie_bit   <= 1'b0;

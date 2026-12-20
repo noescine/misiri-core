@@ -1,4 +1,5 @@
-// interrupciones: las ocho líneas, su prioridad, WFI y el tiempo de respuesta.
+// interrupciones: el temporizador y las siete líneas externas, su prioridad, WFI y el tiempo
+// de respuesta.
 #include "misiri.h"
 
 static volatile u32 orden[8], cuantas, momento;
@@ -10,8 +11,13 @@ static volatile u32 orden[8], cuantas, momento;
         if (cuantas < 8) orden[cuantas] = n;                                        \
         cuantas++;                                                                  \
     }
-MANEJADOR(0) MANEJADOR(1) MANEJADOR(2) MANEJADOR(3)
+MANEJADOR(1) MANEJADOR(2) MANEJADOR(3)
 MANEJADOR(4) MANEJADOR(5) MANEJADOR(6) MANEJADOR(7)
+__attribute__((interrupt("machine"), used)) static void linea0(void) {
+    TIMER_PERIODO = 0;                                   // Un solo aviso
+    if (cuantas < 8) orden[cuantas] = 0;
+    cuantas++;
+}
 asm ("    .balign 128\n"
      "tabla:\n"
      "    .rept 16\n    j trampa_inesperada\n    .endr\n"        // Causas 0 a 15
@@ -36,7 +42,8 @@ int main(void) {
     COMPROBAR(leer_csr(mip) == 0x080000 && cuantas == 0);
 
     // Todas a la vez: se atienden una por una, de la 0 a la 7
-    LINEAS = 0xFF;
+    LINEAS = 0xFE;
+    TIMER_PERIODO = 10;
     while (leer_csr(mip) != 0xFF0000) ;
     poner_csr(mstatus, 8);
     while (cuantas < 8) ;

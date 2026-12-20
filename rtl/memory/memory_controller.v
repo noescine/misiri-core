@@ -1,6 +1,7 @@
 `timescale 1ns / 1ps
 // -----------------------------------------------------------------------------
-// memory_controller: conecta los dos buses del núcleo con las memorias y con el bus externo.
+// memory_controller: conecta los dos buses del núcleo con las memorias, los periféricos y el
+// bus externo.
 //
 // Los dos lados trabajan a la vez y nunca se estorban, porque cada uno usa un puerto
 // distinto. En el flanco de subida que termina una instrucción, dmem escribe su dato y
@@ -9,6 +10,13 @@
 //   0x0000_0000   imem: programa y constantes; desde el bus de datos, solo lectura
 //   0x1000_0000   dmem: datos
 //   0x2000_0000   bus externo, hasta 0x2FFF_FFFF
+//   0x3000_0000   flash: programa y constantes, solo lectura; 16 MiB
+//   0x4000_0000   periodo del temporizador        0x4000_0004   su cuenta, solo lectura
+//   0x4000_0008   byte del SPI                    0x4000_000C   bit 0: seleccionar la flash
+//
+// imem, dmem y el temporizador contestan en el mismo ciclo. La flash, el SPI ocupado y los
+// aparatos del bus externo se tardan: mientras, i_ready o d_ready valen 0 y el núcleo espera.
+// Los registros se escriben con palabras completas.
 //
 // Cualquier otra dirección es un error, que el núcleo convierte en una trampa.
 // -----------------------------------------------------------------------------
@@ -18,12 +26,14 @@ module memory_controller #(
     parameter IMEM_FILE  = ""
 )(
     input  wire        clk,
+    input  wire        rst_n,
 
     // Bus de instrucciones
     input  wire [31:2] i_addr,         // La de la siguiente instrucción
     input  wire        i_req,
     output wire [31:0] i_rdata,
     output reg         i_err,
+    output wire        i_ready,
 
     // Bus de datos
     input  wire [31:2] d_addr,
@@ -32,36 +42,112 @@ module memory_controller #(
     input  wire        d_req,
     output wire [31:0] d_rdata,
     output wire        d_err,
+    output wire        d_ready,
 
-    // Bus externo: lo que se lea debe llegar en el mismo ciclo
+    // Bus externo
     output wire [27:2] x_addr,
     output wire [31:0] x_wdata,
     output wire [3:0]  x_we,
     output wire        x_req,
-    input  wire [31:0] x_rdata
+    input  wire [31:0] x_rdata,
+    input  wire        x_ready,
+
+    // Flash, para las dos memorias
+    output wire        flash_req,
+    output wire [23:2] flash_addr,
+    input  wire [31:0] flash_rdata,
+    input  wire        flash_ready,
+    input  wire        flash_err,
+
+    // Registros de los periféricos. El dato que se escribe es d_wdata
+    output wire        timer_we,
+    input  wire [31:0] timer_period,
+    input  wire [31:0] timer_count,
+    output wire        spi_byte_we,
+    output wire        spi_select_we,
+    input  wire [7:0]  spi_byte,
+    input  wire        spi_selected,
+    input  wire        spi_busy
 );
     localparam IW = $clog2(IMEM_WORDS);
     localparam DW = $clog2(DMEM_WORDS);
 
     // ---- Lado de instrucciones
-    always @(posedge clk) if (i_req) i_err <= |i_addr[31:IW+2];
+    // Una instrucción de la flash se guarda en i_word, porque ella misma puede leer la flash.
+    // i_new deja un ciclo sin petición, para que una lectura a medias se abandone
+    reg         i_flash, i_new, i_have;
+    reg  [23:2] i_flash_addr;
+    reg  [31:0] i_word;
+    wire [31:0] imem_instr;
+    wire        i_wait = i_flash & ~i_have & ~i_new;
+
+    always @(posedge clk) begin
+        if (!rst_n) begin
+            i_flash <= 1'b0;
+            i_new   <= 1'b0;
+            i_have  <= 1'b0;
+        end else if (i_req) begin
+            i_flash <= (i_addr[31:24] == 8'h30);
+            i_new   <= 1'b1;
+            i_have  <= 1'b0;
+        end else begin
+            i_new   <= 1'b0;
+            if (i_wait & flash_ready) i_have <= 1'b1;
+        end
+    end
+    always @(posedge clk) begin
+        if (i_req) begin
+            i_flash_addr <= i_addr[23:2];
+            i_err        <= |i_addr[31:IW+2] & (i_addr[31:24] != 8'h30);
+        end else if (i_wait & flash_ready) begin
+            i_word       <= flash_rdata;
+            i_err        <= flash_err;
+        end
+    end
+
+    assign i_rdata = i_flash ? i_word : imem_instr;
+    assign i_ready = ~i_flash | i_have;
 
     // ---- Lado de datos
-    wire in_imem = ~|d_addr[31:IW+2];
-    wire in_dmem = (d_addr[31:28] == 4'h1) & ~|d_addr[27:DW+2];
-    wire in_ext  = (d_addr[31:28] == 4'h2);
-    wire reading = ~|d_we;
+    wire in_imem  = ~|d_addr[31:IW+2];
+    wire in_dmem  = (d_addr[31:28] == 4'h1) & ~|d_addr[27:DW+2];
+    wire in_ext   = (d_addr[31:28] == 4'h2);
+    wire in_flash = (d_addr[31:24] == 8'h30);
+    wire in_regs  = (d_addr[31:4] == 28'h400_0000);
+    wire in_spi   = in_regs & d_addr[3];
+    wire reading  = ~|d_we;
+    wire writing  = &d_we;                                 // Una palabra completa
 
-    assign d_err = d_req & ~((in_imem & reading) | in_dmem | in_ext);
+    assign d_err = d_req & ~((in_imem & reading) | in_dmem | in_ext |
+                             (in_flash & reading & ~flash_err) |
+                             (in_regs & (reading | (writing & (d_addr[3:2] != 2'd1)))));
+    assign d_ready = in_ext ? x_ready : in_spi ? ~spi_busy : ~(in_flash & reading) | flash_ready;
+
+    // ---- Flash. La instrucción en espera va primero; mientras, no hay accesos de datos
+    assign flash_req  = i_wait | (d_req & in_flash & reading);
+    assign flash_addr = i_wait ? i_flash_addr : d_addr[23:2];
+
+    // ---- Registros
+    assign timer_we      = in_regs & writing & (d_addr[3:2] == 2'd0);
+    assign spi_byte_we   = in_regs & writing & (d_addr[3:2] == 2'd2) & ~spi_busy;
+    assign spi_select_we = in_regs & writing & (d_addr[3:2] == 2'd3) & ~spi_busy;
+
+    reg [31:0] reg_data;
+    always @(*) case (d_addr[3:2])
+        2'd0:    reg_data = timer_period;
+        2'd1:    reg_data = timer_count;
+        2'd2:    reg_data = {24'd0, spi_byte};
+        default: reg_data = {31'd0, spi_selected};
+    endcase
 
     wire [31:0] imem_data, dmem_data;
-    assign d_rdata = in_dmem ? dmem_data : in_ext ? x_rdata : imem_data;
+    assign d_rdata = in_dmem ? dmem_data : in_ext ? x_rdata : in_flash ? flash_rdata : in_regs ? reg_data : imem_data;
 
     imem #(.WORDS(IMEM_WORDS), .FILE(IMEM_FILE)) u_imem (
         .clk     (clk),
         .i_en    (i_req),
         .i_index (i_addr[IW+1:2]),
-        .i_rdata (i_rdata),
+        .i_rdata (imem_instr),
         .d_en    (d_req),
         .d_index (d_addr[IW+1:2]),
         .d_rdata (imem_data)

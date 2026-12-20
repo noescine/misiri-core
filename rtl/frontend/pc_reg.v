@@ -7,7 +7,7 @@
 // la primera instrucción y todavía no hay nada que ejecutar.
 // -----------------------------------------------------------------------------
 module pc_reg #(
-    parameter [31:0] RESET_VECTOR = 32'h0000_0000   // Constante: cargar un puerto aquí infiere latches
+    parameter [31:0] RESET_VECTOR = 32'h0000_0000   // Dirección de la primera instrucción
 )(
     input  wire        clk,
     input  wire        rst_n,
@@ -16,7 +16,7 @@ module pc_reg #(
     output reg  [31:2] pc,
     output reg         valid
 );
-    always @(posedge clk or negedge rst_n) begin
+    always @(posedge clk) begin
         if (!rst_n) begin
             pc    <= RESET_VECTOR[31:2];
             valid <= 1'b0;

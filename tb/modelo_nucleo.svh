@@ -64,6 +64,7 @@ package modelo_nucleo;
         // ---- Qué pasó, para contar
         int        hecha, causa;                // Instrucción terminada y causa de la trampa, o -1
         bit        tomado;                      // El salto condicional se tomó
+        bit        espera;                      // La memoria todavía no contesta
 
         function void reiniciar();
             pc = arranque; valido = 0; mie_g = 0; mpie_g = 0; mie = 0; mip = 0; irq_antes = 0; mtvec = 0;
@@ -126,32 +127,36 @@ package modelo_nucleo;
             i_req = 1; i_addr = pc;
         endfunction
 
-        // Avanza un ciclo. dato es lo que contesta el bus; dato_mal, que la dirección no existe
-        function void ciclo(bit en, bit [31:0] instr, bit i_err, bit [31:0] dato, bit dato_mal, bit [7:0] irq);
+        // Avanza un ciclo. dato es lo que contesta el bus; dato_mal, que la dirección no existe.
+        // i_listo y d_listo dicen si cada memoria ya contestó; si no, la instrucción espera
+        function void ciclo(bit en, bit [31:0] instr, bit i_err, bit [31:0] dato, bit dato_mal, bit [7:0] irq,
+                            bit i_listo = 1, bit d_listo = 1);
             int k = -1;
             bit [63:0] siguiente = mcycle + 1;
-            i_req = 0; d_req = 0; d_we = 0; irq_ack = 0; hecha = -1; causa = -1;
+            i_req = 0; d_req = 0; d_we = 0; irq_ack = 0; hecha = -1; causa = -1; espera = 0;
             if (en && !valido) begin
                 i_req = 1; i_addr = pc; valido = 1; mcycle = siguiente;
             end else if (en) begin
-                if (!i_err) k = buscar(instr);
+                if (i_listo && !i_err) k = buscar(instr);
                 if (mie_g && (mip & mie) != 0 && !(k >= 0 && TABLA[k].nombre == "WFI")) begin
                     int n = 0;
                     while (!(mip[n] && mie[n])) n++;
                     irq_ack = 1 << n;
                     trampa(1, 16 + n, 0);
                 end
+                else if (!i_listo) espera = 1;
                 else if (i_err) trampa(0, 1, pc);
                 else if (k < 0) trampa(0, 2, instr);
                 else if (TABLA[k].nombre == "WFI" && (mip & mie) == 0) ;       // Sigue esperando
                 else if (paso < TABLA[k].ciclos - 1) paso++;
-                else ejecutar(k, instr, dato, dato_mal, siguiente);
+                else ejecutar(k, instr, dato, dato_mal, d_listo, siguiente);
                 mcycle = siguiente;
             end
             mip = irq_antes; irq_antes = irq;
         endfunction
 
-        function void ejecutar(int k, bit [31:0] ins, bit [31:0] dato, bit dato_mal, ref bit [63:0] ciclos_sig);
+        function void ejecutar(int k, bit [31:0] ins, bit [31:0] dato, bit dato_mal, bit d_listo,
+                               ref bit [63:0] ciclos_sig);
             string     n = TABLA[k].nombre;
             bit [4:0]  rd = ins[11:7], rs1 = ins[19:15], rs2 = ins[24:20];
             bit [31:0] a = x[rs1], b = x[rs2], c = x[ins[31:27]], v = 0, sig = pc + 4, dir, viejo;
@@ -185,6 +190,7 @@ package modelo_nucleo;
                         d_we[dir[1:0] + j] = 1;
                         d_wdata[8*(dir[1:0] + j) +: 8] = b[8*j +: 8];
                     end
+                    if (!d_listo) begin espera = 1; return; end
                     if (dato_mal) begin trampa(0, escribe ? 5 : 7, dir); return; end
                     for (int j = 0; j < tam; j++) v[8*j +: 8] = dato[8*(dir[1:0] + j) +: 8];
                     if (n == "LB") v = $signed(v[7:0]);

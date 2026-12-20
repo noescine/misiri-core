@@ -27,7 +27,7 @@ static void revisar(u32 linea, u32 causa_bien, u32 dato_bien, u32 registro) {
 
 int main(void) {
     static u32 variable = 0xCAFE;
-    u32 v = (u32)&variable, hueco = 0x30000000;
+    u32 v = (u32)&variable, hueco = 0x50000000;
     u32 codigo = (u32)main, antes = *(volatile u32 *)codigo;
     escribir_csr(mtvec, (u32)atender);
 
@@ -50,6 +50,10 @@ int main(void) {
     FALLA(6, v + 3, "sh %0, 3(%1)", "r"(v));
     FALLA(7, hueco + 8, "sb %0, 8(%1)", "r"(hueco));
     FALLA(7, codigo, "sw %0, 0(%1)", "r"(codigo));              // La memoria de programa no se escribe
+    FALLA(7, (u32)FLASH, "sw %0, 0(%1)", "r"(FLASH));           // Grabar la flash es por el SPI
+    FALLA(7, (u32)&TIMER_CUENTA, "sw %0, 0(%1)", "r"(&TIMER_CUENTA));      // Solo lectura
+    FALLA(7, (u32)&TIMER_PERIODO, "sb %0, 0(%1)", "r"(&TIMER_PERIODO));    // Los registros van completos
+    COMPROBAR(TIMER_PERIODO == 0);
     COMPROBAR(variable == 0xCAFE && *(volatile u32 *)codigo == antes);
 
     // Saltar a una dirección que no es múltiplo de 4 falla en el salto

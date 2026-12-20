@@ -18,7 +18,7 @@ module sequencer (
 );
     assign last = (step == extra) & ~hold;
 
-    always @(posedge clk or negedge rst_n) begin
+    always @(posedge clk) begin
         if (!rst_n)
             step <= 3'd0;
         else if (core_enable)
