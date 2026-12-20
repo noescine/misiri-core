@@ -41,10 +41,21 @@ u32 flash_identificar(void) {
     return id;
 }
 
-void flash_borrar(u32 dir) { orden(0x20, dir); terminar(); }
+// Antes de FLASH_LIBRE está la configuración de la FPGA: sin ella, la placa no arranca
+static void zona_libre(u32 dir) { if (dir < FLASH_LIBRE) fin(FLASH_PROTEGIDA); }
 
+void flash_borrar(u32 dir) { zona_libre(dir); orden(0x20, dir); terminar(); }
+
+// El chip graba hasta el final de una página de 256 bytes y luego da la vuelta: se parte por páginas
 void flash_grabar(u32 dir, const void *datos, u32 n) {
-    orden(0x02, dir);
-    for (const u8 *d = datos; n--; d++) spi(*d);
-    terminar();
+    const u8 *d = datos;
+    zona_libre(dir);
+    while (n) {
+        u32 tramo = 256 - (dir & 255);
+        if (tramo > n) tramo = n;
+        orden(0x02, dir);
+        for (u32 k = 0; k < tramo; k++) spi(*d++);
+        terminar();
+        dir += tramo; n -= tramo;
+    }
 }

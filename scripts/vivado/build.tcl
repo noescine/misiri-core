@@ -18,7 +18,8 @@
 #   synth    project + synth_1 (los resultados se ven también en la GUI).
 #   impl     project + impl_1 (y la síntesis antes, si hace falta).
 #   bit      project + impl_1 hasta write_bitstream.
-#   El segundo argumento es el programa que lleva dentro el circuito. Sin él, sw/hex/basico.hex.
+#   El segundo argumento es el programa que lleva dentro el circuito. Sin él, sw/hex/placa.hex,
+#   que en la placa hace contar los LEDs.
 #
 # El proyecto toma sus archivos de rtl/, constrs/ y tb/. Un archivo nuevo en esas
 # carpetas entra solo la próxima vez que se corra uno de estos modos.
@@ -28,7 +29,8 @@
 # -----------------------------------------------------------------------------
 
 set PART    xc7a35tfgg484-2   ;# la del proyecto; check la necesita aparte
-set TOP     misiri_soc
+set TOP     misiri_soc     ;# check y measure: el sistema, sin la placa
+set TOP_PLACA ax7035b_top  ;# el proyecto: el sistema en la placa
 set TOP_SIM tb_isa
 
 set mode [expr {[llength $argv] > 0 ? [lindex $argv 0] : "synth"}]
@@ -36,7 +38,7 @@ set repo [file normalize [file join [file dirname [info script]] .. ..]]
 set xpr  [file join $repo rtl CORE CORE.xpr]
 # Lo que lleva la memoria de programa: sin programa, la síntesis borraría el núcleo completo.
 # La ruta se cuenta desde rtl/memory/imem.v, que es quien lo lee
-set PROGRAMA ../../sw/hex/basico.hex
+set PROGRAMA ../../sw/hex/placa.hex
 set propio   [expr {[llength $argv] > 1}]
 if {$propio} {
     # Una copia en build/: así la ruta no lleva espacios ni carpetas de esta PC
@@ -86,7 +88,7 @@ proc open_synced_project {} {
     sync_fileset constrs_1 [constr_files]
     sync_fileset sim_1     [tb_files]
     sync_fileset utils_1   {}
-    set_property top $::TOP     [get_filesets sources_1]
+    set_property top $::TOP_PLACA [get_filesets sources_1]
     set_property top $::TOP_SIM [get_filesets sim_1]
     set_property generic "IMEM_FILE=$::PROGRAMA" [get_filesets sources_1]
     update_compile_order -fileset sources_1
@@ -280,7 +282,14 @@ proc main {mode} {
             }
             echo_utilization impl_1 "*_utilization_placed.rpt"
             set impl [get_runs impl_1]
-            puts "\n== Timing: WNS = [get_property STATS.WNS $impl] ns, TNS = [get_property STATS.TNS $impl] ns, WHS = [get_property STATS.WHS $impl] ns"
+            # STATS.WNS del run puede quedarse con la corrida anterior: se lee el reporte del ruteo
+            set rpt [lindex [glob -nocomplain [file join [get_property DIRECTORY $impl] *_timing_summary_routed.rpt]] 0]
+            set fh [open $rpt r]
+            set texto [read $fh]
+            close $fh
+            regexp {WNS\(ns\)[^\n]*\n[ -]+\n +(\S+) +(\S+) +\S+ +\S+ +(\S+)} $texto -> wns tns whs
+            puts "\n== Timing: WNS = $wns ns, TNS = $tns ns, WHS = $whs ns"
+            if {$wns < 0 || $whs < 0} { error "no cumple los tiempos: WNS = $wns ns, WHS = $whs ns" }
             if {$mode eq "bit"} {
                 foreach f [glob -nocomplain [file join [get_property DIRECTORY $impl] *.bit]] {
                     puts "== Bitstream: $f"
