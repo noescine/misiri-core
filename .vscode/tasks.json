@@ -50,6 +50,21 @@
       }
     },
     {
+      "label": "Vivado: Simular (tb/)",
+      "detail": "Corre todos los testbenches; falla si alguno no termina con RESULTADO: OK",
+      "type": "shell",
+      "command": "(if not exist build mkdir build) & %VIVADO_BIN%\\vivado.bat -mode batch -nojournal -log build/vivado_sim.log -notrace -source scripts/vivado/build.tcl -tclargs sim",
+      "group": { "kind": "test", "isDefault": true },
+      "problemMatcher": {
+        "owner": "vivado",
+        "fileLocation": "absolute",
+        "pattern": {
+          "regexp": "^(ERROR|CRITICAL WARNING|WARNING):\\s+\\[([^\\]]+)\\]\\s+(.*)\\s+\\[([A-Za-z]:[^\\]]+):(\\d+)\\]\\s*$",
+          "severity": 1, "code": 2, "message": 3, "file": 4, "line": 5
+        }
+      }
+    },
+    {
       "label": "Vivado: Implementación",
       "detail": "Corre impl_1 (y la síntesis si está desactualizada)",
       "type": "shell",
