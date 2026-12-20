@@ -1,0 +1,31 @@
+tb_ciclos contra tres defectos puestos a proposito en una copia. Debe fallar en los tres.
+
+== la memoria de programa contesta un ciclo tarde (E8)
+                README: x1=5 x2=10 x3=15 x4=-3 x5=1 x6=0 x7=2 x8=2 FALLA
+                                 README: 8 instrucciones, 9 ciclos FALLA
+              Fibonacci(0) = 4294967295: 6 instrucciones, 7 ciclos FALLA
+        Fibonacci(10) = 4007721698: 66 instrucciones, 10000 ciclos FALLA
+       Fibonacci(47) = 4007721698: 288 instrucciones, 10000 ciclos FALLA
+           Suma de 8 bytes, 500 juegos de datos al azar: resultado FALLA
+  Suma de 8 bytes, 500 juegos: siempre 61 instrucciones, 61 ciclos FALLA
+RESULTADO: FALLA (52 pruebas)
+
+== las cargas tardan dos ciclos
+                README: x1=5 x2=10 x3=15 x4=-3 x5=1 x6=0 x7=2 x8=2    ok
+                                 README: 8 instrucciones, 8 ciclos    ok
+                       Fibonacci(0) = 0: 6 instrucciones, 7 ciclos FALLA
+                   Fibonacci(10) = 55: 66 instrucciones, 67 ciclos FALLA
+         Fibonacci(47) = 2971215073: 288 instrucciones, 289 ciclos FALLA
+           Suma de 8 bytes, 500 juegos de datos al azar: resultado    ok
+  Suma de 8 bytes, 500 juegos: siempre 61 instrucciones, 61 ciclos FALLA
+RESULTADO: FALLA (49 pruebas)
+
+== los saltos tomados tardan dos ciclos
+                README: x1=5 x2=10 x3=15 x4=-3 x5=1 x6=0 x7=2 x8=2    ok
+                                 README: 8 instrucciones, 8 ciclos    ok
+                       Fibonacci(0) = 0: 6 instrucciones, 7 ciclos FALLA
+                   Fibonacci(10) = 55: 66 instrucciones, 67 ciclos FALLA
+         Fibonacci(47) = 2971215073: 288 instrucciones, 289 ciclos FALLA
+           Suma de 8 bytes, 500 juegos de datos al azar: resultado    ok
+  Suma de 8 bytes, 500 juegos: siempre 61 instrucciones, 61 ciclos FALLA
+RESULTADO: FALLA (49 pruebas)

@@ -1,0 +1,9 @@
+== sim: tb_ciclos
+README: x1=5 x2=10 x3=15 x4=-3 x5=1 x6=0 x7=2 x8=2    ok
+                                 README: 8 instrucciones, 8 ciclos    ok
+                       Fibonacci(0) = 0: 6 instrucciones, 6 ciclos    ok
+                   Fibonacci(10) = 55: 66 instrucciones, 66 ciclos    ok
+         Fibonacci(47) = 2971215073: 288 instrucciones, 288 ciclos    ok
+           Suma de 8 bytes, 500 juegos de datos al azar: resultado    ok
+  Suma de 8 bytes, 500 juegos: siempre 61 instrucciones, 61 ciclos    ok
+RESULTADO: OK
