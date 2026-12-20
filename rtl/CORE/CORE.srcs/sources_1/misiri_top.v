@@ -118,7 +118,7 @@ module misiri_top (
                         rs1_data;
     wire [31:0] alu_b = alu_src ? imm_I : rs2_data;
     wire [31:0] alu_result;
-    wire        flag_zero, flag_neg, flag_carry;
+    wire        flag_zero, flag_neg, flag_carry, flag_ovf;
 
     alu u_alu (
         .a          (alu_a),
@@ -127,7 +127,8 @@ module misiri_top (
         .result     (alu_result),
         .flag_carry (flag_carry),
         .flag_zero  (flag_zero),
-        .flag_neg   (flag_neg)
+        .flag_neg   (flag_neg),
+        .flag_ovf   (flag_ovf)
     );
 
     // --------------------------------------------------------------
@@ -139,6 +140,7 @@ module misiri_top (
         .flag_zero   (flag_zero),
         .flag_neg    (flag_neg),
         .flag_carry  (flag_carry),
+        .flag_ovf    (flag_ovf),
         .branch_taken(branch_taken)
     );
 

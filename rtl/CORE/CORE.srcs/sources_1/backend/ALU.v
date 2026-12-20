@@ -12,7 +12,8 @@ module alu (
     output reg  [31:0] result,
     output wire        flag_carry,
     output wire        flag_zero,
-    output wire        flag_neg
+    output wire        flag_neg,
+    output wire        flag_ovf     // overflow con signo de a - b
 );
 
     always @(*) begin
@@ -42,6 +43,7 @@ module alu (
 
     assign flag_zero = (result == 32'd0);
     assign flag_neg  = result[31];
+    assign flag_ovf  = (a[31] ^ b[31]) & (a[31] ^ sub_result[31]);
 
 endmodule
 
