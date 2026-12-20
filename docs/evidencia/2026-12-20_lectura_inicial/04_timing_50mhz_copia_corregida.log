@@ -1,0 +1,7 @@
+PROBE WNS=2.607 ns con T=20 ns; niveles=25; de core/u_pc_reg/pc_reg[2]/C a core/u_pc_reg/pc_reg[30]/D
+PROBE WHS=0.060
+| Slice LUTs                 | 2387 |     0 |          0 |     20800 | 11.48 |
+|   LUT as Logic             | 1555 |     0 |          0 |     20800 |  7.48 |
+|   LUT as Memory            |  832 |     0 |          0 |      9600 |  8.67 |
+| Slice Registers            | 1101 |     0 |          0 |     41600 |  2.65 |
+|   Register as Latch        |    0 |     0 |          0 |     41600 |  0.00 |

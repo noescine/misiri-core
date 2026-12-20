@@ -1,0 +1,157 @@
+diff -ru --strip-trailing-cr a/backend/ALU.v b/backend/ALU.v
+--- a/backend/ALU.v	2026-12-20 00:47:08.428954900 -0600
++++ b/backend/ALU.v	2026-12-20 00:47:08.477834100 -0600
+@@ -12,9 +12,11 @@
+     output reg  [31:0] result,
+     output wire        flag_carry,
+     output wire        flag_zero,
+-    output wire        flag_neg
++    output wire        flag_neg,
++    output wire        flag_ovf
+ );
+ 
++
+     always @(*) begin
+         case (alu_op)
+             `ALU_ADD:  result = a + b;
+@@ -42,6 +44,7 @@
+ 
+     assign flag_zero = (result == 32'd0);
+     assign flag_neg  = result[31];
++    assign flag_ovf = (a[31]^b[31]) & (a[31]^sub_result[31]);
+ 
+ endmodule
+ 
+diff -ru --strip-trailing-cr a/control/decode.v b/control/decode.v
+--- a/control/decode.v	2026-12-20 00:47:08.431503500 -0600
++++ b/control/decode.v	2026-12-20 00:47:08.480876100 -0600
+@@ -43,8 +43,12 @@
+     output reg        is_jalr,
+ 
+     // aux
+-    output reg        is_alu
++    output reg        is_alu,
++    output wire       mem_signed,
++    output wire [1:0] alu_a_sel   // 00 rs1, 01 PC, 10 cero
+ );
++    assign mem_signed = ~instr[14];
++    assign alu_a_sel = (instr[6:0]==`OPCODE_AUIPC) ? 2'b01 : (instr[6:0]==`OPCODE_LUI) ? 2'b10 : 2'b00;
+ 
+     // local fields
+     wire [6:0] opcode = instr[6:0];
+diff -ru --strip-trailing-cr a/frontend/Brch_M.v b/frontend/Brch_M.v
+--- a/frontend/Brch_M.v	2026-12-20 00:47:08.433535700 -0600
++++ b/frontend/Brch_M.v	2026-12-20 00:47:08.483009700 -0600
+@@ -11,6 +11,8 @@
+ // -----------------------------------------------------------------------------
+ 
+ module branch_unit (
++    input  wire       is_branch,
++    input  wire       flag_ovf,
+     input  wire [2:0] branch_type,
+     input  wire       flag_zero,
+     input  wire       flag_neg,
+@@ -22,12 +24,13 @@
+         case (branch_type)
+             3'b000: branch_taken = flag_zero;             // BEQ
+             3'b001: branch_taken = ~flag_zero;            // BNE
+-            3'b100: branch_taken = flag_neg;              // BLT
+-            3'b101: branch_taken = ~flag_neg;             // BGE
++            3'b100: branch_taken = flag_neg ^ flag_ovf;              // BLT
++            3'b101: branch_taken = ~(flag_neg ^ flag_ovf);             // BGE
+             3'b110: branch_taken = ~flag_carry;           // BLTU
+             3'b111: branch_taken = flag_carry;            // BGEU
+             default: branch_taken = 1'b0;                 // No branch
+         endcase
++        if (!is_branch) branch_taken = 1'b0;
+     end
+ 
+ endmodule
+diff -ru --strip-trailing-cr a/frontend/Program_counter.v b/frontend/Program_counter.v
+--- a/frontend/Program_counter.v	2026-12-20 00:47:08.433535700 -0600
++++ b/frontend/Program_counter.v	2026-12-20 00:47:08.484019700 -0600
+@@ -10,7 +10,7 @@
+ );
+     always @(posedge clk or negedge rst_n) begin
+         if (!rst_n)
+-            pc <= boot_pc;
++            pc <= RESET_VECTOR;
+         else if (pc_en)
+             pc <= pc_next;
+     end
+diff -ru --strip-trailing-cr a/misiri_top.v b/misiri_top.v
+--- a/misiri_top.v	2026-12-20 00:47:08.443786200 -0600
++++ b/misiri_top.v	2026-12-20 00:47:08.500118100 -0600
+@@ -34,7 +34,7 @@
+ 
+     assign dbg_pc = pc;
+ 
+-    pc_reg #(.RESET_VECTOR(32'h00000000)) u_pc_reg (
++    pc_reg #(.RESET_VECTOR(32'h00000100)) u_pc_reg (
+         .clk     (clk),
+         .rst_n   (rst_n),
+         .pc_en   (core_enable),
+@@ -61,6 +61,7 @@
+     wire [31:0] imm_I, imm_B, imm_J;
+     wire        is_jal;
+     wire        is_jalr;
++    wire is_branch, mem_signed, flag_ovf; wire [1:0] alu_a_sel;
+ 
+     decode u_decode (
+         .instr      (i_rdata),
+@@ -83,7 +84,7 @@
+         .is_jal     (is_jal),
+         .is_jalr    (is_jalr),
+         .is_alu     (),
+-        .is_branch  ()
++        .is_branch  (is_branch), .mem_signed(mem_signed), .alu_a_sel(alu_a_sel)
+     );
+ 
+     // --------------------------------------------------------------
+@@ -100,7 +101,7 @@
+         .rs2_addr (rs2),
+         .rs1_data (rs1_data),
+         .rs2_data (rs2_data),
+-        .write_en (reg_write),
++        .write_en (reg_write & core_enable),
+         .rd_addr  (rd),
+         .rd_data  (rd_data)
+     );
+@@ -113,7 +114,7 @@
+     wire        flag_zero, flag_neg, flag_carry;
+ 
+     alu u_alu (
+-        .a          (rs1_data),
++        .a          (alu_a_sel==2'b01 ? pc : alu_a_sel==2'b10 ? 32'd0 : rs1_data), .flag_ovf(flag_ovf),
+         .b          (alu_b),
+         .alu_op     (alu_fn),
+         .result     (alu_result),
+@@ -125,7 +126,7 @@
+     // --------------------------------------------------------------
+     // BRANCH UNIT
+     // --------------------------------------------------------------
+-    branch_unit u_branch (
++    branch_unit u_branch (.is_branch(is_branch), .flag_ovf(flag_ovf),
+         .branch_type (branch_type),
+         .flag_zero   (flag_zero),
+         .flag_neg    (flag_neg),
+@@ -159,7 +160,7 @@
+         .rs2_data   (rs2_data),
+         .addr_lsb   (alu_result[1:0]),
+         .mem_size   (lsu_size),
+-        .mem_signed (1'b0),      // ⚠️ PENDIENTE: conectar desde decode (agregar output mem_signed)
++        .mem_signed (mem_signed),      // ⚠️ PENDIENTE: conectar desde decode (agregar output mem_signed)
+         .is_load    (is_load),
+         .is_store   (is_store),
+         .load_data  (load_data_aligned),
+@@ -172,8 +173,8 @@
+     lsu_bus_if u_lsu_bus_if (
+         .addr_base   (alu_result),
+         .store_data  (store_data_formatted),
+-        .mem_read    (is_load),
+-        .mem_write   (is_store),
++        .mem_read    (is_load & core_enable),
++        .mem_write   (is_store & core_enable),
+         .mem_size    (lsu_size),
+         .addr_lsb    (alu_result[1:0]),
+         .d_addr      (d_addr),
