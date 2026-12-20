@@ -1,0 +1,495 @@
+// Maquina: simulador de misiri_soc, exacto en ciclos. Avanza de uno en uno, igual que el circuito.
+using System;
+using System.Text;
+
+class Maquina
+{
+    // ---- Memorias
+    public readonly uint[] Rom = new uint[16384], Ram = new uint[16384];
+    public readonly Flash Chip = new Flash();
+
+    // ---- Estado del núcleo
+    public readonly uint[] X = new uint[32];
+    public uint PC;
+    public bool ConFpu = true;
+    public uint mtvec, mscratch, mepc, mcause, mtval;
+    public bool MIE, MPIE;
+    public byte mie, mip;
+    public int frm, fflags;
+    public ulong mcycle, minstret;
+    byte irqAntes;
+    bool valido;
+    int paso;
+
+    // ---- Temporizador, SPI y esperas
+    uint periodo, cuenta;
+    bool timerIrq, elegido;
+    byte spiRecibido;
+    long libre;                                          // Ciclo en que el SPI se desocupa
+    int iLleva, iTarda, dLleva;
+    bool iMal;
+    const int ESPERA_D = 133, ESPERA_I = 135;            // Lo que tarda de más lo que está en la flash
+
+    // ---- Lo que se ve desde afuera
+    public long Ciclos, Instrucciones, Trampas, Esperas;
+    public bool Termino;
+    public uint Resultado;
+    public readonly StringBuilder Consola = new StringBuilder();
+    byte lineas;
+    Random azar = new Random(1);
+
+    // ---- Lo que pasó en el ciclo
+    bool iReq, espera;
+    byte ack;
+    public bool Avanzo { get { return iReq; } }          // La instrucción terminó
+
+    public void Reiniciar()
+    {
+        PC = 0; mtvec = mscratch = mepc = mcause = mtval = 0; MIE = MPIE = false; mie = mip = irqAntes = 0;
+        frm = fflags = 0; mcycle = minstret = 0; valido = false; paso = 0;
+        periodo = cuenta = 0; timerIrq = elegido = iMal = false; libre = 0; iLleva = iTarda = dLleva = 0;
+        Ciclos = Instrucciones = Trampas = Esperas = 0; Termino = false; Resultado = 0; lineas = 0;
+        Chip.Seleccionar(false, 0);
+        lock (Consola) Consola.Clear();
+    }
+
+    public void Ciclo()
+    {
+        byte entran = (byte)(lineas | (timerIrq ? 1 : 0));
+        iReq = espera = false; ack = 0;
+        bool enFlash = PC >> 24 == 0x30;
+        if (iLleva == 0)
+        {
+            iMal = enFlash && elegido;
+            iTarda = !enFlash ? 0 : elegido ? 2 : ESPERA_I + (int)Math.Max(0, libre - Ciclos - 1);
+        }
+        bool iListo = iLleva >= iTarda;
+        escribePeriodo = false;
+
+        if (!valido) { iReq = true; valido = true; mcycle++; }
+        else Nucleo(enFlash, iListo);
+
+        mip = irqAntes;
+        irqAntes = entran;
+
+        // Lo que cambia en el flanco
+        if (enFlash && !iMal && !iListo && iLleva > 0 && iReq) libre = Math.Max(libre, Ciclos + 2);
+        iLleva = iReq ? 0 : iLleva + 1;
+        if (!espera || !iListo) dLleva = 0; else dLleva++;
+        if (espera) Esperas++;
+        lineas &= (byte)~ack;
+        if (!escribePeriodo)
+        {
+            timerIrq &= (ack & 1) == 0;
+            if (periodo != 0 && ++cuenta == periodo) { cuenta = 0; timerIrq = true; }
+        }
+        Ciclos++;
+    }
+    bool escribePeriodo;
+
+    void Trampa(bool irq, uint cual, uint dato)
+    {
+        mepc = PC; mcause = (irq ? 0x80000000 : 0) | cual; mtval = dato;
+        MPIE = MIE; MIE = false;
+        PC = (mtvec & ~3u) + (irq && (mtvec & 1) != 0 ? 4 * cual : 0);
+        paso = 0; iReq = true; Trampas++;
+    }
+
+    void Nucleo(bool enFlash, bool iListo)
+    {
+        ulong siguiente = mcycle + 1;
+        bool iErr = iMal || (!enFlash && PC >= 0x10000);
+        uint instr = !iListo || iErr ? 0 : enFlash ? Chip.Palabra(PC) : Rom[PC >> 2];
+        int pend = mip & mie;
+        bool wfi = iListo && !iErr && instr == 0x10500073;
+        if (MIE && pend != 0 && !wfi)
+        {
+            uint n = 0;
+            while ((pend >> (int)n & 1) == 0) n++;
+            ack = (byte)(1 << (int)n);
+            Trampa(true, 16 + n, 0);
+        }
+        else if (!iListo) espera = true;
+        else if (iErr) Trampa(false, 1, PC);
+        else if (wfi && pend == 0) { }
+        else siguiente = Ejecutar(instr, siguiente);
+        mcycle = siguiente;
+    }
+
+    // Falta para terminar: true y la instrucción sigue en el próximo ciclo
+    bool Sigue(int ciclos) { if (paso < ciclos - 1) { paso++; return true; } return false; }
+
+    ulong Ejecutar(uint ins, ulong sigCiclo)
+    {
+        uint op = ins & 0x7F, rd = ins >> 7 & 31, f3 = ins >> 12 & 7, rs1 = ins >> 15 & 31, rs2 = ins >> 20 & 31, f7 = ins >> 25;
+        uint a = X[rs1], b = X[rs2], v = 0, sig = PC + 4;
+        int immI = (int)ins >> 20;
+        bool escribe = true, contar = true;
+        switch (op)
+        {
+            case 0x37: v = ins & 0xFFFFF000; break;
+            case 0x17: v = PC + (ins & 0xFFFFF000); break;
+            case 0x6F:
+                v = PC + 4;
+                sig = PC + (uint)(((int)ins >> 31 << 20) | (int)(ins & 0xFF000) | (int)(ins >> 9 & 0x800) | (int)(ins >> 20 & 0x7FE));
+                if ((sig & 3) != 0) { Trampa(false, 0, sig); return sigCiclo; }
+                break;
+            case 0x67:
+                if (f3 != 0) goto default;
+                v = PC + 4; sig = (a + (uint)immI) & ~1u;
+                if ((sig & 3) != 0) { Trampa(false, 0, sig); return sigCiclo; }
+                break;
+            case 0x63:
+            {
+                bool salta;
+                switch (f3)
+                {
+                    case 0: salta = a == b; break;           case 1: salta = a != b; break;
+                    case 4: salta = (int)a < (int)b; break;  case 5: salta = (int)a >= (int)b; break;
+                    case 6: salta = a < b; break;            case 7: salta = a >= b; break;
+                    default: Trampa(false, 2, ins); return sigCiclo;
+                }
+                escribe = false;
+                if (salta)
+                {
+                    sig = PC + (uint)(((int)ins >> 31 << 12) | (int)(ins << 4 & 0x800) | (int)(ins >> 20 & 0x7E0) | (int)(ins >> 7 & 0x1E));
+                    if ((sig & 3) != 0) { Trampa(false, 0, sig); return sigCiclo; }
+                }
+                break;
+            }
+            case 0x03:
+            {
+                uint dir = a + (uint)immI, w, tam = f3 & 3;
+                if (tam == 3 || f3 == 6) goto default;
+                if ((dir & ((1u << (int)tam) - 1)) != 0) { Trampa(false, 4, dir); return sigCiclo; }
+                int r = Leer(dir, out w);
+                if (r == ESPERAR) { espera = true; return sigCiclo; }
+                if (r == ERROR) { Trampa(false, 5, dir); return sigCiclo; }
+                w >>= (int)(8 * (dir & 3));
+                v = f3 == 0 ? (uint)(sbyte)w : f3 == 1 ? (uint)(short)w : f3 == 4 ? w & 0xFF : f3 == 5 ? w & 0xFFFF : w;
+                break;
+            }
+            case 0x23:
+            {
+                uint dir = a + (uint)(((int)ins >> 25 << 5) | (int)rd);
+                if (f3 > 2) goto default;
+                if ((dir & ((1u << (int)f3) - 1)) != 0) { Trampa(false, 6, dir); return sigCiclo; }
+                int r = Escribir(dir, b, (int)f3);
+                if (r == ESPERAR) { espera = true; return sigCiclo; }
+                if (r == ERROR) { Trampa(false, 7, dir); return sigCiclo; }
+                escribe = false;
+                break;
+            }
+            case 0x13:
+                switch (f3)
+                {
+                    case 0: v = a + (uint)immI; break;
+                    case 2: v = (int)a < immI ? 1u : 0; break;
+                    case 3: v = a < (uint)immI ? 1u : 0; break;
+                    case 4: v = a ^ (uint)immI; break;
+                    case 6: v = a | (uint)immI; break;
+                    case 7: v = a & (uint)immI; break;
+                    case 1: if (f7 != 0) goto default; v = a << (int)rs2; break;
+                    case 5:
+                        if (f7 == 0) v = a >> (int)rs2;
+                        else if (f7 == 0x20) v = (uint)((int)a >> (int)rs2);
+                        else goto default;
+                        break;
+                    default: Trampa(false, 2, ins); return sigCiclo;
+                }
+                break;
+            case 0x33:
+                if (f7 == 0) switch (f3)
+                {
+                    case 0: v = a + b; break;                     case 1: v = a << (int)(b & 31); break;
+                    case 2: v = (int)a < (int)b ? 1u : 0; break;  case 3: v = a < b ? 1u : 0; break;
+                    case 4: v = a ^ b; break;                     case 5: v = a >> (int)(b & 31); break;
+                    case 6: v = a | b; break;                     case 7: v = a & b; break;
+                }
+                else if (f7 == 0x20 && f3 == 0) v = a - b;
+                else if (f7 == 0x20 && f3 == 5) v = (uint)((int)a >> (int)(b & 31));
+                else if (f7 == 1)
+                {
+                    if (f3 >= 4 && Sigue(6)) return sigCiclo;
+                    switch (f3)
+                    {
+                        case 0: v = a * b; break;
+                        case 1: v = (uint)((long)(int)a * (int)b >> 32); break;
+                        case 2: v = (uint)((long)(int)a * b >> 32); break;
+                        case 3: v = (uint)((ulong)a * b >> 32); break;
+                        case 4: v = b == 0 ? 0xFFFFFFFF : b == 0xFFFFFFFF ? 0 - a : (uint)((int)a / (int)b); break;
+                        case 5: v = b == 0 ? 0xFFFFFFFF : a / b; break;
+                        case 6: v = b == 0 ? a : b == 0xFFFFFFFF ? 0 : (uint)((int)a % (int)b); break;
+                        case 7: v = b == 0 ? a : a % b; break;
+                    }
+                }
+                else goto default;
+                break;
+            case 0x0F:
+                if (f3 != 0) goto default;
+                escribe = false; break;
+            case 0x73:
+                if (f3 == 0)
+                {
+                    escribe = false;
+                    if (ins == 0x73) { Trampa(false, 11, 0); return sigCiclo; }
+                    if (ins == 0x100073) { Trampa(false, 3, PC); return sigCiclo; }
+                    if (ins == 0x30200073) { sig = mepc; MIE = MPIE; MPIE = true; }
+                    else if (ins != 0x10500073) goto default;
+                    break;
+                }
+                if (f3 == 4) goto default;
+                {
+                    uint n = ins >> 20, dato = (f3 & 4) != 0 ? rs1 : a;
+                    bool modifica = (f3 & 3) == 1 || rs1 != 0;
+                    if (!LeerCsr(n, out v) || (modifica && n >> 10 == 3)) goto default;
+                    if (modifica)
+                    {
+                        uint w = (f3 & 3) == 1 ? dato : (f3 & 3) == 2 ? v | dato : v & ~dato;
+                        switch (n)
+                        {
+                            case 0x001: fflags = (int)(w & 31); break;
+                            case 0x002: frm = (int)(w & 7); break;
+                            case 0x003: fflags = (int)(w & 31); frm = (int)(w >> 5 & 7); break;
+                            case 0x300: MIE = (w & 8) != 0; MPIE = (w & 0x80) != 0; break;
+                            case 0x304: mie = (byte)(w >> 16); break;
+                            case 0x305: mtvec = (w & 1) != 0 ? (w & ~0x7Fu) | 1 : w & ~3u; break;
+                            case 0x340: mscratch = w; break;
+                            case 0x341: mepc = w & ~3u; break;
+                            case 0x342: mcause = w & 0x8000001F; break;
+                            case 0x343: mtval = w; break;
+                            case 0xB00: sigCiclo = (mcycle & 0xFFFFFFFF00000000) | w; break;
+                            case 0xB80: sigCiclo = (uint)mcycle | (ulong)w << 32; break;
+                            case 0xB02: minstret = (minstret & 0xFFFFFFFF00000000) | w; contar = false; break;
+                            case 0xB82: minstret = (uint)minstret | (ulong)w << 32; contar = false; break;
+                        }
+                    }
+                }
+                break;
+            case 0x43: case 0x47: case 0x4B: case 0x4F: case 0x53:
+            {
+                int r = Flotantes(ins, op, f3, f7, rs2, a, b, out v);
+                if (r < 0) goto default;
+                if (r > 0) return sigCiclo;
+                break;
+            }
+            default:
+                Trampa(false, 2, ins);
+                return sigCiclo;
+        }
+        if (escribe && rd != 0) X[rd] = v;
+        if (contar) minstret++;
+        PC = sig; paso = 0; iReq = true; Instrucciones++;
+        return sigCiclo;
+    }
+
+    // -1: no existe; 1: le faltan ciclos; 0: terminó
+    int Flotantes(uint ins, uint op, uint f3, uint f7, uint rs2, uint a, uint b, out uint v)
+    {
+        v = 0;
+        if (!ConFpu) return -1;
+        int rm = f3 == 7 ? frm : (int)f3, f = 0;
+        const uint NEG = 0x80000000, UNO = 0x3F800000;
+        if (op != 0x53)
+        {
+            if ((f7 & 3) != 0 || rm > 4) return -1;
+            if (Sigue(2)) return 1;
+            uint c = X[ins >> 27];
+            v = Flotante.MulSumar(op >= 0x4B ? a ^ NEG : a, b, op == 0x47 || op == 0x4F ? c ^ NEG : c, rm, ref f);
+        }
+        else switch (f7)
+        {
+            case 0x00: case 0x04:
+                if (rm > 4) return -1;
+                if (Sigue(2)) return 1;
+                v = Flotante.MulSumar(a, UNO, f7 == 4 ? b ^ NEG : b, rm, ref f); break;
+            case 0x08:
+                if (rm > 4) return -1;
+                if (Sigue(2)) return 1;
+                v = Flotante.Multiplicar(a, b, rm, ref f); break;
+            case 0x0C:
+                if (rm > 4) return -1;
+                if (Sigue(6)) return 1;
+                v = Flotante.Dividir(a, b, rm, ref f); break;
+            case 0x2C:
+                if (rm > 4 || rs2 != 0) return -1;
+                if (Sigue(6)) return 1;
+                v = Flotante.Raiz(a, rm, ref f); break;
+            case 0x68:
+                if (rm > 4 || rs2 > 1) return -1;
+                if (Sigue(2)) return 1;
+                v = Flotante.DeEntero(a, rs2 == 0, rm, ref f); break;
+            case 0x60:
+                if (rm > 4 || rs2 > 1) return -1;
+                v = Flotante.AEntero(a, rs2 == 0, rm, ref f); break;
+            case 0x10:
+                if (f3 > 2) return -1;
+                v = (f3 == 0 ? b & NEG : f3 == 1 ? ~b & NEG : (a ^ b) & NEG) | (a & ~NEG); break;
+            case 0x14:
+                if (f3 > 1) return -1;
+                v = Flotante.Extremo(a, b, f3 == 1, ref f); break;
+            case 0x50:
+                if (f3 > 2) return -1;
+                v = Flotante.Comparar(a, b, (int)f3, ref f); break;
+            case 0x70:
+                if (f3 != 1 || rs2 != 0) return -1;
+                v = Flotante.Clase(a); break;
+            default: return -1;
+        }
+        fflags |= f;
+        return 0;
+    }
+
+    bool LeerCsr(uint n, out uint v)
+    {
+        v = 0;
+        switch (n)
+        {
+            case 0x001: v = (uint)fflags; return ConFpu;
+            case 0x002: v = (uint)frm; return ConFpu;
+            case 0x003: v = (uint)(frm << 5 | fflags); return ConFpu;
+            case 0x300: v = 0x1800u | (MPIE ? 0x80u : 0) | (MIE ? 8u : 0); return true;
+            case 0x301: v = 0x40001100; return true;
+            case 0x304: v = (uint)mie << 16; return true;
+            case 0x305: v = mtvec; return true;
+            case 0x340: v = mscratch; return true;
+            case 0x341: v = mepc; return true;
+            case 0x342: v = mcause; return true;
+            case 0x343: v = mtval; return true;
+            case 0x344: v = (uint)mip << 16; return true;
+            case 0xB00: v = (uint)mcycle; return true;
+            case 0xB80: v = (uint)(mcycle >> 32); return true;
+            case 0xB02: v = (uint)minstret; return true;
+            case 0xB82: v = (uint)(minstret >> 32); return true;
+            case 0x310: case 0x320: case 0xF11: case 0xF12: case 0xF13: case 0xF14: case 0xF15: return true;
+        }
+        return (n >= 0xB03 && n <= 0xB1F) || (n >= 0xB83 && n <= 0xB9F) || (n >= 0x323 && n <= 0x33F);
+    }
+
+    // ---------------------------------------------------------------- Bus de datos
+    const int LISTO = 0, ESPERAR = 1, ERROR = 2;
+
+    int Leer(uint dir, out uint w)
+    {
+        w = 0;
+        switch (dir >> 28)
+        {
+            case 0: if (dir >= 0x10000) return ERROR; w = Rom[dir >> 2]; return LISTO;
+            case 1: if (dir >= 0x10010000) return ERROR; w = Ram[dir >> 2 & 0x3FFF]; return LISTO;
+            case 2:
+                if ((dir >> 2 & 3) == 2) w = lineas;
+                else if ((dir >> 2 & 3) == 3) w = (uint)azar.Next(1 << 16) << 16 | (uint)azar.Next(1 << 16);
+                return LISTO;
+            case 3:
+                if (dir >> 24 != 0x30 || elegido) return ERROR;
+                if (dLleva < ESPERA_D + Math.Max(0, libre - Ciclos + dLleva)) return ESPERAR;
+                w = Chip.Ocupada(Ciclos) ? 0xFFFFFFFF : Chip.Palabra(dir);
+                return LISTO;
+            case 4:
+                if (dir >= 0x40000010) return ERROR;
+                if ((dir & 8) != 0 && Ciclos < libre) return ESPERAR;
+                switch (dir >> 2 & 3)
+                {
+                    case 0: w = periodo; break;
+                    case 1: w = cuenta; break;
+                    case 2: w = spiRecibido; break;
+                    case 3: w = elegido ? 1u : 0; break;
+                }
+                return LISTO;
+        }
+        return ERROR;
+    }
+
+    int Escribir(uint dir, uint dato, int tam)
+    {
+        uint corrido = dato << (int)(8 * (dir & 3));
+        switch (dir >> 28)
+        {
+            case 1:
+            {
+                if (dir >= 0x10010000) return ERROR;
+                uint mascara = (tam == 0 ? 0xFFu : tam == 1 ? 0xFFFFu : 0xFFFFFFFF) << (int)(8 * (dir & 3));
+                uint k = dir >> 2 & 0x3FFF;
+                Ram[k] = (Ram[k] & ~mascara) | (corrido & mascara);
+                return LISTO;
+            }
+            case 2:
+                switch (dir >> 2 & 3)
+                {
+                    case 0: lock (Consola) Consola.Append((char)(dato & 0xFF)); break;
+                    case 1: Termino = true; Resultado = dato; break;
+                    case 2: lineas |= (byte)(dato & 0xFE); break;
+                }
+                return LISTO;
+            case 4:
+                if (dir >= 0x40000010 || tam != 2 || dir == 0x40000004) return ERROR;
+                if ((dir & 8) != 0 && Ciclos < libre) return ESPERAR;
+                switch (dir >> 2 & 3)
+                {
+                    case 0: periodo = dato; cuenta = 0; timerIrq = false; escribePeriodo = true; break;
+                    case 2: spiRecibido = Chip.Byte((byte)dato, Ciclos + 17); libre = Ciclos + 17; break;
+                    case 3:
+                        elegido = (dato & 1) != 0;
+                        Chip.Seleccionar(elegido, Ciclos + 1);
+                        if (elegido) libre = Ciclos + 4;
+                        break;
+                }
+                return LISTO;
+        }
+        return ERROR;
+    }
+}
+
+// La memoria W25Q128: 16 MiB. Los tiempos son los típicos de su hoja de datos, con el reloj a 50 MHz
+class Flash
+{
+    public readonly byte[] Datos = new byte[1 << 24];
+    public long Grabar = 20000, Borrar = 2250000;        // 0.4 ms y 45 ms, en ciclos
+    readonly byte[] pagina = new byte[256];
+    readonly bool[] tocado = new bool[256];
+    bool activa, permiso;
+    long libre;
+    int n;                                               // Bytes desde que se seleccionó
+    byte orden, sale;
+    uint dir;
+
+    public Flash() { for (int k = 0; k < Datos.Length; k++) Datos[k] = 0xFF; }
+    public bool Ocupada(long ahora) { return ahora < libre; }
+    public uint Palabra(uint d) { return BitConverter.ToUInt32(Datos, (int)(d & 0xFFFFFC)); }
+
+    public byte Byte(byte b, long fin)
+    {
+        if (!activa) return 0xFF;
+        byte llega = sale;
+        n++;
+        if (n == 1) { orden = Ocupada(fin) && b != 0x05 ? (byte)0 : b; dir = 0; }
+        else if (n <= 4) dir = dir << 8 | b;
+        else if (orden == 0x02) { pagina[dir & 255] = b; tocado[dir & 255] = true; dir = (dir & 0xFFFF00) | ((dir + 1) & 255); }
+        sale = 0xFF;
+        if (orden == 0x05) sale = (byte)((permiso ? 2 : 0) | (Ocupada(fin) ? 1 : 0));
+        if (orden == 0x9F) sale = n == 1 ? (byte)0xEF : n == 2 ? (byte)0x40 : (byte)0x18;
+        if (orden == 0x03 && n >= 4) sale = Datos[dir++ & 0xFFFFFF];
+        return llega;
+    }
+
+    public void Seleccionar(bool si, long ahora)
+    {
+        if (si && !activa) { n = 0; orden = 0; sale = 0xFF; Array.Clear(tocado, 0, 256); }
+        if (!si && activa)
+        {
+            if (orden == 0x06) permiso = true;
+            if (orden == 0x04) permiso = false;
+            if (orden == 0x02 && permiso && n >= 5)
+            {
+                for (uint k = 0; k < 256; k++) if (tocado[k]) Datos[(dir & 0xFFFF00) | k] &= pagina[k];
+                permiso = false; libre = ahora + Grabar;
+            }
+            if (orden == 0x20 && permiso && n == 4)
+            {
+                for (uint k = 0; k < 4096; k++) Datos[(dir & 0xFFF000) | k] = 0xFF;
+                permiso = false; libre = ahora + Borrar;
+            }
+        }
+        activa = si;
+    }
+}
