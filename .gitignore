@@ -17,6 +17,4 @@ xsim.dir/
 
 # Generado por los scripts del repo
 build/
-
-# La evidencia si se versiona, tambien sus *.log
-!docs/evidencia/**
+__pycache__/
