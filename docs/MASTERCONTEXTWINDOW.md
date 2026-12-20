@@ -117,9 +117,10 @@ reusan.
 
 El orden y los criterios están en el plan.
 
-1. **Fase 2:** memorias y programas (E8–E10).
-2. **Fase 3:** top de la placa, XDC (E11) y bitstream.
-3. **Fase 4:** CI y versión 1.0.0.
+1. **Fase A:** documento de arquitectura en PDF, qué tan real es el ciclo único y qué aporta el proyecto.
+2. **Fase 2:** memorias y programas (E8–E10).
+3. **Fase 3:** top de la placa, XDC (E11) y bitstream.
+4. **Fase 4:** CI y versión 1.0.0.
 
 Fuera del plan por ahora (README, "Trabajo Futuro"): interrupciones con CSR y versión con pipeline.
 
@@ -165,7 +166,7 @@ Después, carpetas nuevas y proyecto de Vivado generado por script (0.2.0).
 - Corregir E1 bastó para 28 de las 34 instrucciones que fallaban.
 - El commit `5ea3cff` dice que el mini programa se verificó, pero el código cambió después, en `87f64fd`.
 
-**Quedó a medias:** nada. Sigue la fase 2.
+**Quedó a medias:** nada. Siguen la fase A, que pidió el operador al final de la sesión, y la 2.
 
 ## 10. Evidencia
 

@@ -2,7 +2,7 @@
 
 > Del núcleo original, que se detenía en el primer `NOP`, a uno verificado que corre un programa en la
 > AX7035B. El estado y los errores abiertos están en la [MCW](MASTERCONTEXTWINDOW.md).
-> 20 de diciembre de 2026. Estado: **fases 0 y 1 cerradas; sigue la 2**.
+> 20 de diciembre de 2026. Estado: **fases 0 y 1 cerradas; siguen la A y la 2**.
 >
 > **Este documento se actualiza completo en cada sesión y cada vez que algo cambie.**
 
@@ -10,12 +10,14 @@
 |---|---|---|---|
 | 0. Ordenar el repo | Carpetas claras y `git status` limpio después de sintetizar | 0.2.0 | **Cerrada** (20 dic) |
 | 1. Núcleo correcto | Las 40 instrucciones pasan contra el modelo de referencia | 0.1.0 | **Cerrada** (20 dic) |
-| 2. Memorias y programas | Programas en ensamblador corren completos en simulación | 0.3.0 | Pendiente |
-| 3. Placa | Un programa corre en la AX7035B y se ve el resultado | 0.4.0 | Pendiente |
+| A. Documento de arquitectura | PDF generado por script que explica el proyecto, y README acorde | 0.3.0 | Pendiente |
+| 2. Memorias y programas | Programas en ensamblador corren completos en simulación | 0.4.0 | Pendiente |
+| 3. Placa | Un programa corre en la AX7035B y se ve el resultado | 0.5.0 | Pendiente |
 | 4. Cierre | Pruebas automáticas en GitHub y documentación final | 1.0.0 | Pendiente |
 
 Cada fase se cierra cuando se cumple su criterio de salida, no antes. La 1 se hizo antes que la 0 porque
-mover carpetas pide cerrar Vivado.
+mover carpetas pide cerrar Vivado. La A no depende de la 2; conviene hacerla primero, porque define qué promete
+el proyecto.
 
 ## Decisiones
 
@@ -62,6 +64,35 @@ en `docs/evidencia/2026-12-20_nucleo_corregido/`.
 
 **Criterio de salida, cumplido:** 40 de 40 instrucciones sin fallos, con resultados en 0 incluidos, y 0
 latches en la síntesis.
+
+## Fase A. Documento de arquitectura
+
+Pedida por el operador el 20 de diciembre de 2026.
+
+1. **PDF que se genera solo:** la fuente es un HTML en `docs/arquitectura/` y un script lo convierte a PDF y le
+   pone versión y fecha. Los diagramas se dibujan en el mismo HTML, para que cambien con el texto.
+2. **Contenido:**
+   - La arquitectura y el flujo de la información, con diagramas.
+   - Cada archivo: qué hace, sus señales y su lugar en el conjunto, con imagen.
+   - Una instrucción paso a paso, de la lectura a la escritura del resultado. Al menos una aritmética, una
+     carga, un almacenamiento y un salto.
+   - El set de instrucciones: la forma de cada formato (R, I, S, B, U, J), campo por campo, y la tabla
+     completa.
+   - **Qué es el núcleo y qué no:** separar `misiri_top` de las memorias y su controlador, y de lo demás que lo
+     rodea (pruebas, restricciones, top de la placa).
+3. **¿Qué tan real es "un solo ciclo"?** Decir qué se puede prometer y qué no. Lo que ya se sabe:
+   - En el núcleo es real: las pruebas ejecutan cada instrucción en un solo flanco de reloj.
+   - Depende de las memorias: solo se cumple si contestan en el mismo ciclo. Las actuales no lo hacen (E8), y
+     una memoria externa como la DDR3 de la placa tampoco podría.
+   - Cuesta velocidad: la instrucción más lenta fija el reloj, hoy en unos 57 MHz como máximo.
+4. **Qué puede aportar el proyecto,** aunque sea mínimo. Primera idea, por discutir: no competir en velocidad
+   sino en **tiempo de ejecución exacto**. Si todas las instrucciones tardan lo mismo, sin importar los
+   datos, el tiempo de un programa se conoce contando instrucciones. Falta buscar qué existe ya antes de
+   afirmar que es nuevo.
+5. **README al día** con lo que salga de los puntos 2 a 4.
+
+**Criterio de salida:** el PDF se genera con un comando, cubre todos los archivos de `rtl/`, y el README no
+promete nada que las pruebas no respalden.
 
 ## Fase 2. Memorias y programas
 
