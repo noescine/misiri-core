@@ -21,7 +21,7 @@
   "tasks": [
     {
       "label": "Vivado: Síntesis",
-      "detail": "Corre synth_1 del proyecto CORE.xpr",
+      "detail": "Pone al día vivado/misiri.xpr y corre synth_1",
       "type": "shell",
       "command": "(if not exist build mkdir build) & %VIVADO_BIN%\\vivado.bat -mode batch -nojournal -log build/vivado_synth.log -notrace -source scripts/vivado/build.tcl -tclargs synth",
       "group": { "kind": "build", "isDefault": true },
@@ -36,7 +36,7 @@
     },
     {
       "label": "Vivado: Revisar RTL (rápido)",
-      "detail": "Elabora el diseño sin sintetizar; no modifica el proyecto",
+      "detail": "Elabora el diseño sin sintetizar; no usa el proyecto",
       "type": "shell",
       "command": "(if not exist build mkdir build) & %VIVADO_BIN%\\vivado.bat -mode batch -nojournal -log build/vivado_check.log -notrace -source scripts/vivado/build.tcl -tclargs check",
       "group": "build",
@@ -63,6 +63,13 @@
           "severity": 1, "code": 2, "message": 3, "file": 4, "line": 5
         }
       }
+    },
+    {
+      "label": "Vivado: Crear o actualizar el proyecto",
+      "detail": "Deja vivado/misiri.xpr con los archivos de rtl/, constrs/ y tb/",
+      "type": "shell",
+      "command": "(if not exist build mkdir build) & %VIVADO_BIN%\\vivado.bat -mode batch -nojournal -log build/vivado_project.log -notrace -source scripts/vivado/build.tcl -tclargs project",
+      "problemMatcher": []
     },
     {
       "label": "Vivado: Implementación",

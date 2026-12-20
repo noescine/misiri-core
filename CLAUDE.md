@@ -6,13 +6,12 @@ Núcleo RISC-V RV32I monociclo en Verilog. La descripción de la arquitectura es
 
 ## Estructura
 
-- `rtl/CORE/CORE.xpr`: proyecto de Vivado 2026.1 (parte `xc7a35tfgg484-2`, top `misiri_top`).
-- `rtl/CORE/CORE.srcs/sources_1/`: RTL (`frontend/`, `control/`, `backend/`, `memory/`, `interfaces/`, `common/`).
-- `rtl/CORE/CORE.srcs/sources_1/common/instructions.v`: macros de opcodes y ALU; se incluye con `` `include "../common/instructions.v" ``.
+- `rtl/`: el núcleo. `misiri_top.v` es el top; los módulos están en `common/`, `frontend/`, `control/`, `backend/` y `memory/`. Un módulo por archivo, con su mismo nombre.
+- `rtl/common/instructions.v`: macros de opcodes y ALU; se incluye con `` `include "../common/instructions.v" ``.
 - `tb/`: testbenches (`tb_isa.sv` compara cada instrucción contra un modelo de referencia).
-- `rtl/lib/`: memorias `IMEM.v` y `dmem.v`.
-- `rtl/CORE/CORE.srcs/constrs_1/new/AX7035B.xdc`: restricciones de la placa AX7035B.
-- `CORE.cache`, `CORE.runs`, `CORE.sim`, `CORE.hw`, `CORE.ip_user_files`, `.Xil`, `build/`: generados por Vivado. No editarlos.
+- `constrs/AX7035B.xdc`: restricciones de la placa AX7035B (parte `xc7a35tfgg484-2`).
+- `scripts/vivado/build.tcl`: compila, simula y crea el proyecto de Vivado.
+- `vivado/` y `build/`: generados, no se versionan ni se editan. El proyecto es `vivado/misiri.xpr`.
 
 ## Compilar desde la terminal (Windows, cmd)
 
@@ -22,7 +21,8 @@ Vivado está en `D:\xilinx\2026.1\Vivado\bin`. Desde la raíz del repo:
 D:\xilinx\2026.1\Vivado\bin\vivado.bat -mode batch -nojournal -log build/vivado.log -notrace -source scripts/vivado/build.tcl -tclargs <modo>
 ```
 
-Modos: `check` (elaboración rápida, no modifica el proyecto), `sim` (corre todos los testbenches de `tb/`; falla si alguno falla), `synth`, `impl`, `bit`.
+Modos que no usan el proyecto: `check` (elaboración rápida) y `sim` (corre todos los testbenches de `tb/`; falla si alguno falla).
+Modos con proyecto (pedir antes que cierren Vivado): `project` (crea o pone al día `vivado/misiri.xpr`), `synth`, `impl`, `bit`.
 Los mensajes `WARNING`/`ERROR` salen en consola con `[archivo:línea]`. Corre `sim` y `check` después de editar RTL.
 Los mismos modos están como tareas en `.vscode/tasks.json`.
 
@@ -30,5 +30,5 @@ Los mismos modos están como tareas en `.vscode/tasks.json`.
 
 - Monociclo puro: sin pipeline ni handshakes; memorias responden en el mismo ciclo.
 - Reset `rst_n` activo bajo, asíncrono. El vector de arranque es el parámetro `RESET_VECTOR`.
-- Si agregas un archivo `.v`, también hay que agregarlo al proyecto (`add_files` en Tcl o desde la GUI) para que la síntesis lo vea.
+- Un `.v` nuevo en `rtl/` o un `.sv` nuevo en `tb/` entra solo a `check` y `sim`; para verlo en la GUI, correr `project`.
 - No ponerte como autor ni coautor en commits, PRs ni archivos.
