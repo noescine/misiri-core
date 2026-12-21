@@ -48,7 +48,7 @@ class Maquina
     byte recibido;
     bool llego;
     long otroByte;                                       // Ciclo en que puede llegar el siguiente
-    const int BYTE_UART = 4340;                          // 10 bits de 434 ciclos: 115200 baudios a 50 MHz
+    const int BYTE_UART = 540;                           // 10 bits de 54 ciclos: 921600 baudios a 50 MHz
 
     // ---- Lo que pasó en el ciclo
     bool iReq, espera;

@@ -12,9 +12,10 @@ set_property BITSTREAM.CONFIG.CONFIGRATE 33 [current_design]
 ## Reloj de 50 MHz
 set_property -dict {PACKAGE_PIN Y18 IOSTANDARD LVCMOS33} [get_ports clk_50m]
 create_clock -name clk -period 20.000 [get_ports clk_50m]
-## Margen: la herramienta deja de mejorar en cuanto cumple. Con 1.2 ns de más apunta a 18.8 ns: si cumple,
-## a 50 MHz sobran 1.2 ns más el WNS que reporte
-set_clock_uncertainty -setup 1.200 [get_clocks clk]
+## Margen: la herramienta deja de mejorar en cuanto cumple. Con 0.8 ns de más apunta a 19.2 ns: si cumple,
+## a 50 MHz sobran 0.8 ns más el WNS que reporte. Con 1.2, el camino de medio ciclo hacia dmem cumplía o no
+## según cómo cayera la colocación
+set_clock_uncertainty -setup 0.800 [get_clocks clk]
 
 ## Botón RESET (0 apretado) y LEDs 1 a 4 (0 prende)
 set_property -dict {PACKAGE_PIN F20 IOSTANDARD LVCMOS33} [get_ports rst_n]
@@ -44,7 +45,7 @@ set_property -dict {PACKAGE_PIN M16 IOSTANDARD LVCMOS33} [get_ports {sel_n[4]}]
 set_property -dict {PACKAGE_PIN M17 IOSTANDARD LVCMOS33} [get_ports {sel_n[5]}]
 set_false_path -to [get_ports {seg_n[*] sel_n[*]}]
 
-## UART por el chip USB CP2102 de la placa: uart_rx es lo que manda la PC. La línea cambia cada 434
+## UART por el chip USB CP2102 de la placa: uart_rx es lo que manda la PC. La línea cambia cada 54
 ## ciclos y el receptor la pasa por dos registros
 set_property -dict {PACKAGE_PIN G15 IOSTANDARD LVCMOS33} [get_ports uart_rx]
 set_property -dict {PACKAGE_PIN G16 IOSTANDARD LVCMOS33} [get_ports uart_tx]

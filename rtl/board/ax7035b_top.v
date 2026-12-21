@@ -11,7 +11,7 @@
 //   flash es de misiri_soc (spi_flash).
 // - En el bus externo, 0x2000_0010 son los LEDs: bit k en 1 prende LEDk+1. 0x2000_0014 es el
 //   display: seis dígitos hexadecimales y sus puntos (siete_segmentos). Los dos se leen igual.
-// - La UART, a 115200 baudios: escribir en 0x2000_0000 (CONSOLA) manda un byte, si no está
+// - La UART, a 921600 baudios: escribir en 0x2000_0000 (CONSOLA) manda un byte, si no está
 //   ocupada; 0x2000_0018 dice si está ocupada (bit 0) y si llegó un byte (bit 1); leer
 //   0x2000_001C da el byte y baja el bit 1. Ocupada en 1 hace que la simulación, donde esa
 //   dirección da 0, nunca espere.
@@ -111,7 +111,7 @@ module ax7035b_top #(
         .enviar   (cargando ? c_enviar & ~callado : en_consola & x_we[0]),
         .dato_tx  (cargando ? c_dato : x_wdata[7:0]),
         .ocupada  (ocupada),
-        .leido    (en_dato & (x_we == 4'd0)),
+        .leido    ((en_dato & (x_we == 4'd0)) | cargando),   // Los bytes de una carga son del cargador, no del programa
         .dato_rx  (dato_rx),
         .recibido (recibido),
         .llego    (llego)
