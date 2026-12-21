@@ -1,4 +1,5 @@
-// flash: borra, graba y lee una memoria W25Q, y corre código desde ella.
+// flash: borra, graba y lee una memoria W25Q, y corre código desde ella. Usa la parte que en la
+// placa queda libre, después del bitstream.
 #include "misiri.h"
 
 static volatile u32 causa;
@@ -21,17 +22,23 @@ int main(void) {
     COMPROBAR(flash_identificar() == 0xEF4018);
 
     // Un sector recién borrado son puros unos
-    flash_borrar(0x1000);
-    for (u32 k = 0; k < 4; k++) COMPROBAR(FLASH[0x1000 / 4 + 341 * k] == 0xFFFFFFFF);
+    const u32 A = FLASH_LIBRE + 0x1000;
+    flash_borrar(A);
+    for (u32 k = 0; k < 4; k++) COMPROBAR(FLASH[A / 4 + 341 * k] == 0xFFFFFFFF);
 
     // Grabar 64 bytes y leerlos con un lw normal, y también de a un byte
     u32 datos[16];
     for (u32 k = 0; k < 16; k++) datos[k] = 0x01234567 * (k + 1);
-    flash_grabar(0x1040, datos, sizeof datos);
-    for (u32 k = 0; k < 16; k++) COMPROBAR(FLASH[0x1040 / 4 + k] == datos[k]);
-    const volatile u8 *bytes = (const volatile u8 *)FLASH + 0x1040;
+    flash_grabar(A + 0x40, datos, sizeof datos);
+    for (u32 k = 0; k < 16; k++) COMPROBAR(FLASH[(A + 0x40) / 4 + k] == datos[k]);
+    const volatile u8 *bytes = (const volatile u8 *)FLASH + A + 0x40;
     for (u32 k = 0; k < 8; k++) COMPROBAR(bytes[k] == ((u8 *)datos)[k]);
-    COMPROBAR(FLASH[0x103C / 4] == 0xFFFFFFFF && FLASH[0x1080 / 4] == 0xFFFFFFFF);
+    COMPROBAR(FLASH[(A + 0x3C) / 4] == 0xFFFFFFFF && FLASH[(A + 0x80) / 4] == 0xFFFFFFFF);
+
+    // Lo que cruza el final de una página sigue en la siguiente, no da la vuelta
+    flash_grabar(A + 0x1E0, datos, sizeof datos);
+    for (u32 k = 0; k < 16; k++) COMPROBAR(FLASH[(A + 0x1E0) / 4 + k] == datos[k]);
+    COMPROBAR(FLASH[(A + 0x100) / 4] == 0xFFFFFFFF);
 
     // Cada lectura tarda siempre lo mismo
     u32 primero = 0;
@@ -45,9 +52,10 @@ int main(void) {
     imprimir("leer una palabra: "); imprimir_num(primero); imprimir(" ciclos\n");
 
     // Correr desde la flash
-    flash_borrar(0x2000);
-    flash_grabar(0x2000, sumar, (u32)sumar_fin - (u32)sumar);
-    u32 (*en_flash)(u32) = (u32 (*)(u32))((u32)FLASH + 0x2000);
+    const u32 B = FLASH_LIBRE + 0x2000;
+    flash_borrar(B);
+    flash_grabar(B, sumar, (u32)sumar_fin - (u32)sumar);
+    u32 (*en_flash)(u32) = (u32 (*)(u32))((u32)FLASH + B);
     u32 antes = leer_csr(mcycle);
     u32 suma = en_flash(10);
     u32 ciclos = leer_csr(mcycle) - antes;

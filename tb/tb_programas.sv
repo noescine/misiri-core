@@ -34,7 +34,8 @@ module tb_programas;
     wire [31:0] x_rdata = !x_req || !x_ready || x_we != 0 ? 'x : x_addr == 2 ? {24'd0, lineas, 1'b0} : x_addr == 3 ? azar : 0;
 
     misiri_soc dut (
-        .clk(clk), .rst_n(rst_n), .core_enable(1'b1), .irq_vect(lineas), .irq_ack(irq_ack),
+        .clk(clk), .rst_n(rst_n), .core_enable(1'b1), .carga_we(1'b0), .carga_indice('0), .carga_dato(32'd0),
+        .irq_vect(lineas), .irq_ack(irq_ack),
         .x_addr(x_addr), .x_wdata(x_wdata), .x_we(x_we), .x_req(x_req), .x_rdata(x_rdata),
         .x_ready(x_ready), .flash_sck(sck), .flash_cs_n(cs_n), .flash_mosi(mosi), .flash_miso(miso)
     );

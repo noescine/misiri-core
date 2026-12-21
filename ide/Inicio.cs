@@ -2,6 +2,10 @@
 //   MISIRI.exe --compilar programa.c     deja programa.hex junto al archivo
 //   MISIRI.exe --correr   programa.hex   lo simula e imprime lo que escribe
 //   MISIRI.exe --probar   carpeta        corre sw/hex y build/oficiales de una copia del repo
+//   MISIRI.exe --cargar   COM3 programa.hex   lo manda a la placa por el puerto serie, lo arranca y
+//                                             muestra lo que imprime hasta que se calla 2 s
+//   MISIRI.exe --jtag     circuito.bit   pone el circuito en la FPGA (necesita Vivado)
+//   MISIRI.exe --flash    circuito.bit   lo graba en la flash de la placa, para que arranque solo
 using System;
 using System.IO;
 using System.Linq;
@@ -40,10 +44,36 @@ static class Inicio
                     return m.Termino && m.Resultado == 0 ? 0 : 1;
                 }
                 case "--probar": return Probar(args[1]);
+                case "--cargar":
+                {
+                    if (args.Length < 3) break;
+                    uint[] programa = Compilador.LeerHex(args[2]);
+                    string error;
+                    using (System.IO.Ports.SerialPort p = Placa.Abrir(args[1], out error))
+                    {
+                        if (p != null) error = Placa.Cargar(p, programa, null);
+                        if (error != null) { Console.WriteLine(error); return 1; }
+                        Console.WriteLine("Cargado: corre en la placa. Lo que imprime:");
+                        // shortcut: un programa que nunca se calla sigue hasta Ctrl+C
+                        try { while (true) Console.Write((char)p.ReadByte()); } catch (TimeoutException) { }
+                        return 0;
+                    }
+                }
+                case "--jtag":
+                case "--flash":
+                {
+                    string error = Placa.Circuito(Path.GetFullPath(args[1]), args[0] == "--flash", Console.WriteLine);
+                    Console.WriteLine(error ?? "Listo");
+                    return error == null ? 0 : 1;
+                }
             }
         }
-        catch (IOException e) { Console.WriteLine(e.Message); return 1; }
-        Console.WriteLine("Uso: MISIRI.exe [--compilar archivo | --correr archivo.hex | --probar carpeta]");
+        catch (Exception e)
+        {
+            if (!(e is IOException || e is UnauthorizedAccessException)) throw;
+            Console.WriteLine(e.Message); return 1;
+        }
+        Console.WriteLine("Uso: MISIRI.exe [--compilar archivo | --correr archivo.hex | --probar carpeta | --cargar COMx archivo.hex | --jtag archivo.bit | --flash archivo.bit]");
         return 1;
     }
 
@@ -64,6 +94,7 @@ static class Inicio
         m.Chip.Grabar = 100; m.Chip.Borrar = 250;        // Los tiempos acortados de tb/w25q.svh
         foreach (string hex in Directory.GetFiles(Path.Combine(repo, @"sw\hex"), "*.hex").OrderBy(x => x))
         {
+            if (Path.GetFileNameWithoutExtension(hex) == "placa") continue;     // Es para la placa: no termina
             Correr(Cargar(hex, m), 1000000);
             bool bien = m.Termino && m.Resultado == 0;
             if (!bien) malos++;

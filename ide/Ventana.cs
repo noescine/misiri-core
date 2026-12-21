@@ -1,10 +1,11 @@
 // Ventana: el editor, la consola y los botones. El simulador corre en otro hilo y la ventana lo
-// mira varias veces por segundo.
+// mira varias veces por segundo. La pestaña Placa es el monitor del puerto serie de la placa.
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.Drawing;
 using System.IO;
+using System.IO.Ports;
 using System.Linq;
 using System.Runtime.InteropServices;
 using System.Text;
@@ -14,7 +15,7 @@ using System.Windows.Forms;
 
 class Ventana : Form
 {
-    const string MANUAL = "https://github.com/noescine/misiri-core/blob/main/docs/MANUAL_DEL_PROGRAMADOR.md";
+    const string MANUAL = "https://github.com/noescine/misiri-core/blob/main/docs/MANUAL_DEL_PROGRAMADOR.pdf";
     const string NUEVO_C = "#include \"misiri.h\"\n\nint main(void) {\n    imprimir(\"Hola desde MISIRI\\n\");\n    return 0;\n}\n";
     const string NUEVO_S = "# Al terminar, escribe el resultado en 0x20000004: 0 = todo bien\n    .section .init, \"ax\"\n    .globl _start\n_start:\n" +
                            "    li   a0, 0\n    li   t0, 0x20000004\n    sw   a0, 0(t0)\n1:  j    1b\n";
@@ -39,6 +40,16 @@ class Ventana : Form
     volatile bool detener;
     int mostrado;                                        // Cuánto de la consola ya se ve
 
+    readonly ComboBox puertos = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList, Width = 110 };
+    readonly Button conectar = new Button { Text = "Conectar", AutoSize = true };
+    readonly TextBox monitor = Texto();
+    readonly TextBox enviar = new TextBox { Dock = DockStyle.Bottom, Font = new Font("Consolas", 10) };
+    TabPage pPlaca;
+    SerialPort serie;                                    // null: el monitor está desconectado
+    volatile bool quemando;                              // Vivado está poniendo un circuito en la placa
+    volatile bool cargando;                              // Un programa va por la UART: el monitor no lee
+    string carpetaBit;
+
     static TextBox Texto()
     {
         return new TextBox { Dock = DockStyle.Fill, Multiline = true, ReadOnly = true, WordWrap = false, ScrollBars = ScrollBars.Both,
@@ -52,10 +63,11 @@ class Ventana : Form
         StartPosition = FormStartPosition.CenterScreen;
         Font = new Font("Segoe UI", 9);
         KeyPreview = true;
+        try { Icon = Icon.ExtractAssociatedIcon(Application.ExecutablePath); } catch (ArgumentException) { }
 
         var menu = new MenuStrip();
         var barra = new ToolStrip { GripStyle = ToolStripGripStyle.Hidden, Padding = new Padding(6, 2, 6, 2) };
-        ToolStripMenuItem mArchivo = Seccion(menu, "&Archivo"), mPrograma = Seccion(menu, "&Programa"), mEjemplos = Seccion(menu, "&Ejemplos"), mAyuda = Seccion(menu, "A&yuda");
+        ToolStripMenuItem mArchivo = Seccion(menu, "&Archivo"), mPrograma = Seccion(menu, "&Programa"), mPlaca = Seccion(menu, "P&laca"), mEjemplos = Seccion(menu, "&Ejemplos"), mAyuda = Seccion(menu, "A&yuda");
 
         quietos.Add(Opcion(mArchivo, "Nuevo en &C", Keys.Control | Keys.N, delegate { Nuevo(NUEVO_C, false); }));
         quietos.Add(Opcion(mArchivo, "Nuevo en en&samblador", Keys.None, delegate { Nuevo(NUEVO_S, true); }));
@@ -74,6 +86,14 @@ class Ventana : Form
         mPrograma.DropDownItems.Add(new ToolStripSeparator());
         quietos.Add(Opcion(mPrograma, "Elegir c&ompilador...", Keys.None, delegate { ElegirCompilador(); }));
 
+        quietos.Add(Opcion(mPlaca, "&Cargar el programa por la UART", Keys.F8, delegate { CargarPrograma(); }));
+        Opcion(mPlaca, "Cargar un .&hex por la UART...", Keys.None, delegate { CargarHex(); });
+        Opcion(mPlaca, "&Monitor serie", Keys.Control | Keys.M, delegate { pestanas.SelectedTab = pPlaca; enviar.Focus(); });
+        mPlaca.DropDownItems.Add(new ToolStripSeparator());
+        Opcion(mPlaca, "Poner un circuito en la &FPGA (JTAG)...", Keys.None, delegate { Circuito(false); });
+        Opcion(mPlaca, "&Grabar un circuito en la flash...", Keys.None, delegate { Circuito(true); });
+        Opcion(mPlaca, "Elegir &Vivado...", Keys.None, delegate { ElegirVivado(); });
+
         foreach (string n in Compilador.Ejemplos())
         {
             string nombre = n;
@@ -89,10 +109,12 @@ class Ventana : Form
         activos.Add(Boton(barra, "Detener", delegate { detener = true; }));
         barra.Items.Add(new ToolStripSeparator());
         quietos.Add(Boton(barra, "Exportar .hex", delegate { Exportar(); }));
+        quietos.Add(Boton(barra, "Cargar en la placa  F8", delegate { CargarPrograma(); }));
 
         mensajes.Font = consola.Font;
         mensajes.DoubleClick += delegate { IrAlError(); };
         Pestana("Consola", consola); Pestana("Mensajes", mensajes); Pestana("Registros", registros); Pestana("Instrucciones", listado);
+        pPlaca = Pestana("Placa", MonitorSerie());
 
         var division = new SplitContainer { Dock = DockStyle.Fill, Orientation = Orientation.Horizontal, SplitterWidth = 6, Size = ClientSize };
         division.Panel1.Controls.Add(editor); division.Panel2.Controls.Add(pestanas);
@@ -125,7 +147,7 @@ class Ventana : Form
         b.Items.Add(i);
         return i;
     }
-    void Pestana(string titulo, Control c) { var p = new TabPage(titulo) { BackColor = Color.White, Padding = new Padding(4) }; p.Controls.Add(c); pestanas.TabPages.Add(p); }
+    TabPage Pestana(string titulo, Control c) { var p = new TabPage(titulo) { BackColor = Color.White, Padding = new Padding(4) }; p.Controls.Add(c); pestanas.TabPages.Add(p); return p; }
     void Web(string url) { try { Process.Start(url); } catch (System.ComponentModel.Win32Exception) { MessageBox.Show(this, url, "MISIRI"); } }
 
     // ---------------------------------------------------------------- Archivos
@@ -179,10 +201,158 @@ class Ventana : Form
             catch (Exception e) { if (!(e is IOException || e is UnauthorizedAccessException)) throw; Error(e.Message); }
         }
     }
+    // ---------------------------------------------------------------- Placa
+    Control MonitorSerie()
+    {
+        var arriba = new FlowLayoutPanel { Dock = DockStyle.Top, AutoSize = true, WrapContents = false, Padding = new Padding(0, 0, 0, 4) };
+        arriba.Controls.Add(new Label { Text = "Puerto serie:", AutoSize = true, Margin = new Padding(0, 7, 4, 0) });
+        arriba.Controls.Add(puertos); arriba.Controls.Add(conectar);
+        arriba.Controls.Add(new Label { Text = "115200 8N1. Lo que escribas abajo se manda al dar Enter.", AutoSize = true,
+                                        ForeColor = Color.Gray, Margin = new Padding(8, 7, 0, 0) });
+        puertos.DropDown += delegate { ListarPuertos(); };
+        conectar.Click += delegate { if (serie == null) Conectar(); else Desconectar(); };
+        enviar.KeyDown += (s, e) =>
+        {
+            if (e.KeyCode != Keys.Enter) return;
+            e.SuppressKeyPress = true;
+            if (cargando || (serie == null && !Conectar())) return;
+            try { serie.Write(enviar.Text + "\r\n"); enviar.Clear(); }
+            catch (Exception x) { if (!(x is IOException || x is InvalidOperationException || x is TimeoutException)) throw; Desconectar(); Error(x.Message); }
+        };
+        ListarPuertos();
+        var panel = new Panel { Dock = DockStyle.Fill };
+        panel.Controls.Add(monitor); panel.Controls.Add(enviar); panel.Controls.Add(arriba);    // El primero llena lo que dejan los otros
+        return panel;
+    }
+    void ListarPuertos()
+    {
+        object antes = puertos.SelectedItem;
+        puertos.Items.Clear();
+        puertos.Items.AddRange(Placa.Puertos());
+        if (antes != null && puertos.Items.Contains(antes)) puertos.SelectedItem = antes;
+        else if (puertos.Items.Count > 0) puertos.SelectedIndex = 0;
+    }
+    bool Conectar()
+    {
+        string nombre = puertos.SelectedItem as string;
+        if (nombre == null) { Error(Placa.SIN_PUERTO); return false; }
+        string error;
+        SerialPort s = Placa.Abrir(nombre, out error);
+        if (s == null) { Error(error); return false; }
+        s.DataReceived += delegate
+        {
+            if (cargando) return;
+            string t;
+            try { t = s.ReadExisting(); } catch (Exception e) { if (!(e is IOException || e is InvalidOperationException)) throw; return; }
+            BeginInvoke((Action)(() => Mostrar(t)));
+        };
+        serie = s; conectar.Text = "Desconectar"; puertos.Enabled = false;
+        estado.Text = "Monitor serie en " + nombre;
+        return true;
+    }
+    void Desconectar()
+    {
+        if (serie == null) return;
+        try { serie.Dispose(); } catch (IOException) { }      // Si el cable ya no está
+        serie = null;
+        conectar.Text = "Conectar"; puertos.Enabled = true;
+    }
+    void Mostrar(string t)
+    {
+        if (monitor.TextLength > 200000) monitor.Text = monitor.Text.Substring(100000);    // Que no crezca sin fin
+        monitor.AppendText(t.Replace("\r", "").Replace("\n", "\r\n"));
+    }
+
+    void CargarPrograma()
+    {
+        if (Compilar()) CargarEnPlaca(compilado.Palabras, archivo == null ? "el programa" : Path.GetFileName(archivo));
+    }                                                    // Si no compila, la pestaña Mensajes dice por qué
+    string carpetaHex;
+    void CargarHex()
+    {
+        using (var d = new OpenFileDialog { Filter = "Memoria de programa (*.hex)|*.hex", InitialDirectory = carpetaHex, Title = "¿Qué programa cargo en la placa?" })
+        {
+            if (d.ShowDialog(this) != DialogResult.OK) return;
+            carpetaHex = Path.GetDirectoryName(d.FileName);
+            uint[] palabras;
+            try { palabras = Compilador.LeerHex(d.FileName); }
+            catch (Exception e) { if (!(e is IOException || e is FormatException || e is OverflowException)) throw; Error("No pude leer " + d.FileName + ": " + e.Message); return; }
+            CargarEnPlaca(palabras, Path.GetFileName(d.FileName));
+        }
+    }
+
+    // Por el puerto del monitor, en otro hilo: así no se pierde lo primero que imprime el programa
+    void CargarEnPlaca(uint[] palabras, string nombre)
+    {
+        if (cargando) return;
+        pestanas.SelectedTab = pPlaca;
+        if (serie == null) { ListarPuertos(); if (!Conectar()) return; }      // El cable pudo cambiar de puerto
+        SerialPort s = serie;
+        cargando = true; conectar.Enabled = false;
+        monitor.AppendText((monitor.TextLength > 0 ? "\r\n" : "") + "--- " + nombre + " ---\r\n");
+        estado.Text = "Cargando " + nombre + " en la placa...";
+        new Thread(delegate()
+        {
+            string error = Placa.Cargar(s, palabras, p => BeginInvoke((Action)(() => estado.Text = "Cargando " + nombre + " en la placa: " + p + " %")));
+            BeginInvoke((Action)(() =>
+            {
+                cargando = false; conectar.Enabled = true;
+                if (error != null)
+                {
+                    estado.Text = "No se cargó";
+                    if (!s.IsOpen) Desconectar();
+                    Error(error);
+                    return;
+                }
+                estado.Text = "Corre en la placa: " + nombre + ". Lo que imprime sale aquí.";
+                try { Mostrar(s.ReadExisting()); } catch (Exception e) { if (!(e is IOException || e is InvalidOperationException)) throw; }
+            }));
+        }) { IsBackground = true }.Start();
+    }
+
+    // Vivado corre en otro hilo: grabar la flash tarda un par de minutos
+    void Circuito(bool flash)
+    {
+        if (quemando) { Error("Vivado sigue con la placa; espera a que termine."); return; }
+        string bit;
+        using (var d = new OpenFileDialog { Filter = "Circuito de Vivado (*.bit)|*.bit", InitialDirectory = carpetaBit,
+                                            Title = flash ? "¿Qué circuito grabo en la flash?" : "¿Qué circuito pongo en la FPGA?" })
+        {
+            if (d.ShowDialog(this) != DialogResult.OK) return;
+            bit = d.FileName;
+        }
+        carpetaBit = Path.GetDirectoryName(bit);
+        if (Placa.BuscarVivado() == null) { ElegirVivado(); if (Placa.BuscarVivado() == null) return; }
+        quemando = true;
+        string que = flash ? "Grabando la flash (tarda unos minutos)" : "Poniendo el circuito en la FPGA";
+        mensajes.Items.Clear(); mensajes.Items.Add(que + ": " + bit);
+        pestanas.SelectedIndex = 1; estado.Text = que + "...";
+        new Thread(delegate()
+        {
+            string error;
+            try { error = Placa.Circuito(bit, flash, l => BeginInvoke((Action)(() => mensajes.Items.Add(l)))); }
+            catch (Exception e) { if (!(e is IOException || e is UnauthorizedAccessException || e is System.ComponentModel.Win32Exception)) throw; error = e.Message; }
+            BeginInvoke((Action)(() =>
+            {
+                quemando = false;
+                string fin = error ?? (flash ? "Grabado: la placa arranca sola con este circuito." : "Listo: el circuito corre en la FPGA (se pierde al apagarla).");
+                mensajes.Items.Add(fin); estado.Text = fin;
+                if (error != null) Error(error);
+            }));
+        }) { IsBackground = true }.Start();
+    }
+    void ElegirVivado()
+    {
+        using (var d = new OpenFileDialog { Filter = "Vivado (vivado.bat)|vivado.bat", Title = "¿Dónde está vivado.bat? Está en la carpeta bin de Vivado" })
+            if (d.ShowDialog(this) == DialogResult.OK) { Placa.ElegirVivado(d.FileName); estado.Text = "Vivado: " + d.FileName; }
+    }
     void Error(string texto) { MessageBox.Show(this, texto, "MISIRI", MessageBoxButtons.OK, MessageBoxIcon.Warning); }
     void Cerrar(object s, FormClosingEventArgs e)
     {
+        if (quemando) { Error("Vivado sigue con la placa; cortarlo a la mitad puede dejar la flash a medias."); e.Cancel = true; return; }
+        if (cargando) { e.Cancel = true; return; }      // Son unos segundos
         if (!Soltar()) { e.Cancel = true; return; }
+        Desconectar();
         detener = true;
         if (hilo != null) hilo.Join();
     }
