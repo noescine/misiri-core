@@ -25,8 +25,10 @@ module banco #(parameter int CASO = 0);
     ax7035b_top #(.IMEM_FILE("../../sw/hex/placa.hex")) dut (
         .clk_50m(clk), .rst_n(rst_n), .led_n(led_n), .seg_n(seg_n), .sel_n(sel_n),
         .uart_rx(1'b1), .uart_tx(uart_tx), .flash_cs_n(cs_n), .flash_sck(sck), .flash_mosi(mosi),
-        .flash_miso(miso), .qspi_cs_n(qspi_cs_n)
+        .flash_miso(miso), .qspi_cs_n(qspi_cs_n),
+        .tmds_clk_p(), .tmds_clk_n(), .tmds_p(), .tmds_n(), .hdmi_out_en()
     );
+    initial force dut.u_mmcm.RST = 1'b1;          // Sin video, como en tb_placa
     pullup (miso);                                // Como en el XDC: sin flash se lee 0xFF
     w25q chip (.sck(sck), .cs_n(cs_n), .mosi(mosi), .miso(miso));
 

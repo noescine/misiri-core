@@ -18,13 +18,19 @@ module tb_placa;
     wire [7:0] seg_n;
     wire [5:0] sel_n;
     wire       cs_n, sck, mosi, miso, qspi_cs_n;
+    wire       tmds_clk_p, tmds_clk_n, hdmi_out_en;
+    wire [2:0] tmds_p, tmds_n;
     int        malos = 0;
     always #10 clk = ~clk;
+    // El video lo prueba tb_hdmi. Aquí el MMCM se queda en reset, y el video también: los
+    // modelos del MMCM y de OSERDESE2 hacían la simulación veinte veces más lenta
+    initial force dut.u_mmcm.RST = 1'b1;
 
     ax7035b_top #(.IMEM_FILE("../../sw/hex/placa.hex"), .SILENCIO(100 * BIT)) dut (
         .clk_50m(clk), .rst_n(rst_n), .led_n(led_n), .seg_n(seg_n), .sel_n(sel_n),
         .uart_rx(uart_rx), .uart_tx(uart_tx), .flash_cs_n(cs_n), .flash_sck(sck), .flash_mosi(mosi),
-        .flash_miso(miso), .qspi_cs_n(qspi_cs_n)
+        .flash_miso(miso), .qspi_cs_n(qspi_cs_n), .tmds_clk_p(tmds_clk_p), .tmds_clk_n(tmds_clk_n),
+        .tmds_p(tmds_p), .tmds_n(tmds_n), .hdmi_out_en(hdmi_out_en)
     );
     pullup (miso);
     w25q chip (.sck(sck), .cs_n(cs_n), .mosi(mosi), .miso(miso));
@@ -34,6 +40,7 @@ module tb_placa;
     endtask
 
     always @(posedge clk) if (qspi_cs_n !== 1) revisar(0, "se seleccionó la flash de configuración");
+    always @(posedge clk) if (hdmi_out_en !== 1) revisar(0, "HDMI1 no da los 5 V al monitor");
 
     task automatic esperar_leds(bit [3:0] leds, int ciclos, string que);
         int k = 0;
