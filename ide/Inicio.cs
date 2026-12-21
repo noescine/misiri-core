@@ -2,7 +2,8 @@
 //   MISIRI.exe --compilar programa.c     deja programa.hex junto al archivo
 //   MISIRI.exe --correr   programa.hex   lo simula e imprime lo que escribe
 //   MISIRI.exe --probar   carpeta        corre sw/hex y build/oficiales de una copia del repo
-//   MISIRI.exe --cargar   COM3 programa.hex   lo manda a la placa por el puerto serie y lo arranca
+//   MISIRI.exe --cargar   COM3 programa.hex   lo manda a la placa por el puerto serie, lo arranca y
+//                                             muestra lo que imprime hasta que se calla 2 s
 //   MISIRI.exe --jtag     circuito.bit   pone el circuito en la FPGA (necesita Vivado)
 //   MISIRI.exe --flash    circuito.bit   lo graba en la flash de la placa, para que arranque solo
 using System;
@@ -46,9 +47,17 @@ static class Inicio
                 case "--cargar":
                 {
                     if (args.Length < 3) break;
-                    string error = Placa.Cargar(args[1], Compilador.LeerHex(args[2]));
-                    Console.WriteLine(error ?? "Cargado: corre en la placa");
-                    return error == null ? 0 : 1;
+                    uint[] programa = Compilador.LeerHex(args[2]);
+                    string error;
+                    using (System.IO.Ports.SerialPort p = Placa.Abrir(args[1], out error))
+                    {
+                        if (p != null) error = Placa.Cargar(p, programa, null);
+                        if (error != null) { Console.WriteLine(error); return 1; }
+                        Console.WriteLine("Cargado: corre en la placa. Lo que imprime:");
+                        // shortcut: un programa que nunca se calla sigue hasta Ctrl+C
+                        try { while (true) Console.Write((char)p.ReadByte()); } catch (TimeoutException) { }
+                        return 0;
+                    }
                 }
                 case "--jtag":
                 case "--flash":

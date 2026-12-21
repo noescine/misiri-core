@@ -19,7 +19,7 @@ Ejecuta 78 instrucciones: enteros, multiplicación y división, punto flotante d
 1. Descarga `MISIRI.exe` de la [página de versiones](https://github.com/noescine/misiri-core/releases). Es para Windows y no se instala.
 2. Descarga un GCC para RISC-V: el menú *Ayuda* lleva a uno gratuito.
 3. Elige un programa en *Ejemplos*, o escribe el tuyo, y presiona **F5**.
-4. Con la placa, el menú *Placa* manda el programa por el USB de la UART (**F8**), muestra lo que imprime en la pestaña *Placa* y pone el circuito (`.bit`) en la FPGA o en su flash por JTAG; para esto último usa el Vivado que tengas instalado. Falta probarlo con la placa.
+4. Con la placa, **F8** le manda el programa por el USB de la UART en un par de segundos, y la pestaña *Placa* muestra lo que imprime. El menú *Placa* también pone el circuito (`.bit`) en la FPGA o en su flash, con el Vivado que tengas instalado; eso se hace una vez.
 
 ```c
 #include "misiri.h"
@@ -48,7 +48,7 @@ La aplicación cuenta los mismos ciclos que el circuito. ¿Hiciste algo con MISI
 | Reloj máximo | 56.7 MHz; 59.1 sin punto flotante |
 | Tamaño | 5,021 LUT, el 24 % de la FPGA; 2,464 sin punto flotante |
 | Punto flotante | 33 veces más rápido que calcularlo con instrucciones de enteros, en el ejemplo `mandelbrot` |
-| Comprobado | En simulación, también con las pruebas que publica la organización de RISC-V, y en la placa AX7035B: arranca desde su flash, cuenta en los LEDs, escribe en el display y habla por la UART |
+| Comprobado | En simulación, también con las pruebas que publica la organización de RISC-V, y en la placa AX7035B: arranca desde su flash, cuenta en los LEDs, escribe en el display, habla por la UART y recibe programas por ella |
 
 El reloj y el tamaño son los que da Vivado, después del ruteo, para la FPGA de la placa Alinx AX7035B: una Artix-7 35T.
 
@@ -126,7 +126,7 @@ Puertos de `misiri_soc`:
 
 Parámetros: `IMEM_FILE` es el programa, en hexadecimal; `IMEM_WORDS` y `DMEM_WORDS`, el tamaño de cada memoria en palabras de 32 bits (potencias de 2); `FPU = 0` quita el punto flotante.
 
-En la placa AX7035B lo envuelve [`ax7035b_top`](rtl/board/ax7035b_top.v): le da el reloj de 50 MHz y el botón de reset; pone en el bus externo los cuatro LEDs (`0x20000010`), el display de seis dígitos (`0x20000014`) y una UART a 115200 baudios por el USB de la placa (`CONSOLA` la usa; su estado en `0x20000018` y el byte recibido en `0x2000001C`), y lo conecta con la flash N25Q128 de la placa, la misma de donde la FPGA lee su configuración. Un [`cargador`](rtl/peripherals/cargador.v) escucha la UART: recibe un programa, lo escribe en la memoria de programa y lo arranca, sin Vivado (`MISIRI.exe --cargar COM3 programa.hex`, o *Placa › Cargar el programa por la UART*). Está probado en simulación; falta probarlo en la placa. Sus pines están en [`constrs/AX7035B.xdc`](constrs/AX7035B.xdc).
+En la placa AX7035B lo envuelve [`ax7035b_top`](rtl/board/ax7035b_top.v): le da el reloj de 50 MHz y el botón de reset; pone en el bus externo los cuatro LEDs (`0x20000010`), el display de seis dígitos (`0x20000014`) y una UART a 115200 baudios por el USB de la placa (`CONSOLA` la usa; su estado en `0x20000018` y el byte recibido en `0x2000001C`), y lo conecta con la flash N25Q128 de la placa, la misma de donde la FPGA lee su configuración. Un [`cargador`](rtl/peripherals/cargador.v) escucha la UART: recibe un programa, lo escribe en la memoria de programa y lo arranca, sin Vivado (`MISIRI.exe --cargar COM3 programa.hex`, o **F8** en la aplicación). En la placa, un programa de 64 KiB tarda seis segundos. Sus pines están en [`constrs/AX7035B.xdc`](constrs/AX7035B.xdc).
 
 | Direcciones | Qué hay |
 |---|---|

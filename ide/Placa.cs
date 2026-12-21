@@ -30,8 +30,27 @@ static class Placa
     }
     public const string SIN_PUERTO = "No veo el cable de la placa. Conecta su USB de la UART (el de la placa, no el de JTAG) y vuelve a intentarlo.";
 
-    // null si el programa quedó corriendo en la placa; si no, qué pasó
-    public static string Cargar(string puerto, uint[] programa)
+    // El puerto de la placa, abierto; null y el porqué si no se puede
+    public static SerialPort Abrir(string puerto, out string error)
+    {
+        var p = new SerialPort();
+        error = null;
+        try
+        {
+            p.PortName = puerto; p.BaudRate = 115200; p.ReadTimeout = 2000; p.WriteTimeout = 2000;
+            p.Encoding = Encoding.GetEncoding(28591);    // Cada byte, un carácter
+            p.Open();
+            return p;
+        }
+        catch (UnauthorizedAccessException) { error = "Otro programa tiene abierto " + puerto + " (un monitor serie, por ejemplo). Ciérralo y vuelve a intentarlo."; }
+        catch (Exception e) { if (!(e is IOException || e is ArgumentException)) throw; error = "No existe el puerto " + puerto + ". " + SIN_PUERTO; }
+        p.Dispose();
+        return null;
+    }
+
+    // Manda el programa por un puerto abierto. null si quedó corriendo en la placa; si no, qué pasó. Lo que
+    // el programa imprime después se queda en el puerto, para quien lo lea. `avance` recibe de 0 a 100.
+    public static string Cargar(SerialPort p, uint[] programa, Action<int> avance)
     {
         if (programa.Length == 0 || programa.Length > PALABRAS)
             return "El programa tiene " + programa.Length + " palabras; caben de 1 a " + PALABRAS + ".";
@@ -40,33 +59,31 @@ static class Placa
         Poner(datos, 0, (uint)programa.Length);
         for (int i = 0; i < programa.Length; i++) { Poner(datos, 4 * (i + 1), programa[i]); suma += programa[i]; }
         Poner(datos, datos.Length - 4, suma);
-
-        using (var p = new SerialPort())
+        try
         {
-            try { p.PortName = puerto; p.BaudRate = 115200; p.ReadTimeout = 2000; p.WriteTimeout = 2000; p.Open(); }
-            catch (UnauthorizedAccessException) { return "Otro programa tiene abierto " + puerto + " (un monitor serie, por ejemplo). Ciérralo y vuelve a intentarlo."; }
-            catch (Exception e) { if (!(e is IOException || e is ArgumentException)) throw; return "No existe el puerto " + puerto + ". " + SIN_PUERTO; }
-            try
+            p.ReadTimeout = 2000;
+            p.DiscardInBuffer();
+            p.Write(new byte[] { 0xA5, 0x5A, 0xC3, 0x3C }, 0, 4);
+            if (Esperar(p) != "STRT")
+                return "La placa no contestó en " + p.PortName + ". Revisa que esté encendida, que ese sea su puerto y que tenga el circuito con el cargador (Placa > Grabar un circuito en la flash).";
+            for (int i = 0; i < datos.Length; i += 1024)
             {
-                p.DiscardInBuffer();
-                p.Write(new byte[] { 0xA5, 0x5A, 0xC3, 0x3C }, 0, 4);
-                if (Esperar(p) != "STRT")
-                    return "La placa no contestó en " + puerto + ". Revisa que esté encendida, que ese sea su puerto y que tenga el circuito con el cargador (Placa > Grabar un circuito en la flash).";
-                p.Write(datos, 0, datos.Length);
-                p.ReadTimeout = 2000 + datos.Length / 10;  // 115200 baudios: unos 11,520 bytes por segundo
-                switch (Esperar(p))
-                {
-                    case "RDY": return null;
-                    case "ERR": return "La placa recibió el programa con errores (ERR) y no lo arrancó. Vuelve a intentarlo.";
-                    default: return "La placa dejó de contestar a la mitad de la carga.";
-                }
+                p.Write(datos, i, Math.Min(1024, datos.Length - i));
+                if (avance != null) avance(100 * Math.Max(0, i - p.BytesToWrite) / datos.Length);
             }
-            catch (Exception e)
+            p.ReadTimeout = 2000 + p.BytesToWrite / 10;  // 115200 baudios: unos 11,520 bytes por segundo
+            switch (Esperar(p))
             {
-                // El cable se desconectó con el puerto abierto
-                if (!(e is IOException || e is InvalidOperationException || e is UnauthorizedAccessException)) throw;
-                return "Se perdió la conexión con la placa en " + puerto + " a la mitad de la carga. Revisa el cable y vuelve a intentarlo.";
+                case "RDY": return null;
+                case "ERR": return "La placa recibió el programa con errores (ERR) y no lo arrancó. Vuelve a intentarlo.";
+                default: return "La placa dejó de contestar a la mitad de la carga.";
             }
+        }
+        catch (Exception e)
+        {
+            // El cable se desconectó con el puerto abierto
+            if (!(e is IOException || e is InvalidOperationException || e is UnauthorizedAccessException || e is TimeoutException)) throw;
+            return "Se perdió la conexión con la placa en " + p.PortName + " a la mitad de la carga. Revisa el cable y vuelve a intentarlo.";
         }
     }
 
