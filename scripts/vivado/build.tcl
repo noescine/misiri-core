@@ -6,12 +6,16 @@
 #          -source scripts/vivado/build.tcl -tclargs <modo> [programa.hex]
 #
 # Modos sin proyecto (se pueden usar con la GUI abierta):
-#   check    Elabora el RTL (medio minuto). Falla si hay algún aviso, un puerto que sobre o un
-#            registro con reset asíncrono.
+#   check    Elabora el RTL (medio minuto), con la placa y sin ella. Falla si hay algún aviso, un
+#            puerto que sobre o un registro con reset asíncrono.
 #   sim      Simula todos los testbenches de tb/ con xsim, en build/sim.
 #            Falla si alguno no termina con "RESULTADO: OK".
 #   measure  Rutea el sistema fuera de la placa y dice su reloj máximo y su tamaño, con FPU
 #            y sin ella (diez minutos). Los reportes quedan en build/measure.
+#   cargar   Programa la FPGA por JTAG con el último bitstream de bit (se pierde al apagar).
+#            Con el Hardware Manager de la GUI conectado, el cable está ocupado.
+#   grabar   Graba ese bitstream en la flash de la placa, para que arranque solo al encenderla.
+#            Borra solo los sectores que ocupa (menos de 1 MiB): lo que hay desde FLASH_LIBRE se queda.
 #
 # Modos con proyecto (cerrar antes el proyecto en la GUI):
 #   project  Pone al día rtl/CORE/CORE.xpr con los archivos del repo.
@@ -185,6 +189,16 @@ proc simulate {} {
 # Tampoco acepta un reset asíncrono: si llega en pleno flanco, puede dañar lo que guarda una memoria.
 proc check {} {
     read_verilog [rtl_files]
+    # Primero el top de la placa, que falla con cualquier aviso menos estos, que son a propósito:
+    # de STARTUPE2 solo se usa la entrada del reloj, y WP# y HOLD# de la flash van fijos en 1
+    set_msg_config -id {Synth 8-4446} -string {ax7035b_top.v} -new_severity INFO
+    set_msg_config -id {Synth 8-3917} -string {flash_wp_n} -new_severity INFO
+    set_msg_config -id {Synth 8-3917} -string {flash_hold_n} -new_severity INFO
+    synth_design -rtl -name rtl_placa -top $::TOP_PLACA -part $::PART -generic IMEM_FILE=$::PROGRAMA
+    set placa [expr {[get_msg_config -severity WARNING -count] + [get_msg_config -severity {CRITICAL WARNING} -count]}]
+    puts "== check: avisos de la placa: $placa"
+    if {$placa > 0} { error "$placa avisos en $::TOP_PLACA" }
+    close_design
     synth_design -rtl -name rtl_check -top $::TOP -part $::PART -generic IMEM_FILE=$::PROGRAMA
     set pins [get_pins -of_objects [get_cells -hierarchical -filter {IS_PRIMITIVE == 0}]]
     set loose [filter $pins {IS_CONNECTED == 0 || (IS_TIED == 1 && DIRECTION == OUT)}]
@@ -254,11 +268,62 @@ proc measure {} {
     }
 }
 
+proc abrir_fpga {} {
+    open_hw_manager
+    connect_hw_server -allow_non_jtag
+    if {[catch {open_hw_target}]} { error "no se ve la placa por JTAG: revisa el cable y que esté encendida" }
+    set fpga [lindex [get_hw_devices xc7a35t*] 0]
+    if {$fpga eq ""} { error "el cable contesta pero no hay una xc7a35t" }
+    current_hw_device $fpga
+    return $fpga
+}
+
+proc bitstream {} {
+    set bit [file join $::repo rtl CORE CORE.runs impl_1 $::TOP_PLACA.bit]
+    if {![file exists $bit]} { error "no hay bitstream: corre antes el modo bit" }
+    return $bit
+}
+
+proc cargar {} {
+    set bit [bitstream]
+    set fpga [abrir_fpga]
+    set_property PROGRAM.FILE $bit $fpga
+    program_hw_devices $fpga
+    puts "== Cargado: $bit"
+}
+
+# La flash de la placa es una N25Q128; Vivado la conoce por su sucesora, la MT25QL128 (mismo id y órdenes)
+proc grabar {} {
+    set bit [bitstream]
+    set mcs [file join $::repo build $::TOP_PLACA.mcs]
+    write_cfgmem -force -format mcs -size 16 -interface SPIx4 -loadbit "up 0x0 $bit" -file $mcs
+    set fpga [abrir_fpga]
+    set flash [create_hw_cfgmem -hw_device $fpga [lindex [get_cfgmem_parts {mt25ql128-spi-x1_x2_x4}] 0]]
+    set_property PROGRAM.FILES [list $mcs] $flash
+    set_property PROGRAM.ADDRESS_RANGE {use_file} $flash
+    set_property PROGRAM.UNUSED_PIN_TERMINATION {pull-none} $flash
+    set_property PROGRAM.BLANK_CHECK 0 $flash
+    set_property PROGRAM.ERASE 1 $flash
+    set_property PROGRAM.CFG_PROGRAM 1 $flash
+    set_property PROGRAM.VERIFY 1 $flash
+    set_property PROGRAM.CHECKSUM 0 $flash
+    # Para llegar a la flash, la FPGA se configura antes con un circuito puente de Vivado
+    create_hw_bitstream -hw_device $fpga [get_property PROGRAM.HW_CFGMEM_BITFILE $fpga]
+    program_hw_devices $fpga
+    refresh_hw_device $fpga
+    program_hw_cfgmem -hw_cfgmem $flash
+    # Arranca desde la flash, como al encender
+    boot_hw_device $fpga
+    puts "== Grabado en la flash y arrancado desde ella: $mcs"
+}
+
 proc main {mode} {
     switch -- $mode {
         check   { check }
         sim     { simulate }
         measure { measure }
+        cargar  { cargar }
+        grabar  { grabar }
         project {
             open_synced_project
             puts "\n== project: $::xpr"
@@ -297,7 +362,7 @@ proc main {mode} {
             }
         }
         default {
-            error "Modo desconocido '$mode'. Usa: check | sim | measure | project | synth | impl | bit"
+            error "Modo desconocido '$mode'. Usa: check | sim | measure | cargar | grabar | project | synth | impl | bit"
         }
     }
 }
