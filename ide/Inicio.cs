@@ -2,6 +2,7 @@
 //   MISIRI.exe --compilar programa.c     deja programa.hex junto al archivo
 //   MISIRI.exe --correr   programa.hex   lo simula e imprime lo que escribe
 //   MISIRI.exe --probar   carpeta        corre sw/hex y build/oficiales de una copia del repo
+//   MISIRI.exe --cargar   COM3 programa.hex   lo manda a la placa por el puerto serie y lo arranca
 using System;
 using System.IO;
 using System.Linq;
@@ -40,10 +41,21 @@ static class Inicio
                     return m.Termino && m.Resultado == 0 ? 0 : 1;
                 }
                 case "--probar": return Probar(args[1]);
+                case "--cargar":
+                {
+                    if (args.Length < 3) break;
+                    string error = Placa.Cargar(args[1], Compilador.LeerHex(args[2]));
+                    Console.WriteLine(error ?? "Cargado: corre en la placa");
+                    return error == null ? 0 : 1;
+                }
             }
         }
-        catch (IOException e) { Console.WriteLine(e.Message); return 1; }
-        Console.WriteLine("Uso: MISIRI.exe [--compilar archivo | --correr archivo.hex | --probar carpeta]");
+        catch (Exception e)
+        {
+            if (!(e is IOException || e is UnauthorizedAccessException)) throw;
+            Console.WriteLine(e.Message); return 1;
+        }
+        Console.WriteLine("Uso: MISIRI.exe [--compilar archivo | --correr archivo.hex | --probar carpeta | --cargar COMx archivo.hex]");
         return 1;
     }
 

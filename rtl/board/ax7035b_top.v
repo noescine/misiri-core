@@ -13,6 +13,9 @@
 //   ocupada; 0x2000_0018 dice si está ocupada (bit 0) y si llegó un byte (bit 1); leer
 //   0x2000_001C da el byte y baja el bit 1. Ocupada en 1 hace que la simulación, donde esa
 //   dirección da 0, nunca espere.
+// - El cargador escucha la UART: con la marca A5 5A C3 3C detiene el núcleo, recibe un programa,
+//   lo escribe en imem y lo arranca (protocolo en cargador.v). Mientras carga, la UART es suya y
+//   los LEDs y el display se apagan.
 //   Las demás direcciones del bus contestan 0 y no guardan nada.
 // -----------------------------------------------------------------------------
 module ax7035b_top #(
@@ -69,18 +72,23 @@ module ax7035b_top #(
     wire        en_consola = x_req & (x_addr == 26'd0);
     wire        en_estado  = x_req & (x_addr == 26'd6);
     wire        en_dato    = x_req & (x_addr == 26'd7);
-    wire        ocupada, recibido;
+    wire        ocupada, recibido, llego;
     wire [7:0]  dato_rx;
+    wire        cargando, carga_we, c_enviar;
+    wire [13:0] carga_indice;
+    wire [31:0] carga_dato;
+    wire [7:0]  c_dato;
+    wire        corre = listo & ~cargando;   // Lo que se reinicia con el núcleo
 
     always @(posedge clk_50m) begin
-        if (!listo || !rst_n) leds <= 4'd0;
+        if (!corre || !rst_n) leds <= 4'd0;
         else if (en_leds & x_we[0]) leds <= x_wdata[3:0];
     end
     assign led_n = ~leds;
 
     siete_segmentos u_display (
         .clk      (clk_50m),
-        .rst_n    (rst_n & listo),
+        .rst_n    (rst_n & corre),
         .escribir (en_display & (x_we == 4'b1111)),
         .dato     (x_wdata[29:0]),
         .valor    (display),
@@ -93,18 +101,36 @@ module ax7035b_top #(
         .rst_n    (rst_n & listo),
         .rx       (uart_rx),
         .tx       (uart_tx),
-        .enviar   (en_consola & x_we[0]),
-        .dato_tx  (x_wdata[7:0]),
+        .enviar   (cargando ? c_enviar : en_consola & x_we[0]),
+        .dato_tx  (cargando ? c_dato : x_wdata[7:0]),
         .ocupada  (ocupada),
         .leido    (en_dato & (x_we == 4'd0)),
         .dato_rx  (dato_rx),
-        .recibido (recibido)
+        .recibido (recibido),
+        .llego    (llego)
+    );
+
+    cargador u_cargador (
+        .clk          (clk_50m),
+        .rst_n        (rst_n & listo),
+        .llego        (llego),
+        .byte_rx      (dato_rx),
+        .ocupada      (ocupada),
+        .enviar       (c_enviar),
+        .dato_tx      (c_dato),
+        .cargando     (cargando),
+        .carga_we     (carga_we),
+        .carga_indice (carga_indice),
+        .carga_dato   (carga_dato)
     );
 
     misiri_soc #(.IMEM_FILE(IMEM_FILE)) u_soc (
         .clk         (clk_50m),
-        .rst_n       (rst_n & listo),
+        .rst_n       (rst_n & corre),
         .core_enable (1'b1),
+        .carga_we     (carga_we),
+        .carga_indice (carga_indice),
+        .carga_dato   (carga_dato),
         .irq_vect    (7'd0),
         .irq_ack     (),
         .x_addr      (x_addr),

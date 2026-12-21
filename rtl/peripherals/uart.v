@@ -6,7 +6,7 @@
 // - Mandar: con `enviar` en 1 y la UART libre, sale `dato_tx`. Si está `ocupada`, el byte se pierde:
 //   quien escribe pregunta antes.
 // - Recibir: un byte completo deja su valor en `dato_rx` y sube `recibido` hasta que `leido` lo baja.
-//   Un byte nuevo antes de leer reemplaza al anterior.
+//   Un byte nuevo antes de leer reemplaza al anterior. `llego` dura un ciclo por cada byte, se lea o no.
 // - Un inicio que no dura medio bit, o un byte sin bit de parada, se descartan.
 // -----------------------------------------------------------------------------
 module uart #(
@@ -21,7 +21,8 @@ module uart #(
     output wire       ocupada,
     input  wire       leido,
     output reg  [7:0] dato_rx,
-    output reg        recibido
+    output reg        recibido,
+    output reg        llego
 );
     localparam W = $clog2(CICLOS_BIT);
 
@@ -68,8 +69,10 @@ module uart #(
             entrada  <= 8'd0;
             dato_rx  <= 8'd0;
             recibido <= 1'b0;
+            llego    <= 1'b0;
         end else begin
-            sinc <= {sinc[0], rx};
+            sinc  <= {sinc[0], rx};
+            llego <= 1'b0;
             if (leido) recibido <= 1'b0;
             if (bit_rx == 4'd0) begin
                 if (!linea) begin
@@ -85,6 +88,7 @@ module uart #(
                     if (linea) begin
                         dato_rx  <= entrada;
                         recibido <= 1'b1;
+                        llego    <= 1'b1;
                     end
                 end else begin
                     entrada <= {linea, entrada[7:1]};

@@ -28,6 +28,11 @@ module memory_controller #(
     input  wire        clk,
     input  wire        rst_n,
 
+    // Escritura de imem desde afuera, con el núcleo en reset (el cargador de la placa)
+    input  wire                          carga_we,
+    input  wire [$clog2(IMEM_WORDS)-1:0] carga_indice,
+    input  wire [31:0]                   carga_dato,
+
     // Bus de instrucciones
     input  wire [31:2] i_addr,         // La de la siguiente instrucción
     input  wire        i_req,
@@ -145,6 +150,9 @@ module memory_controller #(
 
     imem #(.WORDS(IMEM_WORDS), .FILE(IMEM_FILE)) u_imem (
         .clk     (clk),
+        .w_en    (carga_we),
+        .w_index (carga_indice),
+        .w_data  (carga_dato),
         .i_en    (i_req),
         .i_index (i_addr[IW+1:2]),
         .i_rdata (imem_instr),

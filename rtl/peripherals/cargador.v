@@ -1,0 +1,131 @@
+`timescale 1ns / 1ps
+// -----------------------------------------------------------------------------
+// cargador: recibe un programa por la UART y lo escribe en imem, sin Vivado. Viene del boceto
+// UART_Controller (su modo de programación), con la marca de fin cambiada por un tamaño y una suma.
+//
+// 1. La PC manda la marca A5 5A C3 3C. El cargador detiene el núcleo en reset y contesta "STRT\r\n".
+// 2. La PC espera esa respuesta y manda el número de palabras (de 1 a WORDS), las palabras y su
+//    suma (módulo 2^32). Cada número va en 4 bytes, del menos significativo al más, como en memoria.
+// 3. Si la suma cuadra, contesta "RDY\r\n" y suelta el núcleo, que empieza en 0. Si no, o si el
+//    número de palabras no cabe, contesta "ERR\r\n" y lo deja detenido hasta otra carga o el botón
+//    de reset.
+// La marca solo se busca entre cargas: dentro de un programa puede aparecer sin problema.
+// -----------------------------------------------------------------------------
+module cargador #(
+    parameter WORDS = 16384
+)(
+    input  wire                     clk,
+    input  wire                     rst_n,
+    input  wire                     llego,          // Llegó un byte por la UART
+    input  wire [7:0]               byte_rx,
+    input  wire                     ocupada,        // La UART está mandando
+    output wire                     enviar,
+    output wire [7:0]               dato_tx,
+    output reg                      cargando,       // Núcleo detenido; la UART es del cargador
+    output reg                      carga_we,
+    output reg  [$clog2(WORDS)-1:0] carga_indice,
+    output reg  [31:0]              carga_dato
+);
+    localparam [31:0] MARCA = 32'hA55AC33C;
+    localparam [1:0]  ESPERA = 2'd0, CUENTA = 2'd1, PALABRAS = 2'd2, SUMA = 2'd3;
+    localparam [1:0]  NADA = 2'd0, STRT = 2'd1, RDY = 2'd2, ERR = 2'd3;
+
+    reg  [1:0]  estado;
+    reg  [31:0] ultimos;                 // Los últimos cuatro bytes; el más nuevo abajo
+    reg  [1:0]  k;                       // Bytes que van de la palabra
+    reg  [$clog2(WORDS):0] faltan;
+    reg  [31:0] suma;
+    reg  [1:0]  mensaje;
+    reg  [2:0]  pos;
+    reg         soltar;                  // Al terminar RDY, soltar el núcleo
+    wire [31:0] palabra = {byte_rx, ultimos[7:0], ultimos[15:8], ultimos[23:16]};
+
+    function [7:0] letra;
+        input [1:0] m;
+        input [2:0] p;
+        case ({m, p})
+            {STRT, 3'd0}: letra = "S";  {STRT, 3'd1}: letra = "T";  {STRT, 3'd2}: letra = "R";
+            {STRT, 3'd3}: letra = "T";  {STRT, 3'd4}: letra = 8'h0D;
+            {RDY,  3'd0}: letra = "R";  {RDY,  3'd1}: letra = "D";  {RDY,  3'd2}: letra = "Y";
+            {RDY,  3'd3}: letra = 8'h0D;
+            {ERR,  3'd0}: letra = "E";  {ERR,  3'd1}: letra = "R";  {ERR,  3'd2}: letra = "R";
+            {ERR,  3'd3}: letra = 8'h0D;
+            default:      letra = 8'h0A;
+        endcase
+    endfunction
+
+    assign enviar  = (mensaje != NADA) & ~ocupada;
+    assign dato_tx = letra(mensaje, pos);
+    wire   ultima  = pos == ((mensaje == STRT) ? 3'd5 : 3'd4);
+
+    always @(posedge clk) begin
+        if (!rst_n) begin
+            estado       <= ESPERA;
+            ultimos      <= 32'd0;
+            k            <= 2'd0;
+            faltan       <= 0;
+            suma         <= 32'd0;
+            mensaje      <= NADA;
+            pos          <= 3'd0;
+            soltar       <= 1'b0;
+            cargando     <= 1'b0;
+            carga_we     <= 1'b0;
+            carga_indice <= 0;
+            carga_dato   <= 32'd0;
+        end else begin
+            carga_we <= 1'b0;
+
+            if (enviar) begin
+                if (ultima) begin
+                    mensaje <= NADA;
+                    pos     <= 3'd0;
+                    if (soltar) begin
+                        soltar   <= 1'b0;
+                        cargando <= 1'b0;
+                    end
+                end else begin
+                    pos <= pos + 3'd1;
+                end
+            end
+
+            if (llego) begin
+                ultimos <= {ultimos[23:0], byte_rx};
+                if (estado == ESPERA) begin
+                    if ({ultimos[23:0], byte_rx} == MARCA) begin
+                        cargando <= 1'b1;
+                        estado   <= CUENTA;
+                        k        <= 2'd0;
+                        mensaje  <= STRT;
+                    end
+                end else begin
+                    k <= k + 2'd1;
+                    if (k == 2'd3) case (estado)
+                        CUENTA:
+                            if (palabra == 32'd0 || palabra > WORDS) begin
+                                estado  <= ESPERA;
+                                mensaje <= ERR;
+                            end else begin
+                                faltan       <= palabra[$clog2(WORDS):0];
+                                carga_indice <= {$clog2(WORDS){1'b1}};   // La primera palabra va a 0
+                                suma         <= 32'd0;
+                                estado       <= PALABRAS;
+                            end
+                        PALABRAS: begin
+                            carga_we     <= 1'b1;
+                            carga_dato   <= palabra;
+                            carga_indice <= carga_indice + 1'b1;
+                            suma         <= suma + palabra;
+                            faltan       <= faltan - 1'b1;
+                            if (faltan == 1) estado <= SUMA;
+                        end
+                        default: begin                                     // SUMA
+                            estado  <= ESPERA;
+                            mensaje <= (palabra == suma) ? RDY : ERR;
+                            soltar  <= palabra == suma;
+                        end
+                    endcase
+                end
+            end
+        end
+    end
+endmodule

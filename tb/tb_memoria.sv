@@ -31,7 +31,7 @@ module tb_memoria;
     wire [31:0] x_rdata = (x_req && x_ready && x_we == 0) ? aparato : 'x;
 
     memory_controller #(.IMEM_WORDS(IMEM), .DMEM_WORDS(DMEM)) dut (
-        .clk(clk), .rst_n(rst_n),
+        .clk(clk), .rst_n(rst_n), .carga_we(1'b0), .carga_indice('0), .carga_dato(32'd0),
         .i_addr(i_addr), .i_req(i_req), .i_rdata(i_rdata), .i_err(i_err), .i_ready(i_ready),
         .d_addr(d_addr), .d_wdata(d_wdata), .d_we(d_we), .d_req(d_req), .d_rdata(d_rdata), .d_err(d_err),
         .d_ready(d_ready),

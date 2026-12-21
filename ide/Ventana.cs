@@ -72,6 +72,7 @@ class Ventana : Form
         quietos.Add(Opcion(mPrograma, "&Paso: una instrucción", Keys.F10, delegate { Paso(); }));
         activos.Add(Opcion(mPrograma, "&Detener", Keys.Shift | Keys.F5, delegate { detener = true; }));
         mPrograma.DropDownItems.Add(new ToolStripSeparator());
+        quietos.Add(Opcion(mPrograma, "Cargar en la &placa...", Keys.F8, delegate { CargarEnPlaca(); }));
         quietos.Add(Opcion(mPrograma, "Elegir c&ompilador...", Keys.None, delegate { ElegirCompilador(); }));
 
         foreach (string n in Compilador.Ejemplos())
@@ -89,6 +90,7 @@ class Ventana : Form
         activos.Add(Boton(barra, "Detener", delegate { detener = true; }));
         barra.Items.Add(new ToolStripSeparator());
         quietos.Add(Boton(barra, "Exportar .hex", delegate { Exportar(); }));
+        quietos.Add(Boton(barra, "Cargar en la placa  F8", delegate { CargarEnPlaca(); }));
 
         mensajes.Font = consola.Font;
         mensajes.DoubleClick += delegate { IrAlError(); };
@@ -177,6 +179,45 @@ class Ventana : Form
             if (d.ShowDialog(this) != DialogResult.OK) return;
             try { File.WriteAllText(d.FileName, compilado.Hex); estado.Text = "Guardado: " + d.FileName; }
             catch (Exception e) { if (!(e is IOException || e is UnauthorizedAccessException)) throw; Error(e.Message); }
+        }
+    }
+    // shortcut: la ventana se queda quieta mientras carga (hasta 6 s con 64 KiB); si molesta, pasarlo a un hilo
+    void CargarEnPlaca()
+    {
+        if (!Compilar()) return;
+        string puerto = ElegirPuerto();
+        if (puerto == null) return;
+        Cursor = Cursors.WaitCursor; estado.Text = "Cargando en la placa por " + puerto + "..."; Refresh();
+        string error;
+        try { error = Placa.Cargar(puerto, compilado.Palabras); }
+        catch (Exception e)
+        {
+            if (!(e is IOException || e is UnauthorizedAccessException || e is InvalidOperationException)) throw;
+            error = e.Message;
+        }
+        finally { Cursor = Cursors.Default; }
+        if (error == null) estado.Text = "Corre en la placa (" + puerto + ")";
+        else { estado.Text = ""; Error(error); }
+    }
+    string puertoPlaca;
+    string ElegirPuerto()
+    {
+        string[] puertos = Placa.Puertos();
+        if (puertos.Length == 0) { Error("No hay puertos serie. Conecta el cable USB de la UART de la placa."); return null; }
+        using (var f = new Form { Text = "Cargar en la placa", FormBorderStyle = FormBorderStyle.FixedDialog, MinimizeBox = false,
+                                  MaximizeBox = false, ShowInTaskbar = false, StartPosition = FormStartPosition.CenterParent,
+                                  ClientSize = new Size(280, 104) })
+        {
+            var texto = new Label { Text = "&Puerto serie de la placa:", Left = 12, Top = 12, AutoSize = true };
+            var lista = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList, Left = 12, Top = 34, Width = 256 };
+            lista.Items.AddRange(puertos);
+            lista.SelectedIndex = Math.Max(0, Array.IndexOf(puertos, puertoPlaca));
+            var ok = new Button { Text = "Cargar", DialogResult = DialogResult.OK, Left = 112, Top = 68 };
+            var no = new Button { Text = "Cancelar", DialogResult = DialogResult.Cancel, Left = 193, Top = 68 };
+            f.Controls.AddRange(new Control[] { texto, lista, ok, no });
+            f.AcceptButton = ok; f.CancelButton = no;
+            if (f.ShowDialog(this) != DialogResult.OK) return null;
+            return puertoPlaca = (string)lista.SelectedItem;
         }
     }
     void Error(string texto) { MessageBox.Show(this, texto, "MISIRI", MessageBoxButtons.OK, MessageBoxIcon.Warning); }

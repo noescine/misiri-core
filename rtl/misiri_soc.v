@@ -15,6 +15,11 @@ module misiri_soc #(
     input  wire        rst_n,
     input  wire        core_enable,
 
+    // Escribir una palabra de imem. Solo con rst_n en 0: así la usa el cargador de la placa
+    input  wire                          carga_we,
+    input  wire [$clog2(IMEM_WORDS)-1:0] carga_indice,
+    input  wire [31:0]                   carga_dato,
+
     input  wire [7:1]  irq_vect,           // La línea 0 es la del temporizador
     output wire [7:1]  irq_ack,
 
@@ -75,6 +80,9 @@ module misiri_soc #(
     ) u_memory_controller (
         .clk     (clk),
         .rst_n   (rst_core_n),
+        .carga_we     (carga_we),
+        .carga_indice (carga_indice),
+        .carga_dato   (carga_dato),
         .i_addr  (i_addr),
         .i_req   (i_req),
         .i_rdata (i_rdata),

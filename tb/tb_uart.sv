@@ -3,23 +3,25 @@
 // -----------------------------------------------------------------------------
 // tb_uart: la UART con su salida conectada a su entrada. Comprueba la duración de cada bit, que
 // los bytes vuelven iguales, el aviso de "llegó un byte" y que lo baja la lectura, y que descarta
-// un pulso corto en la entrada y un byte sin bit de parada.
+// un pulso corto en la entrada y un byte sin bit de parada. `llego` dura un ciclo por byte.
 // -----------------------------------------------------------------------------
 module tb_uart;
     localparam BIT = 434;                     // 115200 baudios a 50 MHz
     reg        clk = 0, rst_n = 0;
     reg        enviar = 0, leido = 0, a_mano = 0, rx_mano = 1;
     reg  [7:0] dato_tx = 0;
-    wire       tx, ocupada, recibido;
+    wire       tx, ocupada, recibido, llego;
+    int        llegadas = 0;
     wire [7:0] dato_rx;
     int        malos = 0;
     byte       lista[] = '{8'h00, 8'hFF, 8'hA5, 8'h0A};
     always #10 clk = ~clk;
+    always @(posedge clk) if (llego) llegadas++;
 
     uart #(.CICLOS_BIT(BIT)) dut (
         .clk(clk), .rst_n(rst_n), .rx(a_mano ? rx_mano : tx), .tx(tx),
         .enviar(enviar), .dato_tx(dato_tx), .ocupada(ocupada),
-        .leido(leido), .dato_rx(dato_rx), .recibido(recibido)
+        .leido(leido), .dato_rx(dato_rx), .recibido(recibido), .llego(llego)
     );
 
     task automatic revisar(bit bien, string que);
@@ -83,6 +85,7 @@ module tb_uart;
         a_mano_byte(8'hC3, 1);
         esperar_byte(8'hC3, "a mano 0xC3 después del byte malo");
 
+        revisar(llegadas == 6, $sformatf("llego subió %0d veces, no 6", llegadas));
         if (malos == 0) $display("RESULTADO: OK");
         else            $display("RESULTADO: FALLA (%0d)", malos);
         $finish;
