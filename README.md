@@ -48,6 +48,7 @@ La aplicación cuenta los mismos ciclos que el circuito. ¿Hiciste algo con MISI
 | Reloj máximo | 56.7 MHz; 59.1 sin punto flotante |
 | Tamaño | 5,021 LUT, el 24 % de la FPGA; 2,464 sin punto flotante |
 | Punto flotante | 33 veces más rápido que calcularlo con instrucciones de enteros, en el ejemplo `mandelbrot` |
+| Cálculo, a 50 MHz | 1,000 dígitos de π en 1.6 s y 3,000 en 13.9 s; una matriz de 64 × 64 por otra en 37 ms, a 7.1 ciclos por multiplicación con enteros o con flotantes; un hash SHA-256 cada 5,206 ciclos; una generación del juego de la vida de 40 × 20 en 28,625 ciclos. Son los ejemplos `pi`, `matrices`, `sha256` y `vida` |
 | Comprobado | En simulación, también con las pruebas que publica la organización de RISC-V, y en la placa AX7035B: arranca desde su flash, cuenta en los LEDs, escribe en el display, habla por la UART y recibe programas por ella |
 
 El reloj y el tamaño son los que da Vivado, después del ruteo, para la FPGA de la placa Alinx AX7035B: una Artix-7 35T.
@@ -126,7 +127,7 @@ Puertos de `misiri_soc`:
 
 Parámetros: `IMEM_FILE` es el programa, en hexadecimal; `IMEM_WORDS` y `DMEM_WORDS`, el tamaño de cada memoria en palabras de 32 bits (potencias de 2); `FPU = 0` quita el punto flotante.
 
-En la placa AX7035B lo envuelve [`ax7035b_top`](rtl/board/ax7035b_top.v): le da el reloj de 50 MHz y el botón de reset; pone en el bus externo los cuatro LEDs (`0x20000010`), el display de seis dígitos (`0x20000014`) y una UART a 115200 baudios por el USB de la placa (`CONSOLA` la usa; su estado en `0x20000018` y el byte recibido en `0x2000001C`), y lo conecta con una flash SPI externa en el conector J10; la de configuración de la FPGA no se toca. Un [`cargador`](rtl/peripherals/cargador.v) escucha la UART: recibe un programa, lo escribe en la memoria de programa y lo arranca, sin Vivado (`MISIRI.exe --cargar COM3 programa.hex`, o **F8** en la aplicación). En la placa, un programa de 64 KiB tarda seis segundos. Al encender, [`arranque`](rtl/peripherals/arranque.v) carga el programa guardado en la flash externa, si hay uno bien guardado. Sus pines están en [`constrs/AX7035B.xdc`](constrs/AX7035B.xdc).
+En la placa AX7035B lo envuelve [`ax7035b_top`](rtl/board/ax7035b_top.v): le da el reloj de 50 MHz y el botón de reset; pone en el bus externo los cuatro LEDs (`0x20000010`), el display de seis dígitos (`0x20000014`) y una UART a 921600 baudios por el USB de la placa (`CONSOLA` la usa; su estado en `0x20000018` y el byte recibido en `0x2000001C`), y lo conecta con una flash SPI externa en el conector J10; la de configuración de la FPGA no se toca. Un [`cargador`](rtl/peripherals/cargador.v) escucha la UART: recibe un programa, lo escribe en la memoria de programa y lo arranca, sin Vivado (`MISIRI.exe --cargar COM3 programa.hex`, o **F8** en la aplicación). En la placa, un programa de 64 KiB tarda seis segundos. Al encender, [`arranque`](rtl/peripherals/arranque.v) carga el programa guardado en la flash externa, si hay uno bien guardado. Sus pines están en [`constrs/AX7035B.xdc`](constrs/AX7035B.xdc).
 
 | Direcciones | Qué hay |
 |---|---|
@@ -189,7 +190,7 @@ Cada prueba compara el RTL con un modelo de referencia escrito aparte, salvo `tb
 | `tb_isa_sin_fpu` | Lo mismo, en la versión sin punto flotante | 120,000 instrucciones |
 | `tb_fpu` | Cada operación de punto flotante, con los cinco redondeos | 132,000 casos |
 | `tb_memoria` | El controlador, la flash y el temporizador, con los dos buses trabajando a la vez y accesos que se abandonan | 400,000 ciclos; en 29,969 se escribió un dato y se cargó una instrucción |
-| `tb_programas` | Once programas completos: el resultado, y que los ciclos sean la suma de lo que tarda cada instrucción más las esperas | 133,716 ciclos |
+| `tb_programas` | Doce programas completos: el resultado, y que los ciclos sean la suma de lo que tarda cada instrucción más las esperas | 214,507 ciclos |
 | `tb_placa` | El sistema en la placa: la flash queda libre mientras arranca; el programa de prueba muestra la flash en el display y la escribe por la UART, prende los LEDs y regresa lo que le llega; el botón de reset los apaga; un programa nuevo llega por la UART y corre, y con la suma mala no arranca | `placa.hex` |
 | `tb_uart` | La UART con su salida en su entrada: la duración de cada bit, los bytes de ida y vuelta, y que descarta el ruido y los bytes sin bit de parada | 5 bytes y 2 malos |
 | `tb_oficiales` | [`riscv-tests`](https://github.com/riscv-software-src/riscv-tests), de la organización de RISC-V | 73 pruebas: todas las que aplican |

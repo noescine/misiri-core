@@ -13,7 +13,7 @@
 
 // Una placa con su flash, y lo que sale por su UART
 module banco #(parameter int CASO = 0);
-    localparam BIT = 434;
+    localparam BIT = 54;
     reg        clk = 0, rst_n = 1;
     wire       uart_tx, cs_n, sck, mosi, miso, qspi_cs_n;
     wire [3:0] led_n;

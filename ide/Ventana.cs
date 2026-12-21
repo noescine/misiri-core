@@ -46,6 +46,7 @@ class Ventana : Form
     Thread hilo;
     volatile bool detener;
     int mostrado;                                        // Cuánto de la consola ya se ve
+    int inicio;                                          // Dónde empieza en la consola lo que imprime el programa
 
     readonly ComboBox puertos = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList, Width = 110 };
     readonly Button conectar = new Button { Text = "Conectar", AutoSize = true };
@@ -224,7 +225,7 @@ class Ventana : Form
         var arriba = new FlowLayoutPanel { Dock = DockStyle.Top, AutoSize = true, WrapContents = false, Padding = new Padding(0, 0, 0, 4) };
         arriba.Controls.Add(new Label { Text = "Puerto serie:", AutoSize = true, Margin = new Padding(0, 7, 4, 0) });
         arriba.Controls.Add(puertos); arriba.Controls.Add(conectar);
-        arriba.Controls.Add(new Label { Text = "115200 8N1. Lo que escribas abajo se manda al dar Enter.", AutoSize = true,
+        arriba.Controls.Add(new Label { Text = "921600 8N1. Lo que escribas abajo se manda al dar Enter.", AutoSize = true,
                                         ForeColor = Color.Gray, Margin = new Padding(8, 7, 0, 0) });
         puertos.DropDown += delegate { ListarPuertos(); };
         conectar.Click += delegate { if (serie == null) Conectar(); else Desconectar(); };
@@ -277,6 +278,8 @@ class Ventana : Form
     void Mostrar(string t)
     {
         if (monitor.TextLength > 200000) monitor.Text = monitor.Text.Substring(100000);    // Que no crezca sin fin
+        int f = t.LastIndexOf('\f');                       // Como en la consola: \f borra lo anterior
+        if (f >= 0) { monitor.Clear(); t = t.Substring(f + 1); }
         monitor.AppendText(t.Replace("\r", "").Replace("\n", "\r\n"));
     }
 
@@ -428,7 +431,8 @@ class Ventana : Form
         }
         compilado = c;
         listado.Text = c.Listado.Replace("\r", "").Replace("\n", "\r\n");
-        estado.Text = string.Format("Compilado: {0:N0} bytes de 65,536, {1}", c.Palabras.Length * 4, cuenta);
+        estado.Text = string.Format("Compilado: ROM {0:N0} de 65,536 bytes, RAM {1:N0} de 65,536 más la pila, {2}",
+                                    c.Palabras.Length * 4, c.Ram, cuenta);
         Decir(estado.Text + (avisos == 0 ? "" : ". Doble clic en un aviso lleva a su renglón."));
         Preparar();
         return true;
@@ -487,6 +491,7 @@ class Ventana : Form
         if (!Compilar()) return;
         pestanas.SelectedIndex = 0;
         Decir("SIMULACIÓN en la PC, no en la placa: cuenta los mismos ciclos que el circuito");
+        inicio = consola.TextLength;
         detener = false;
         hilo = new Thread(delegate() { while (!detener && !maquina.Termino) for (int k = 0; k < 10000 && !maquina.Termino; k++) maquina.Ciclo(); }) { IsBackground = true };
         Corriendo(true);
@@ -499,14 +504,23 @@ class Ventana : Form
         lock (maquina.Consola)
         {
             // Solo se muestra el final de lo que no cabe: un ciclo infinito imprimiría sin parar
-            if (maquina.Consola.Length - mostrado > 200000) { mostrado = maquina.Consola.Length - 100000; consola.Clear(); }
+            if (maquina.Consola.Length - mostrado > 200000) { mostrado = maquina.Consola.Length - 100000; consola.Clear(); inicio = 0; }
             nuevo = maquina.Consola.ToString(mostrado, maquina.Consola.Length - mostrado);
             mostrado = maquina.Consola.Length;
             if (mostrado > 4000000) { maquina.Consola.Clear(); mostrado = 0; }
         }
         if (nuevo != "")
         {
-            if (consola.TextLength > 400000) consola.Clear();
+            if (consola.TextLength > 400000) { consola.Clear(); inicio = 0; }
+            int f = nuevo.LastIndexOf('\f');               // \f borra lo que lleva impreso el programa: así se anima
+            if (f >= 0)
+            {
+                consola.Select(inicio, consola.TextLength - inicio);
+                consola.ReadOnly = false;                    // Si no, no deja borrar
+                consola.SelectedText = "";
+                consola.ReadOnly = true;
+                nuevo = nuevo.Substring(f + 1);
+            }
             Pintar(nuevo, Color.Black);
         }
         string cuenta = string.Format("{0:N0} ciclos ({1} en la placa), {2:N0} instrucciones, {3:N0} ciclos de espera",

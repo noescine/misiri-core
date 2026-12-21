@@ -112,7 +112,8 @@ static class Inicio
         foreach (string hex in Directory.GetFiles(Path.Combine(repo, @"sw\hex"), "*.hex").OrderBy(x => x))
         {
             if (Path.GetFileNameWithoutExtension(hex) == "placa") continue;     // Es para la placa: no termina
-            Correr(Cargar(hex, m), 1000000);
+            Cargar(hex, m).Mandar(new byte[] { 13, 10 });       // Un Enter, para los que preguntan algo: toman lo de siempre
+            Correr(m, 2000000000);
             bool bien = m.Termino && m.Resultado == 0;
             if (!bien) malos++;
             Console.WriteLine("{0,9}  {1,9}  {2,7}  {3,7}  {4}  {5}", m.Ciclos, m.Instrucciones, m.Trampas, m.Esperas,

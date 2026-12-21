@@ -24,6 +24,13 @@ void imprimir_hex(u32 n) {
     for (int k = 28; k >= 0; k -= 4) imprimir_car("0123456789abcdef"[n >> k & 15]);
 }
 
+// Una cifra por cada 4 bits. Siempre seis vueltas: tarda lo mismo con cualquier n
+u32 bcd(u32 n) {
+    u32 r = 0;
+    for (int k = 0; k < 24; k += 4) { r |= n % 10 << k; n /= 10; }
+    return r;
+}
+
 // ---- Flash. Cada orden va con el chip seleccionado de principio a fin
 static u32 spi(u32 byte) {
     SPI_BYTE = byte;

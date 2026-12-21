@@ -10,7 +10,7 @@
 // -----------------------------------------------------------------------------
 
 module tb_placa;
-    localparam BIT = 434;                     // 115200 baudios a 50 MHz
+    localparam BIT = 54;                      // 921600 baudios a 50 MHz
     reg        clk = 0, rst_n = 1, uart_rx = 1;
     wire       uart_tx;
     string     texto = "";                    // Lo que ha salido por la UART
@@ -143,6 +143,7 @@ module tb_placa;
         cargar(0);
         esperar_final("STRT\015\nRDY\015\n", 80 * BIT);
         revisar_display("123456", "el programa cargado no escribió en el display");
+        revisar(!dut.recibido, "el último byte de la trama quedó como recibido: el programa cargado lo leería");
         // Una carga que se corta a la mitad (se desconectó el cable): el cargador no se queda esperando
         texto = "";
         mandar_palabra(32'h3CC35AA5);

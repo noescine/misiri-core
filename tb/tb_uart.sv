@@ -6,7 +6,7 @@
 // un pulso corto en la entrada y un byte sin bit de parada. `llego` dura un ciclo por byte.
 // -----------------------------------------------------------------------------
 module tb_uart;
-    localparam BIT = 434;                     // 115200 baudios a 50 MHz
+    localparam BIT = 54;                      // 921600 baudios a 50 MHz
     reg        clk = 0, rst_n = 0;
     reg        enviar = 0, leido = 0, a_mano = 0, rx_mano = 1;
     reg  [7:0] dato_tx = 0;
