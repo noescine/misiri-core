@@ -1,5 +1,8 @@
 // Maquina: simulador de misiri_soc, exacto en ciclos. Avanza de uno en uno, igual que el circuito.
+// En el bus externo tiene lo de las pruebas (consola, fin, líneas, azar) y lo de la placa (LEDs,
+// display y la UART, que aquí manda al instante).
 using System;
+using System.Collections.Generic;
 using System.Text;
 
 class Maquina
@@ -38,6 +41,15 @@ class Maquina
     byte lineas;
     Random azar = new Random(1);
 
+    // ---- Lo de la placa
+    uint leds, display;
+    bool escrito;                                        // El display muestra guiones hasta que se escribe
+    readonly Queue<byte> entrada = new Queue<byte>();   // Lo que mandó la persona y no ha llegado
+    byte recibido;
+    bool llego;
+    long otroByte;                                       // Ciclo en que puede llegar el siguiente
+    const int BYTE_UART = 4340;                          // 10 bits de 434 ciclos: 115200 baudios a 50 MHz
+
     // ---- Lo que pasó en el ciclo
     bool iReq, espera;
     byte ack;
@@ -51,6 +63,24 @@ class Maquina
         Ciclos = Instrucciones = Trampas = Esperas = 0; Termino = false; Resultado = 0; lineas = 0;
         Chip.Seleccionar(false, 0);
         lock (Consola) Consola.Clear();
+        leds = display = 0; escrito = llego = false; recibido = 0; otroByte = 0;
+        lock (entrada) entrada.Clear();
+    }
+
+    // Lo que la persona manda por la UART. Llega de a un byte, al ritmo de la placa
+    public void Mandar(byte[] bytes) { lock (entrada) foreach (byte b in bytes) entrada.Enqueue(b); }
+
+    // Los LEDs (del 4 al 1) y el display como se ven en la placa; vacío si el programa no los usó
+    public string Placa()
+    {
+        if (leds == 0 && !escrito) return "";
+        var s = new StringBuilder("LEDS " + Convert.ToString(leds, 2).PadLeft(4, '0') + "   DISPLAY ");
+        for (int k = 5; k >= 0; k--)
+        {
+            s.Append(escrito ? "0123456789AbCdEF"[(int)(display >> 4 * k & 15)] : '-');
+            if ((display >> 24 + k & 1) != 0) s.Append('.');
+        }
+        return s.ToString();
     }
 
     public void Ciclo()
@@ -82,6 +112,11 @@ class Maquina
         {
             timerIrq &= (ack & 1) == 0;
             if (periodo != 0 && ++cuenta == periodo) { cuenta = 0; timerIrq = true; }
+        }
+        if (Ciclos >= otroByte)                          // Si no se leyó el anterior, el nuevo lo pisa, como en la placa
+        {
+            otroByte = Ciclos + BYTE_UART;
+            lock (entrada) if (entrada.Count > 0) { recibido = entrada.Dequeue(); llego = true; }
         }
         Ciclos++;
     }
@@ -377,8 +412,15 @@ class Maquina
             case 0: if (dir >= 0x10000) return ERROR; w = Rom[dir >> 2]; return LISTO;
             case 1: if (dir >= 0x10010000) return ERROR; w = Ram[dir >> 2 & 0x3FFF]; return LISTO;
             case 2:
-                if ((dir & 0x0FFFFFFC) == 8) w = lineas;                  // Las demás direcciones dan 0, como en las pruebas
-                else if ((dir & 0x0FFFFFFC) == 12) w = (uint)azar.Next(1 << 16) << 16 | (uint)azar.Next(1 << 16);
+                switch ((dir & 0x0FFFFFFF) >> 2)                         // Las demás direcciones dan 0
+                {
+                    case 2: w = lineas; break;
+                    case 3: w = (uint)azar.Next(1 << 16) << 16 | (uint)azar.Next(1 << 16); break;
+                    case 4: w = leds; break;
+                    case 5: w = display; break;
+                    case 6: w = llego ? 2u : 0; break;                   // El bit 0 queda en 0: aquí la UART manda al instante
+                    case 7: w = recibido; llego = false; break;
+                }
                 return LISTO;
             case 3:
                 if (dir >> 24 != 0x30 || elegido) return ERROR;
@@ -419,6 +461,8 @@ class Maquina
                     case 0: lock (Consola) Consola.Append((char)(dato & 0xFF)); break;
                     case 1: Termino = true; Resultado = dato; break;
                     case 2: lineas |= (byte)(dato & 0xFE); break;
+                    case 4: if ((dir & 3) == 0) leds = dato & 0xF; break;              // Como en la placa: con el byte 0
+                    case 5: if (tam == 2) { display = dato & 0x3FFFFFFF; escrito = true; } break;   // Y solo con sw
                 }
                 return LISTO;
             case 4:

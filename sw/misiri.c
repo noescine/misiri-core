@@ -6,6 +6,11 @@ void imprimir_car(char c) {
     CONSOLA = (u8)c;
 }
 
+char leer_car(void) {
+    while (!(UART_ESTADO & 2)) {}
+    return UART_DATO;
+}
+
 void imprimir(const char *texto) {
     while (*texto) imprimir_car(*texto++);
 }

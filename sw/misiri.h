@@ -46,6 +46,7 @@ void fin(u32 resultado) __attribute__((noreturn));
 #define COMPROBAR(bien) do { if (!(bien)) fin(__LINE__); } while (0)
 
 void imprimir_car(char c);                            // En la placa, espera a que la UART esté libre
+char leer_car(void);                                  // Espera a que llegue un byte por la UART
 void imprimir(const char *texto);
 void imprimir_num(u32 n);
 void imprimir_hex(u32 n);

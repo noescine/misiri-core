@@ -1,5 +1,6 @@
 // Ventana: el editor, la consola y los botones. El simulador corre en otro hilo y la ventana lo
-// mira varias veces por segundo. La pestaña Placa es el monitor del puerto serie de la placa.
+// mira varias veces por segundo. Lo que se escribe bajo la consola le llega al programa por la
+// UART, como en la placa. La pestaña Placa es el monitor del puerto serie de la placa.
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
@@ -28,6 +29,9 @@ class Ventana : Form
     readonly ListBox mensajes = new ListBox { Dock = DockStyle.Fill, BorderStyle = BorderStyle.None, HorizontalScrollbar = true };
     readonly ToolStripStatusLabel estado = new ToolStripStatusLabel("Listo") { Spring = true, TextAlign = ContentAlignment.MiddleLeft };
     readonly ToolStripStatusLabel cursor = new ToolStripStatusLabel();
+    readonly ToolStripStatusLabel luces = new ToolStripStatusLabel();    // Los LEDs y el display del programa
+    readonly TextBox entrada = new TextBox { Dock = DockStyle.Bottom, Font = new Font("Consolas", 10) };
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern IntPtr SendMessage(IntPtr h, int msg, IntPtr w, string l);
     readonly System.Windows.Forms.Timer reloj = new System.Windows.Forms.Timer { Interval = 100 };
     readonly List<ToolStripItem> quietos = new List<ToolStripItem>();    // Se apagan mientras corre
     readonly List<ToolStripItem> activos = new List<ToolStripItem>();    // Se prenden mientras corre
@@ -113,7 +117,17 @@ class Ventana : Form
 
         mensajes.Font = consola.Font;
         mensajes.DoubleClick += delegate { IrAlError(); };
-        Pestana("Consola", consola); Pestana("Mensajes", mensajes); Pestana("Registros", registros); Pestana("Instrucciones", listado);
+        entrada.HandleCreated += delegate { SendMessage(entrada.Handle, 0x1501, (IntPtr)1, "Lo que escribas aquí le llega al programa por la UART al dar Enter"); };
+        entrada.KeyDown += (s, e) =>
+        {
+            if (e.KeyCode != Keys.Enter) return;
+            e.SuppressKeyPress = true;
+            maquina.Mandar(Encoding.GetEncoding(28591).GetBytes(entrada.Text + "\r\n"));    // Como la pestaña Placa
+            entrada.Clear();
+        };
+        var pConsola = new Panel { Dock = DockStyle.Fill };
+        pConsola.Controls.Add(consola); pConsola.Controls.Add(entrada);    // El primero llena lo que deja el otro
+        Pestana("Consola", pConsola); Pestana("Mensajes", mensajes); Pestana("Registros", registros); Pestana("Instrucciones", listado);
         pPlaca = Pestana("Placa", MonitorSerie());
 
         var division = new SplitContainer { Dock = DockStyle.Fill, Orientation = Orientation.Horizontal, SplitterWidth = 6, Size = ClientSize };
@@ -121,7 +135,7 @@ class Ventana : Form
         division.SplitterDistance = 390;
         division.FixedPanel = FixedPanel.Panel2;
         var pie = new StatusStrip();
-        pie.Items.Add(estado); pie.Items.Add(cursor);
+        pie.Items.Add(estado); pie.Items.Add(luces); pie.Items.Add(cursor);
         Controls.Add(division); Controls.Add(barra); Controls.Add(menu); Controls.Add(pie);
         MainMenuStrip = menu;
 
@@ -408,7 +422,7 @@ class Ventana : Form
     }
 
     // ---------------------------------------------------------------- Ejecutar
-    void Limpiar() { consola.Clear(); registros.Clear(); mostrado = 0; }
+    void Limpiar() { consola.Clear(); registros.Clear(); luces.Text = ""; mostrado = 0; }
     void Preparar()
     {
         Array.Clear(maquina.Rom, 0, maquina.Rom.Length);
@@ -474,6 +488,7 @@ class Ventana : Form
                                       maquina.Ciclos, Tiempo(maquina.Ciclos), maquina.Instrucciones, maquina.Esperas);
         estado.Text = (!acabo ? "Corriendo: " : !maquina.Termino ? "Detenido: " : maquina.Resultado == 0 ? "Terminó bien: " :
                        Final(maquina.Resultado) + ": ") + cuenta;
+        luces.Text = maquina.Placa();
         if (!acabo) return;
         if (reloj.Enabled) Corriendo(false);
         MostrarRegistros();
