@@ -268,15 +268,7 @@ proc measure {} {
     }
 }
 
-proc abrir_fpga {} {
-    open_hw_manager
-    connect_hw_server -allow_non_jtag
-    if {[catch {open_hw_target}]} { error "no se ve la placa por JTAG: revisa el cable y que esté encendida" }
-    set fpga [lindex [get_hw_devices xc7a35t*] 0]
-    if {$fpga eq ""} { error "el cable contesta pero no hay una xc7a35t" }
-    current_hw_device $fpga
-    return $fpga
-}
+source [file join [file dirname [info script]] placa.tcl]
 
 proc bitstream {} {
     set bit [file join $::repo rtl CORE CORE.runs impl_1 $::TOP_PLACA.bit]
@@ -284,46 +276,13 @@ proc bitstream {} {
     return $bit
 }
 
-proc cargar {} {
-    set bit [bitstream]
-    set fpga [abrir_fpga]
-    set_property PROGRAM.FILE $bit $fpga
-    program_hw_devices $fpga
-    puts "== Cargado: $bit"
-}
-
-# La flash de la placa es una N25Q128; Vivado la conoce por su sucesora, la MT25QL128 (mismo id y órdenes)
-proc grabar {} {
-    set bit [bitstream]
-    set mcs [file join $::repo build $::TOP_PLACA.mcs]
-    write_cfgmem -force -format mcs -size 16 -interface SPIx4 -loadbit "up 0x0 $bit" -file $mcs
-    set fpga [abrir_fpga]
-    set flash [create_hw_cfgmem -hw_device $fpga [lindex [get_cfgmem_parts {mt25ql128-spi-x1_x2_x4}] 0]]
-    set_property PROGRAM.FILES [list $mcs] $flash
-    set_property PROGRAM.ADDRESS_RANGE {use_file} $flash
-    set_property PROGRAM.UNUSED_PIN_TERMINATION {pull-none} $flash
-    set_property PROGRAM.BLANK_CHECK 0 $flash
-    set_property PROGRAM.ERASE 1 $flash
-    set_property PROGRAM.CFG_PROGRAM 1 $flash
-    set_property PROGRAM.VERIFY 1 $flash
-    set_property PROGRAM.CHECKSUM 0 $flash
-    # Para llegar a la flash, la FPGA se configura antes con un circuito puente de Vivado
-    create_hw_bitstream -hw_device $fpga [get_property PROGRAM.HW_CFGMEM_BITFILE $fpga]
-    program_hw_devices $fpga
-    refresh_hw_device $fpga
-    program_hw_cfgmem -hw_cfgmem $flash
-    # Arranca desde la flash, como al encender
-    boot_hw_device $fpga
-    puts "== Grabado en la flash y arrancado desde ella: $mcs"
-}
-
 proc main {mode} {
     switch -- $mode {
         check   { check }
         sim     { simulate }
         measure { measure }
-        cargar  { cargar }
-        grabar  { grabar }
+        cargar  { placa_cargar [bitstream] }
+        grabar  { placa_grabar [bitstream] [file join $::repo build $::TOP_PLACA.mcs] }
         project {
             open_synced_project
             puts "\n== project: $::xpr"

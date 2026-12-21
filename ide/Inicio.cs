@@ -3,6 +3,8 @@
 //   MISIRI.exe --correr   programa.hex   lo simula e imprime lo que escribe
 //   MISIRI.exe --probar   carpeta        corre sw/hex y build/oficiales de una copia del repo
 //   MISIRI.exe --cargar   COM3 programa.hex   lo manda a la placa por el puerto serie y lo arranca
+//   MISIRI.exe --jtag     circuito.bit   pone el circuito en la FPGA (necesita Vivado)
+//   MISIRI.exe --flash    circuito.bit   lo graba en la flash de la placa, para que arranque solo
 using System;
 using System.IO;
 using System.Linq;
@@ -48,6 +50,13 @@ static class Inicio
                     Console.WriteLine(error ?? "Cargado: corre en la placa");
                     return error == null ? 0 : 1;
                 }
+                case "--jtag":
+                case "--flash":
+                {
+                    string error = Placa.Circuito(Path.GetFullPath(args[1]), args[0] == "--flash", Console.WriteLine);
+                    Console.WriteLine(error ?? "Listo");
+                    return error == null ? 0 : 1;
+                }
             }
         }
         catch (Exception e)
@@ -55,7 +64,7 @@ static class Inicio
             if (!(e is IOException || e is UnauthorizedAccessException)) throw;
             Console.WriteLine(e.Message); return 1;
         }
-        Console.WriteLine("Uso: MISIRI.exe [--compilar archivo | --correr archivo.hex | --probar carpeta | --cargar COMx archivo.hex]");
+        Console.WriteLine("Uso: MISIRI.exe [--compilar archivo | --correr archivo.hex | --probar carpeta | --cargar COMx archivo.hex | --jtag archivo.bit | --flash archivo.bit]");
         return 1;
     }
 
