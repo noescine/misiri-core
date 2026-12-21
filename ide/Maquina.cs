@@ -8,7 +8,7 @@ using System.Text;
 class Maquina
 {
     // ---- Memorias
-    public readonly uint[] Rom = new uint[16384], Ram = new uint[16384];
+    public readonly uint[] Rom = new uint[4096], Ram = new uint[32768];   // 16 KiB y 128 KiB
     public readonly Flash Chip = new Flash();
 
     // ---- Estado del núcleo
@@ -137,7 +137,7 @@ class Maquina
     void Nucleo(bool enFlash, bool iListo)
     {
         ulong siguiente = mcycle + 1;
-        bool iErr = iMal || (!enFlash && PC >= 0x10000);
+        bool iErr = iMal || (!enFlash && PC >= 0x4000);
         uint instr = !iListo || iErr ? 0 : enFlash ? Chip.Palabra(PC) : Rom[PC >> 2];
         int pend = mip & mie;
         bool wfi = iListo && !iErr && instr == 0x10500073;
@@ -413,8 +413,8 @@ class Maquina
         w = 0;
         switch (dir >> 28)
         {
-            case 0: if (dir >= 0x10000) return ERROR; w = Rom[dir >> 2]; return LISTO;
-            case 1: if (dir >= 0x10010000) return ERROR; w = Ram[dir >> 2 & 0x3FFF]; return LISTO;
+            case 0: if (dir >= 0x4000) return ERROR; w = Rom[dir >> 2]; return LISTO;
+            case 1: if (dir >= 0x10020000) return ERROR; w = Ram[dir >> 2 & 0x7FFF]; return LISTO;
             case 2:
                 switch ((dir & 0x0FFFFFFF) >> 2)                         // Las demás direcciones dan 0
                 {
@@ -453,9 +453,9 @@ class Maquina
         {
             case 1:
             {
-                if (dir >= 0x10010000) return ERROR;
+                if (dir >= 0x10020000) return ERROR;
                 uint mascara = (tam == 0 ? 0xFFu : tam == 1 ? 0xFFFFu : 0xFFFFFFFF) << (int)(8 * (dir & 3));
-                uint k = dir >> 2 & 0x3FFF;
+                uint k = dir >> 2 & 0x7FFF;
                 Ram[k] = (Ram[k] & ~mascara) | (corrido & mascara);
                 return LISTO;
             }

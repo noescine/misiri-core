@@ -6,8 +6,8 @@
 // rst_n e irq_vect pueden cambiar en cualquier momento; core_enable, solo con el reloj.
 // -----------------------------------------------------------------------------
 module misiri_soc #(
-    parameter IMEM_WORDS = 16384,          // 64 KiB
-    parameter DMEM_WORDS = 16384,          // 64 KiB
+    parameter IMEM_WORDS = 4096,           // 16 KiB
+    parameter DMEM_WORDS = 32768,          // 128 KiB
     parameter IMEM_FILE  = "",             // El programa, en hexadecimal
     parameter FPU        = 1
 )(

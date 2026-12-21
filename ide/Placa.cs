@@ -15,7 +15,7 @@ using Microsoft.Win32;
 
 static class Placa
 {
-    const int PALABRAS = 16384;                       // Lo que cabe en imem
+    const int PALABRAS = 4096;                        // Lo que cabe en imem
 
     // Los mismos que SerialPort.GetPortNames, sin los de Bluetooth: la placa nunca es uno, y abrirlos tarda
     // shortcut: un adaptador UART por Bluetooth tampoco sale; si alguien lo usa, listarlos al final

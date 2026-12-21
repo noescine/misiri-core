@@ -6,7 +6,7 @@
 // carga termina en su propio ciclo y siempre ve lo que guardó la instrucción anterior.
 // -----------------------------------------------------------------------------
 module dmem #(
-    parameter WORDS = 16384
+    parameter WORDS = 32768
 )(
     input  wire                     clk,
     input  wire [$clog2(WORDS)-1:0] index,

@@ -81,7 +81,7 @@ module ax7035b_top #(
     wire        ocupada, recibido, llego;
     wire [7:0]  dato_rx, ultimo;
     wire        cargando, carga_we, c_enviar;
-    wire [13:0] carga_indice;
+    wire [11:0] carga_indice;                // imem: 4,096 palabras
     wire [31:0] carga_dato;
     wire [7:0]  c_dato;
     wire        corre = listo & ~cargando;   // Lo que se reinicia con el núcleo
