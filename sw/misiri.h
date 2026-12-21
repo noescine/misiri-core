@@ -18,8 +18,8 @@ typedef long long          s64;
 #define AZAR    (*(volatile u32 *)0x2000000C)   // Leer: un número al azar
 #define LEDS    (*(volatile u32 *)0x20000010)   // En la placa AX7035B: bit k en 1 prende el LED k+1
 #define DISPLAY (*(volatile u32 *)0x20000014)   // En la placa: seis dígitos hex (bits 23:0) y sus puntos (29:24)
-#define UART_ESTADO (*(volatile u32 *)0x20000018) // En la placa: bit 0, la UART está mandando; bit 1, llegó un byte
-#define UART_DATO   (*(volatile u32 *)0x2000001C) // En la placa: leer da el byte que llegó y baja el bit 1
+#define UART_ESTADO (*(volatile u32 *)0x20000018) // En la placa: bit 0, la UART está mandando; bit 1, hay bytes por leer
+#define UART_DATO   (*(volatile u32 *)0x2000001C) // En la placa: leer saca el más viejo de una cola de 16
 
 // ---- Temporizador: una interrupción en la línea 0 cada PERIODO ciclos; 0 lo detiene
 #define TIMER_PERIODO (*(volatile u32 *)0x40000000)

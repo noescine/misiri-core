@@ -12,8 +12,8 @@
 // - En el bus externo, 0x2000_0010 son los LEDs: bit k en 1 prende LEDk+1. 0x2000_0014 es el
 //   display: seis dígitos hexadecimales y sus puntos (siete_segmentos). Los dos se leen igual.
 // - La UART, a 921600 baudios: escribir en 0x2000_0000 (CONSOLA) manda un byte, si no está
-//   ocupada; 0x2000_0018 dice si está ocupada (bit 0) y si llegó un byte (bit 1); leer
-//   0x2000_001C da el byte y baja el bit 1. Ocupada en 1 hace que la simulación, donde esa
+//   ocupada; 0x2000_0018 dice si está ocupada (bit 0) y si hay bytes en su cola de 16 (bit 1);
+//   leer 0x2000_001C da el más viejo y lo saca. Ocupada en 1 hace que la simulación, donde esa
 //   dirección da 0, nunca espere.
 // - El cargador escucha la UART: con la marca A5 5A C3 3C detiene el núcleo, recibe un programa,
 //   lo escribe en imem y lo arranca (protocolo en cargador.v). Mientras carga, la UART es suya y
@@ -79,7 +79,7 @@ module ax7035b_top #(
     wire        en_estado  = x_req & (x_addr == 26'd6);
     wire        en_dato    = x_req & (x_addr == 26'd7);
     wire        ocupada, recibido, llego;
-    wire [7:0]  dato_rx;
+    wire [7:0]  dato_rx, ultimo;
     wire        cargando, carga_we, c_enviar;
     wire [13:0] carga_indice;
     wire [31:0] carga_dato;
@@ -114,14 +114,15 @@ module ax7035b_top #(
         .leido    ((en_dato & (x_we == 4'd0)) | cargando),   // Los bytes de una carga son del cargador, no del programa
         .dato_rx  (dato_rx),
         .recibido (recibido),
-        .llego    (llego)
+        .llego    (llego),
+        .ultimo   (ultimo)
     );
 
     cargador #(.SILENCIO(SILENCIO)) u_cargador (
         .clk          (clk_50m),
         .rst_n        (rst_n & encendido),
         .llego        (listo ? llego : a_llego),
-        .byte_rx      (listo ? dato_rx : a_dato),
+        .byte_rx      (listo ? ultimo : a_dato),
         .ocupada      (ocupada & ~callado),
         .enviar       (c_enviar),
         .dato_tx      (c_dato),

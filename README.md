@@ -192,7 +192,7 @@ Cada prueba compara el RTL con un modelo de referencia escrito aparte, salvo `tb
 | `tb_memoria` | El controlador, la flash y el temporizador, con los dos buses trabajando a la vez y accesos que se abandonan | 400,000 ciclos; en 29,969 se escribió un dato y se cargó una instrucción |
 | `tb_programas` | Doce programas completos: el resultado, y que los ciclos sean la suma de lo que tarda cada instrucción más las esperas | 214,507 ciclos |
 | `tb_placa` | El sistema en la placa: la flash queda libre mientras arranca; el programa de prueba muestra la flash en el display y la escribe por la UART, prende los LEDs y regresa lo que le llega; el botón de reset los apaga; un programa nuevo llega por la UART y corre, y con la suma mala no arranca | `placa.hex` |
-| `tb_uart` | La UART con su salida en su entrada: la duración de cada bit, los bytes de ida y vuelta, y que descarta el ruido y los bytes sin bit de parada | 5 bytes y 2 malos |
+| `tb_uart` | La UART con su salida en su entrada: la duración de cada bit, los bytes de ida y vuelta, la cola de 16, y que descarta el ruido y los bytes sin bit de parada | 27 bytes y 2 malos |
 | `tb_oficiales` | [`riscv-tests`](https://github.com/riscv-software-src/riscv-tests), de la organización de RISC-V | 73 pruebas: todas las que aplican |
 
 Para saber si las pruebas encuentran errores, se metieron 158 a propósito en el RTL, uno a la vez. Detectaron 156; los otros dos no cambian lo que hace el circuito, porque quitan una protección que otra parte ya cumple.

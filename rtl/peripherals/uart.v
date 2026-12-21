@@ -5,8 +5,9 @@
 //
 // - Mandar: con `enviar` en 1 y la UART libre, sale `dato_tx`. Si está `ocupada`, el byte se pierde:
 //   quien escribe pregunta antes.
-// - Recibir: un byte completo deja su valor en `dato_rx` y sube `recibido` hasta que `leido` lo baja.
-//   Un byte nuevo antes de leer reemplaza al anterior. `llego` dura un ciclo por cada byte, se lea o no.
+// - Recibir: cada byte completo entra a una cola de 16. `recibido` dice que la cola tiene algo,
+//   `dato_rx` es el más viejo y `leido` lo saca. Con la cola llena, el byte que llega se descarta.
+//   Además `llego` dura un ciclo por cada byte, con el byte en `ultimo`, se lea o no: es para el cargador.
 // - Un inicio que no dura medio bit, o un byte sin bit de parada, se descartan.
 // -----------------------------------------------------------------------------
 module uart #(
@@ -20,9 +21,10 @@ module uart #(
     input  wire [7:0] dato_tx,
     output wire       ocupada,
     input  wire       leido,
-    output reg  [7:0] dato_rx,
-    output reg        recibido,
-    output reg        llego
+    output wire [7:0] dato_rx,
+    output wire       recibido,
+    output reg        llego,
+    output reg  [7:0] ultimo
 );
     localparam W = $clog2(CICLOS_BIT);
 
@@ -60,6 +62,16 @@ module uart #(
     reg [W-1:0] t_rx;
     reg [7:0]   entrada;
     wire        linea = sinc[1];
+    wire        completo = rst_n && bit_rx == 4'd10 && t_rx == CICLOS_BIT - 1 && linea;
+
+    // ---- La cola. Los índices llevan un bit de más: iguales es vacía; distintos solo en ese bit, llena
+    reg [7:0] cola [0:15];
+    reg [4:0] pone, saca;
+    wire      vacia = pone == saca;
+    wire      llena = pone == {~saca[4], saca[3:0]};
+    assign recibido = !vacia;
+    assign dato_rx  = cola[saca[3:0]];
+    always @(posedge clk) if (completo && !llena) cola[pone[3:0]] <= entrada;
 
     always @(posedge clk) begin
         if (!rst_n) begin
@@ -67,13 +79,15 @@ module uart #(
             bit_rx   <= 4'd0;
             t_rx     <= 0;
             entrada  <= 8'd0;
-            dato_rx  <= 8'd0;
-            recibido <= 1'b0;
+            ultimo   <= 8'd0;
             llego    <= 1'b0;
+            pone     <= 5'd0;
+            saca     <= 5'd0;
         end else begin
             sinc  <= {sinc[0], rx};
             llego <= 1'b0;
-            if (leido) recibido <= 1'b0;
+            if (completo && !llena) pone <= pone + 5'd1;
+            if (leido && !vacia) saca <= saca + 5'd1;
             if (bit_rx == 4'd0) begin
                 if (!linea) begin
                     bit_rx <= 4'd1;
@@ -86,9 +100,8 @@ module uart #(
                 end else if (bit_rx == 4'd10) begin
                     bit_rx <= 4'd0;
                     if (linea) begin
-                        dato_rx  <= entrada;
-                        recibido <= 1'b1;
-                        llego    <= 1'b1;
+                        ultimo <= entrada;
+                        llego  <= 1'b1;
                     end
                 end else begin
                     entrada <= {linea, entrada[7:1]};
