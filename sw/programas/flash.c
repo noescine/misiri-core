@@ -1,5 +1,5 @@
-// flash: borra, graba y lee una memoria W25Q, y corre código desde ella. Usa la parte que en la
-// placa queda libre, después del bitstream.
+// flash: borra, graba y lee una memoria W25Q, y corre código desde ella. Usa la parte libre,
+// después del programa guardado.
 #include "misiri.h"
 
 static volatile u32 causa;

@@ -1,6 +1,6 @@
 `timescale 1ns / 1ps
 // -----------------------------------------------------------------------------
-// spi_flash: habla por SPI con una memoria flash W25Q de Winbond o compatible, como la N25Q128.
+// spi_flash: habla por SPI con una memoria flash W25Q de Winbond o compatible.
 //
 // Se usa de dos maneras:
 // - Lectura directa: con req, manda la orden 03h y la dirección, recibe 32 bits y contesta
@@ -10,7 +10,7 @@
 //
 // Modo SPI 0, con sck a la mitad de clk: mosi cambia cuando sck baja. miso se toma al mandar bajar
 // sck, medio periodo después que en el modo 0 de libro: así cabe el retraso del reloj hasta la flash
-// (en la placa pasa por STARTUPE2) más lo que ella tarda en contestar.
+// (en la placa, los cables hasta J10) más lo que ella tarda en contestar.
 // -----------------------------------------------------------------------------
 module spi_flash (
     input  wire        clk,

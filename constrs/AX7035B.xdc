@@ -51,14 +51,17 @@ set_property -dict {PACKAGE_PIN G16 IOSTANDARD LVCMOS33} [get_ports uart_tx]
 set_false_path -from [get_ports uart_rx]
 set_false_path -to [get_ports uart_tx]
 
-## Flash N25Q128. Su reloj sale por CCLK (L12) a través de STARTUPE2, sin pin aquí
-set_property -dict {PACKAGE_PIN T19 IOSTANDARD LVCMOS33} [get_ports flash_cs_n]
-set_property -dict {PACKAGE_PIN P22 IOSTANDARD LVCMOS33} [get_ports flash_mosi]
-set_property -dict {PACKAGE_PIN R22 IOSTANDARD LVCMOS33} [get_ports flash_miso]
-set_property -dict {PACKAGE_PIN P21 IOSTANDARD LVCMOS33} [get_ports flash_wp_n]
-set_property -dict {PACKAGE_PIN R21 IOSTANDARD LVCMOS33} [get_ports flash_hold_n]
-## shortcut: sin set_input_delay/set_output_delay. Cada bit dura dos ciclos y miso se toma medio
-## periodo de sck después del modo 0: sobran unos 20 ns frente al retraso de STARTUPE2 y la flash.
-## Si sck llega a subir a clk/1 o se cambia de flash, hay que medir y restringir estos pines.
-set_false_path -to [get_ports {flash_cs_n flash_mosi flash_wp_n flash_hold_n}]
+## Flash de configuración N25Q128: solo del .bit. El diseño la deja sin seleccionar
+set_property -dict {PACKAGE_PIN T19 IOSTANDARD LVCMOS33} [get_ports qspi_cs_n]
+set_false_path -to [get_ports qspi_cs_n]
+
+## Flash SPI externa del programa (W25Q de 3.3 V) en J10: CS pin 27, CLK 28, DI 29, DO 30.
+## Sin flash, miso queda en 1 por el pull-up: el arranque no encuentra la marca
+set_property -dict {PACKAGE_PIN AB18 IOSTANDARD LVCMOS33} [get_ports flash_cs_n]
+set_property -dict {PACKAGE_PIN AA18 IOSTANDARD LVCMOS33} [get_ports flash_sck]
+set_property -dict {PACKAGE_PIN V19  IOSTANDARD LVCMOS33} [get_ports flash_mosi]
+set_property -dict {PACKAGE_PIN V18  IOSTANDARD LVCMOS33 PULLUP true} [get_ports flash_miso]
+## shortcut: sck va a clk/2 (25 MHz) y miso se toma medio periodo de sck tarde, lo que cubre unos
+## 20 ns de cables y flash; si sck sube o los cables pasan de 10 cm, hay que medir y restringir.
+set_false_path -to [get_ports {flash_cs_n flash_sck flash_mosi}]
 set_false_path -from [get_ports flash_miso]
