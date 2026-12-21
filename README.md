@@ -6,7 +6,7 @@ Ejecuta 78 instrucciones: enteros, multiplicación y división, punto flotante d
 
 | | |
 |---|---|
-| 🚀 **[MISIRI.exe](https://github.com/noescine/misiri-core/releases)** | Para escribir un programa y correrlo en la PC, sin Vivado ni placa |
+| 🚀 **[MISIRI.exe](https://github.com/noescine/misiri-core/releases)** | Para escribir un programa, correrlo en la PC sin Vivado ni placa, y mandarlo a la placa |
 | 📘 **[Manual del programador](docs/MANUAL_DEL_PROGRAMADOR.pdf)** | Del primer programa a la placa, con ejemplos para copiar |
 | 📄 **[Documento de arquitectura (PDF)](docs/arquitectura/arquitectura.pdf)** | Cada módulo por dentro, el recorrido de los datos paso a paso, las 78 instrucciones y el porqué del diseño |
 
@@ -19,6 +19,7 @@ Ejecuta 78 instrucciones: enteros, multiplicación y división, punto flotante d
 1. Descarga `MISIRI.exe` de la [página de versiones](https://github.com/noescine/misiri-core/releases). Es para Windows y no se instala.
 2. Descarga un GCC para RISC-V: el menú *Ayuda* lleva a uno gratuito.
 3. Elige un programa en *Ejemplos*, o escribe el tuyo, y presiona **F5**.
+4. Con la placa, el menú *Placa* manda el programa por el USB de la UART (**F8**), muestra lo que imprime en la pestaña *Placa* y pone el circuito (`.bit`) en la FPGA o en su flash por JTAG; para esto último usa el Vivado que tengas instalado. Falta probarlo con la placa.
 
 ```c
 #include "misiri.h"
@@ -44,8 +45,8 @@ La aplicación cuenta los mismos ciclos que el circuito. ¿Hiciste algo con MISI
 |---|---|
 | Ciclos por instrucción | 1, 2 o 6, según cuál sea |
 | Memoria | 64 KiB para el programa, 64 KiB para los datos y hasta 16 MiB de flash SPI (W25Q, o la N25Q128 de la placa) |
-| Reloj máximo | 57.6 MHz; 59.5 sin punto flotante |
-| Tamaño | 5,046 LUT, el 24 % de la FPGA; 2,495 sin punto flotante |
+| Reloj máximo | 56.7 MHz; 59.1 sin punto flotante |
+| Tamaño | 5,021 LUT, el 24 % de la FPGA; 2,464 sin punto flotante |
 | Punto flotante | 33 veces más rápido que calcularlo con instrucciones de enteros, en el ejemplo `mandelbrot` |
 | Comprobado | En simulación, también con las pruebas que publica la organización de RISC-V, y en la placa AX7035B: arranca desde su flash, cuenta en los LEDs, escribe en el display y habla por la UART |
 
@@ -125,7 +126,7 @@ Puertos de `misiri_soc`:
 
 Parámetros: `IMEM_FILE` es el programa, en hexadecimal; `IMEM_WORDS` y `DMEM_WORDS`, el tamaño de cada memoria en palabras de 32 bits (potencias de 2); `FPU = 0` quita el punto flotante.
 
-En la placa AX7035B lo envuelve [`ax7035b_top`](rtl/board/ax7035b_top.v): le da el reloj de 50 MHz y el botón de reset; pone en el bus externo los cuatro LEDs (`0x20000010`), el display de seis dígitos (`0x20000014`) y una UART a 115200 baudios por el USB de la placa (`CONSOLA` la usa; su estado en `0x20000018` y el byte recibido en `0x2000001C`), y lo conecta con la flash N25Q128 de la placa, la misma de donde la FPGA lee su configuración. Sus pines están en [`constrs/AX7035B.xdc`](constrs/AX7035B.xdc).
+En la placa AX7035B lo envuelve [`ax7035b_top`](rtl/board/ax7035b_top.v): le da el reloj de 50 MHz y el botón de reset; pone en el bus externo los cuatro LEDs (`0x20000010`), el display de seis dígitos (`0x20000014`) y una UART a 115200 baudios por el USB de la placa (`CONSOLA` la usa; su estado en `0x20000018` y el byte recibido en `0x2000001C`), y lo conecta con la flash N25Q128 de la placa, la misma de donde la FPGA lee su configuración. Un [`cargador`](rtl/peripherals/cargador.v) escucha la UART: recibe un programa, lo escribe en la memoria de programa y lo arranca, sin Vivado (`MISIRI.exe --cargar COM3 programa.hex`, o *Placa › Cargar el programa por la UART*). Está probado en simulación; falta probarlo en la placa. Sus pines están en [`constrs/AX7035B.xdc`](constrs/AX7035B.xdc).
 
 | Direcciones | Qué hay |
 |---|---|
@@ -189,7 +190,7 @@ Cada prueba compara el RTL con un modelo de referencia escrito aparte, salvo `tb
 | `tb_fpu` | Cada operación de punto flotante, con los cinco redondeos | 132,000 casos |
 | `tb_memoria` | El controlador, la flash y el temporizador, con los dos buses trabajando a la vez y accesos que se abandonan | 400,000 ciclos; en 29,969 se escribió un dato y se cargó una instrucción |
 | `tb_programas` | Once programas completos: el resultado, y que los ciclos sean la suma de lo que tarda cada instrucción más las esperas | 133,716 ciclos |
-| `tb_placa` | El sistema en la placa: la flash queda libre mientras arranca; el programa de prueba muestra la flash en el display y la escribe por la UART, prende los LEDs y regresa lo que le llega; el botón de reset los apaga | `placa.hex` |
+| `tb_placa` | El sistema en la placa: la flash queda libre mientras arranca; el programa de prueba muestra la flash en el display y la escribe por la UART, prende los LEDs y regresa lo que le llega; el botón de reset los apaga; un programa nuevo llega por la UART y corre, y con la suma mala no arranca | `placa.hex` |
 | `tb_uart` | La UART con su salida en su entrada: la duración de cada bit, los bytes de ida y vuelta, y que descarta el ruido y los bytes sin bit de parada | 5 bytes y 2 malos |
 | `tb_oficiales` | [`riscv-tests`](https://github.com/riscv-software-src/riscv-tests), de la organización de RISC-V | 73 pruebas: todas las que aplican |
 
