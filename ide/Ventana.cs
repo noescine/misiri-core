@@ -98,12 +98,17 @@ class Ventana : Form
         Opcion(mPlaca, "&Grabar un circuito en la flash...", Keys.None, delegate { Circuito(true); });
         Opcion(mPlaca, "Elegir &Vivado...", Keys.None, delegate { ElegirVivado(); });
 
+        // Las pruebas revisan el núcleo con COMPROBAR; lo demás es para ver qué hace MISIRI
+        string[] pruebas = { "enteros", "flash", "flotantes", "funciones", "interrupciones", "memoria", "tiempos", "trampas" };
+        var mPruebas = new ToolStripMenuItem("&Pruebas del núcleo");
         foreach (string n in Compilador.Ejemplos())
         {
             string nombre = n;
-            quietos.Add(Opcion(mEjemplos, Path.GetFileName(n), Keys.None,
+            quietos.Add(Opcion(pruebas.Contains(Path.GetFileNameWithoutExtension(n)) ? mPruebas : mEjemplos, Path.GetFileName(n), Keys.None,
                                delegate { Nuevo(Compilador.Recurso(nombre).Replace("\r", ""), nombre.EndsWith(".S")); }));
         }
+        mEjemplos.DropDownItems.Add(new ToolStripSeparator());
+        mEjemplos.DropDownItems.Add(mPruebas);
         Opcion(mAyuda, "&Manual del programador", Keys.F1, delegate { Web(MANUAL); });
         Opcion(mAyuda, "Descargar un &compilador", Keys.None, delegate { Web(Compilador.Descarga); });
 
