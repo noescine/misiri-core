@@ -32,7 +32,7 @@ module tb_placa;
     int        malos = 0;
     always #10 clk = ~clk;
 
-    ax7035b_top #(.IMEM_FILE("../../sw/hex/placa.hex")) dut (
+    ax7035b_top #(.IMEM_FILE("../../sw/hex/placa.hex"), .SILENCIO(100 * BIT)) dut (
         .clk_50m(clk), .rst_n(rst_n), .led_n(led_n), .seg_n(seg_n), .sel_n(sel_n),
         .uart_rx(uart_rx), .uart_tx(uart_tx), .flash_cs_n(cs_n), .flash_mosi(mosi),
         .flash_miso(miso), .flash_wp_n(wp_n), .flash_hold_n(hold_n)
@@ -157,6 +157,16 @@ module tb_placa;
         cargar(0);
         esperar_final("STRT\015\nRDY\015\n", 80 * BIT);
         revisar_display("123456", "el programa cargado no escribió en el display");
+        // Una carga que se corta a la mitad (se desconectó el cable): el cargador no se queda esperando
+        texto = "";
+        mandar_palabra(32'h3CC35AA5);
+        esperar_final("STRT\015\n", 80 * BIT);
+        mandar_palabra(nuevo.size());
+        mandar_palabra(nuevo[0]);
+        esperar_final("STRT\015\nERR\015\n", 200 * BIT);
+        texto = "";
+        cargar(0);
+        esperar_final("STRT\015\nRDY\015\n", 80 * BIT);
         texto = "";
         cargar(1);                                // La suma no cuadra
         esperar_final("STRT\015\nERR\015\n", 80 * BIT);

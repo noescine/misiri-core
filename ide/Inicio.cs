@@ -1,6 +1,7 @@
 // Inicio: abre la ventana o, con argumentos, trabaja sin ella.
 //   MISIRI.exe --compilar programa.c     deja programa.hex junto al archivo
-//   MISIRI.exe --correr   programa.hex   lo simula e imprime lo que escribe
+//   MISIRI.exe --correr   programa.hex   lo simula e imprime lo que escribe; lo que entre con
+//                                        < archivo le llega por la UART
 //   MISIRI.exe --probar   carpeta        corre sw/hex y build/oficiales de una copia del repo
 //   MISIRI.exe --cargar   COM3 programa.hex   lo manda a la placa por el puerto serie, lo arranca y
 //                                             muestra lo que imprime hasta que se calla 2 s
@@ -9,6 +10,7 @@
 using System;
 using System.IO;
 using System.Linq;
+using System.Threading;
 using System.Windows.Forms;
 
 static class Inicio
@@ -37,8 +39,23 @@ static class Inicio
                 case "--correr":
                 {
                     Maquina m = Cargar(args[1], new Maquina());
+                    if (Console.IsInputRedirected)
+                    {
+                        // En otro hilo, por si la entrada no se cierra nunca (la terminal de Git Bash)
+                        var lector = new Thread(delegate()
+                        {
+                            using (Stream e = Console.OpenStandardInput())
+                            {
+                                var b = new byte[4096];
+                                for (int n; (n = e.Read(b, 0, b.Length)) > 0; ) m.Mandar(b.Take(n).ToArray());
+                            }
+                        }) { IsBackground = true };
+                        lector.Start();
+                        lector.Join(500);                    // Un archivo entra completo antes de empezar: la cuenta de ciclos no cambia
+                    }
                     Correr(m, 2000000000);
                     Console.Write(m.Consola);
+                    if (m.Placa() != "") Console.WriteLine(m.Placa());
                     Console.WriteLine("{0}; {1:N0} ciclos, {2:N0} instrucciones", !m.Termino ? "No terminó" :
                         m.Resultado == 0 ? "Terminó bien" : "Terminó con resultado " + m.Resultado, m.Ciclos, m.Instrucciones);
                     return m.Termino && m.Resultado == 0 ? 0 : 1;
