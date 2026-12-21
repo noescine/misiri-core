@@ -1,6 +1,6 @@
 // Ventana: el editor, la consola y los botones. F5 compila el programa y lo simula en la PC: el
 // simulador corre en otro hilo y la ventana lo mira varias veces por segundo. La consola dice lo que
-// hace la aplicación (las líneas con ==) y muestra lo que imprime el programa simulado; lo que se
+// hace la aplicación (las líneas con ==, en color) y lo que imprime el programa simulado; lo que se
 // escribe bajo ella le llega por la UART, como en la placa. La pestaña Placa es el monitor del
 // puerto serie de la placa de verdad.
 using System;
@@ -27,7 +27,9 @@ class Ventana : Form
 
     readonly Editor editor = new Editor();
     readonly TabControl pestanas = new TabControl { Dock = DockStyle.Fill };
-    readonly TextBox consola = Texto(), registros = Texto(), listado = Texto();
+    readonly TextBox registros = Texto(), listado = Texto();
+    readonly RichTextBox consola = new RichTextBox { Dock = DockStyle.Fill, ReadOnly = true, WordWrap = false, ScrollBars = RichTextBoxScrollBars.Both,
+                                                     BorderStyle = BorderStyle.None, BackColor = Color.White, Font = new Font("Consolas", 10), DetectUrls = false };
     readonly ToolStripStatusLabel estado = new ToolStripStatusLabel("Listo") { Spring = true, TextAlign = ContentAlignment.MiddleLeft };
     readonly ToolStripStatusLabel cursor = new ToolStripStatusLabel();
     readonly ToolStripStatusLabel luces = new ToolStripStatusLabel();    // Los LEDs y el display del programa
@@ -439,11 +441,25 @@ class Ventana : Form
         Match m = Regex.Match(n < lineas.Length ? lineas[n] : "", @"^== [^:]+:(\d+):");
         if (m.Success) editor.Ir(int.Parse(m.Groups[1].Value) - 1);
     }
-    // Lo que dice la aplicación lleva == adelante, para no confundirlo con lo que imprime el programa
+    // Lo que dice la aplicación lleva == adelante y color, para no confundirlo con lo que imprime el programa
     void Decir(string texto)
     {
-        if (consola.TextLength > 0 && !consola.Text.EndsWith("\n")) consola.AppendText("\r\n");
-        consola.AppendText("== " + texto + "\r\n");
+        if (consola.TextLength > 0 && !consola.Text.EndsWith("\n")) Pintar("\n", Color.Black);
+        Pintar("== " + texto + "\n", Tono(texto));
+    }
+    static Color Tono(string t)
+    {
+        if (Regex.IsMatch(t, @"\berror:|^No |undefined reference|trampa|resultado -?\d", RegexOptions.IgnoreCase)) return Color.FromArgb(198, 40, 40);
+        if (Regex.IsMatch(t, @"\b(warning|aviso):|detenida", RegexOptions.IgnoreCase)) return Color.FromArgb(170, 120, 0);
+        if (Regex.IsMatch(t, @"^(Compilado|Cargado|Guardado|Grabado|Listo)|terminó bien")) return Color.FromArgb(46, 125, 50);
+        if (Regex.IsMatch(t, @"^\s*\d*\s*\|")) return Color.Black;           // El renglón que señala gcc
+        return Color.FromArgb(21, 101, 192);
+    }
+    void Pintar(string texto, Color color)
+    {
+        consola.SelectionStart = consola.TextLength; consola.SelectionLength = 0;
+        consola.SelectionColor = color;
+        consola.AppendText(texto);
     }
 
     // ---------------------------------------------------------------- Simular
@@ -491,7 +507,7 @@ class Ventana : Form
         if (nuevo != "")
         {
             if (consola.TextLength > 400000) consola.Clear();
-            consola.AppendText(nuevo.Replace("\n", "\r\n"));
+            Pintar(nuevo, Color.Black);
         }
         string cuenta = string.Format("{0:N0} ciclos ({1} en la placa), {2:N0} instrucciones, {3:N0} ciclos de espera",
                                       maquina.Ciclos, Tiempo(maquina.Ciclos), maquina.Instrucciones, maquina.Esperas);
