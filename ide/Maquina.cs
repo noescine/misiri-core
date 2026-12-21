@@ -45,8 +45,8 @@ class Maquina
     uint leds, display;
     bool escrito;                                        // El display muestra guiones hasta que se escribe
     readonly Queue<byte> entrada = new Queue<byte>();   // Lo que mandó la persona y no ha llegado
-    byte recibido;
-    bool llego;
+    readonly byte[] cola = new byte[16];                // Como en la placa: con la cola llena, lo que llega se pierde
+    int pone, saca;                                      // Con un bit de más: iguales es vacía
     long otroByte;                                       // Ciclo en que puede llegar el siguiente
     const int BYTE_UART = 540;                           // 10 bits de 54 ciclos: 921600 baudios a 50 MHz
 
@@ -62,7 +62,7 @@ class Maquina
         Ciclos = Instrucciones = Trampas = Esperas = 0; Termino = false; Resultado = 0; lineas = 0;
         Chip.Seleccionar(false, 0);
         lock (Consola) Consola.Clear();
-        leds = display = 0; escrito = llego = false; recibido = 0; otroByte = 0;
+        leds = display = 0; escrito = false; pone = saca = 0; Array.Clear(cola, 0, 16); otroByte = 0;
         lock (entrada) entrada.Clear();
     }
 
@@ -112,10 +112,15 @@ class Maquina
             timerIrq &= (ack & 1) == 0;
             if (periodo != 0 && ++cuenta == periodo) { cuenta = 0; timerIrq = true; }
         }
-        if (Ciclos >= otroByte)                          // Si no se leyó el anterior, el nuevo lo pisa, como en la placa
+        if (Ciclos >= otroByte)
         {
             otroByte = Ciclos + BYTE_UART;
-            lock (entrada) if (entrada.Count > 0) { recibido = entrada.Dequeue(); llego = true; }
+            lock (entrada)
+                if (entrada.Count > 0)
+                {
+                    byte b = entrada.Dequeue();
+                    if (((pone - saca) & 31) < 16) { cola[pone & 15] = b; pone = (pone + 1) & 31; }
+                }
         }
         Ciclos++;
     }
@@ -417,8 +422,8 @@ class Maquina
                     case 3: w = (uint)azar.Next(1 << 16) << 16 | (uint)azar.Next(1 << 16); break;
                     case 4: w = leds; break;
                     case 5: w = display; break;
-                    case 6: w = llego ? 2u : 0; break;                   // El bit 0 queda en 0: aquí la UART manda al instante
-                    case 7: w = recibido; llego = false; break;
+                    case 6: w = pone != saca ? 2u : 0; break;            // El bit 0 queda en 0: aquí la UART manda al instante
+                    case 7: w = cola[saca & 15]; if (pone != saca) saca = (saca + 1) & 31; break;
                 }
                 return LISTO;
             case 3:
