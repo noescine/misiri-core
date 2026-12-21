@@ -1,17 +1,22 @@
 // misiri.c: salida de texto por la consola del bus externo y manejo de la flash.
 #include "misiri.h"
 
+void imprimir_car(char c) {
+    while (UART_ESTADO & 1) {}
+    CONSOLA = (u8)c;
+}
+
 void imprimir(const char *texto) {
-    while (*texto) CONSOLA = (u8)*texto++;
+    while (*texto) imprimir_car(*texto++);
 }
 
 void imprimir_num(u32 n) {
     if (n >= 10) imprimir_num(n / 10);
-    CONSOLA = '0' + n % 10;
+    imprimir_car('0' + n % 10);
 }
 
 void imprimir_hex(u32 n) {
-    for (int k = 28; k >= 0; k -= 4) CONSOLA = "0123456789abcdef"[n >> k & 15];
+    for (int k = 28; k >= 0; k -= 4) imprimir_car("0123456789abcdef"[n >> k & 15]);
 }
 
 // ---- Flash. Cada orden va con el chip seleccionado de principio a fin

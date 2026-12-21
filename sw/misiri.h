@@ -12,11 +12,14 @@ typedef int                s32;
 typedef long long          s64;
 
 // ---- Aparatos del bus externo. Los cuatro primeros los simula tb/tb_programas.sv
-#define CONSOLA (*(volatile u32 *)0x20000000)   // Escribir: imprime un carácter
+#define CONSOLA (*(volatile u32 *)0x20000000)   // Escribir: imprime un carácter (en la placa, por la UART)
 #define FIN     (*(volatile u32 *)0x20000004)   // Escribir: termina el programa; 0 = todo bien
 #define LINEAS  (*(volatile u32 *)0x20000008)   // Escribir: sube esas líneas de interrupción, 1 a 7
 #define AZAR    (*(volatile u32 *)0x2000000C)   // Leer: un número al azar
 #define LEDS    (*(volatile u32 *)0x20000010)   // En la placa AX7035B: bit k en 1 prende el LED k+1
+#define DISPLAY (*(volatile u32 *)0x20000014)   // En la placa: seis dígitos hex (bits 23:0) y sus puntos (29:24)
+#define UART_ESTADO (*(volatile u32 *)0x20000018) // En la placa: bit 0, la UART está mandando; bit 1, llegó un byte
+#define UART_DATO   (*(volatile u32 *)0x2000001C) // En la placa: leer da el byte que llegó y baja el bit 1
 
 // ---- Temporizador: una interrupción en la línea 0 cada PERIODO ciclos; 0 lo detiene
 #define TIMER_PERIODO (*(volatile u32 *)0x40000000)
@@ -42,6 +45,7 @@ void flash_grabar(u32 dir, const void *datos, u32 n); // n bytes, ya borrados, d
 void fin(u32 resultado) __attribute__((noreturn));
 #define COMPROBAR(bien) do { if (!(bien)) fin(__LINE__); } while (0)
 
+void imprimir_car(char c);                            // En la placa, espera a que la UART esté libre
 void imprimir(const char *texto);
 void imprimir_num(u32 n);
 void imprimir_hex(u32 n);

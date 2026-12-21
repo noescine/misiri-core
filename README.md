@@ -47,7 +47,7 @@ La aplicación cuenta los mismos ciclos que el circuito. ¿Hiciste algo con MISI
 | Reloj máximo | 57.6 MHz; 59.5 sin punto flotante |
 | Tamaño | 5,046 LUT, el 24 % de la FPGA; 2,495 sin punto flotante |
 | Punto flotante | 33 veces más rápido que calcularlo con instrucciones de enteros, en el ejemplo `mandelbrot` |
-| Comprobado | En simulación, también con las pruebas que publica la organización de RISC-V. **No se ha corrido en una placa** |
+| Comprobado | En simulación, también con las pruebas que publica la organización de RISC-V, y en la placa AX7035B: arranca desde su flash, cuenta en los LEDs, escribe en el display y habla por la UART |
 
 El reloj y el tamaño son los que da Vivado, después del ruteo, para la FPGA de la placa Alinx AX7035B: una Artix-7 35T.
 
@@ -125,7 +125,7 @@ Puertos de `misiri_soc`:
 
 Parámetros: `IMEM_FILE` es el programa, en hexadecimal; `IMEM_WORDS` y `DMEM_WORDS`, el tamaño de cada memoria en palabras de 32 bits (potencias de 2); `FPU = 0` quita el punto flotante.
 
-En la placa AX7035B lo envuelve [`ax7035b_top`](rtl/board/ax7035b_top.v): le da el reloj de 50 MHz y el botón de reset, pone los cuatro LEDs en `0x20000010` del bus externo y lo conecta con la flash N25Q128 de la placa, la misma de donde la FPGA lee su configuración. Sus pines están en [`constrs/AX7035B.xdc`](constrs/AX7035B.xdc).
+En la placa AX7035B lo envuelve [`ax7035b_top`](rtl/board/ax7035b_top.v): le da el reloj de 50 MHz y el botón de reset; pone en el bus externo los cuatro LEDs (`0x20000010`), el display de seis dígitos (`0x20000014`) y una UART a 115200 baudios por el USB de la placa (`CONSOLA` la usa; su estado en `0x20000018` y el byte recibido en `0x2000001C`), y lo conecta con la flash N25Q128 de la placa, la misma de donde la FPGA lee su configuración. Sus pines están en [`constrs/AX7035B.xdc`](constrs/AX7035B.xdc).
 
 | Direcciones | Qué hay |
 |---|---|
@@ -188,8 +188,9 @@ Cada prueba compara el RTL con un modelo de referencia escrito aparte, salvo `tb
 | `tb_isa_sin_fpu` | Lo mismo, en la versión sin punto flotante | 120,000 instrucciones |
 | `tb_fpu` | Cada operación de punto flotante, con los cinco redondeos | 132,000 casos |
 | `tb_memoria` | El controlador, la flash y el temporizador, con los dos buses trabajando a la vez y accesos que se abandonan | 400,000 ciclos; en 29,969 se escribió un dato y se cargó una instrucción |
-| `tb_programas` | Once programas completos: el resultado, y que los ciclos sean la suma de lo que tarda cada instrucción más las esperas | 130,345 ciclos |
-| `tb_placa` | El sistema en la placa: la flash queda libre mientras arranca, el programa de prueba prende los LEDs y el botón de reset los apaga | `placa.hex` |
+| `tb_programas` | Once programas completos: el resultado, y que los ciclos sean la suma de lo que tarda cada instrucción más las esperas | 133,716 ciclos |
+| `tb_placa` | El sistema en la placa: la flash queda libre mientras arranca; el programa de prueba muestra la flash en el display y la escribe por la UART, prende los LEDs y regresa lo que le llega; el botón de reset los apaga | `placa.hex` |
+| `tb_uart` | La UART con su salida en su entrada: la duración de cada bit, los bytes de ida y vuelta, y que descarta el ruido y los bytes sin bit de parada | 5 bytes y 2 malos |
 | `tb_oficiales` | [`riscv-tests`](https://github.com/riscv-software-src/riscv-tests), de la organización de RISC-V | 73 pruebas: todas las que aplican |
 
 Para saber si las pruebas encuentran errores, se metieron 158 a propósito en el RTL, uno a la vez. Detectaron 156; los otros dos no cambian lo que hace el circuito, porque quitan una protección que otra parte ya cumple.
@@ -206,6 +207,8 @@ vivado -mode batch -source scripts/vivado/build.tcl -tclargs check    Revisa el 
 vivado -mode batch -source scripts/vivado/build.tcl -tclargs measure  Mide el reloj máximo y el tamaño
 vivado -mode batch -source scripts/vivado/build.tcl -tclargs synth programa.hex   Sintetiza con tu programa adentro
 vivado -mode batch -source scripts/vivado/build.tcl -tclargs bit programa.hex     Genera el .bit para la placa
+vivado -mode batch -source scripts/vivado/build.tcl -tclargs cargar   Carga ese .bit en la placa por JTAG
+vivado -mode batch -source scripts/vivado/build.tcl -tclargs grabar   Lo graba en la flash: la placa arranca sola
 python scripts/sw/compilar.py                                         Recompila los programas; necesita GCC para RISC-V
 ```
 
@@ -221,7 +224,7 @@ Los programas ya compilados están en `sw/hex`, así que para simular no hace fa
 | `tb/` | Las pruebas y el modelo de referencia |
 | `ide/` | El código de `MISIRI.exe`; se construye con `ide\compilar.cmd` |
 | `sw/` | Programas en C y en ensamblador, y lo que necesitan para arrancar |
-| `constrs/` | Pines de la placa AX7035B que usa `ax7035b_top`: reloj, botón de reset, LEDs y flash |
+| `constrs/` | Pines de la placa AX7035B que usa `ax7035b_top`: reloj, botón de reset, LEDs, display, UART y flash |
 | `scripts/` | Compilar los programas, simular, sintetizar y medir |
 | `docs/` | El manual del programador y el documento de arquitectura |
 
