@@ -253,7 +253,7 @@ class Ventana : Form
     void Desconectar()
     {
         if (serie == null) return;
-        try { serie.Dispose(); } catch (IOException) { }      // Si el cable ya no está
+        try { serie.Dispose(); } catch (Exception e) { if (!(e is IOException || e is UnauthorizedAccessException)) throw; }   // Si el cable ya no está
         serie = null;
         conectar.Text = "Conectar"; puertos.Enabled = true;
     }
@@ -286,7 +286,9 @@ class Ventana : Form
     {
         if (cargando) return;
         pestanas.SelectedTab = pPlaca;
-        if (serie == null) { ListarPuertos(); if (!Conectar()) return; }      // El cable pudo cambiar de puerto
+        // Siempre se vuelve a abrir: si el cable se desconectó y volvió, el puerto abierto ya no sirve
+        Desconectar(); ListarPuertos();
+        if (!Conectar()) return;
         SerialPort s = serie;
         cargando = true; conectar.Enabled = false;
         monitor.AppendText((monitor.TextLength > 0 ? "\r\n" : "") + "--- " + nombre + " ---\r\n");
