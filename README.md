@@ -49,7 +49,7 @@ La aplicación cuenta los mismos ciclos que el circuito. ¿Hiciste algo con MISI
 | Tamaño | 4,935 LUT, el 24 % de la FPGA; 2,472 sin punto flotante |
 | Punto flotante | 33 veces más rápido que calcularlo con instrucciones de enteros, en el ejemplo `mandelbrot` |
 | Cálculo, a 50 MHz | 1,000 dígitos de π en 1.6 s y 3,000 en 13.9 s; una matriz de 64 × 64 por otra en 37 ms, a 7.1 ciclos por multiplicación con enteros o con flotantes (14 MFLOPS); un hash SHA-256 cada 5,206 ciclos; una generación del juego de la vida de 40 × 20 en 28,625 ciclos; una pantalla de texto de 80 × 30 en 62,628 ciclos (798 por segundo), 100 líneas en 640 × 480 a 80 cuadros por segundo y 32 sprites en 320 × 240 a 431. Son los ejemplos `pi`, `matrices`, `sha256`, `vida` y `video` |
-| Comprobado | En simulación, también con las pruebas que publica la organización de RISC-V, y en la placa AX7035B: arranca desde su flash, cuenta en los LEDs, escribe en el display, habla por la UART y recibe programas por ella |
+| Comprobado | En simulación, también con las pruebas que publica la organización de RISC-V, y en la placa AX7035B: arranca desde su flash, cuenta en los LEDs, escribe en el display, habla por la UART y recibe programas por ella. La imagen de HDMI1 y el arranque desde la flash de J10, por ahora solo en simulación |
 
 El reloj y el tamaño son los que da Vivado, después del ruteo, para la FPGA de la placa Alinx AX7035B: una Artix-7 35T.
 
@@ -127,7 +127,7 @@ Puertos de `misiri_soc`:
 
 Parámetros: `IMEM_FILE` es el programa, en hexadecimal; `IMEM_WORDS` y `DMEM_WORDS`, el tamaño de cada memoria en palabras de 32 bits (potencias de 2); `FPU = 0` quita el punto flotante.
 
-En la placa AX7035B lo envuelve [`ax7035b_top`](rtl/board/ax7035b_top.v): le da el reloj de 50 MHz y el botón de reset; pone en el bus externo los cuatro LEDs (`0x20000010`), el display de seis dígitos (`0x20000014`) y una UART a 921600 baudios por el USB de la placa (`CONSOLA` la usa; su estado en `0x20000018` y el byte recibido en `0x2000001C`), y lo conecta con una flash SPI externa en el conector J10; la de configuración de la FPGA no se toca. Un [`cargador`](rtl/peripherals/cargador.v) escucha la UART: recibe un programa, lo escribe en la memoria de programa y lo arranca, sin Vivado (`MISIRI.exe --cargar COM3 programa.hex`, o **F8** en la aplicación). En la placa, un programa de 16 KiB tarda 0.2 s. Al encender, [`arranque`](rtl/peripherals/arranque.v) carga el programa guardado en la flash externa, si hay uno bien guardado. Sus pines están en [`constrs/AX7035B.xdc`](constrs/AX7035B.xdc).
+En la placa AX7035B lo envuelve [`ax7035b_top`](rtl/board/ax7035b_top.v): le da el reloj de 50 MHz y el botón de reset; pone en el bus externo los cuatro LEDs (`0x20000010`), el display de seis dígitos (`0x20000014`) y una UART a 921600 baudios por el USB de la placa (`CONSOLA` la usa; su estado en `0x20000018` y el byte recibido en `0x2000001C`), y lo conecta con una flash SPI externa en el conector J10; la de configuración de la FPGA no se toca. Un [`cargador`](rtl/peripherals/cargador.v) escucha la UART: recibe un programa, lo escribe en la memoria de programa y lo arranca, sin Vivado (`MISIRI.exe --cargar COM3 programa.hex`, o **F8** en la aplicación). En la placa, un programa de 16 KiB tarda 0.2 s. Al encender, [`arranque`](rtl/peripherals/arranque.v) carga el programa guardado en la flash externa, si hay uno bien guardado. Por HDMI1, [`hdmi`](rtl/peripherals/hdmi.v) saca una imagen fija de 640 × 480 a 60 Hz, con sus relojes de un MMCM; el núcleo todavía no la ve y está probada solo en simulación. Sus pines están en [`constrs/AX7035B.xdc`](constrs/AX7035B.xdc).
 
 | Direcciones | Qué hay |
 |---|---|
@@ -193,6 +193,7 @@ Cada prueba compara el RTL con un modelo de referencia escrito aparte, salvo `tb
 | `tb_programas` | Doce programas completos: el resultado, y que los ciclos sean la suma de lo que tarda cada instrucción más las esperas | 215,957 ciclos |
 | `tb_placa` | El sistema en la placa: la flash queda libre mientras arranca; el programa de prueba muestra la flash en el display y la escribe por la UART, prende los LEDs y regresa lo que le llega; el botón de reset los apaga; un programa nuevo llega por la UART y corre, y con la suma mala no arranca | `placa.hex` |
 | `tb_uart` | La UART con su salida en su entrada: la duración de cada bit, los bytes de ida y vuelta, la cola de 16, y que descarta el ruido y los bytes sin bit de parada | 27 bytes y 2 malos |
+| `tb_hdmi` | La imagen de HDMI1: cada símbolo TMDS se decodifica y da su byte, con la disparidad acotada a ±8; un cuadro completo, píxel por píxel, con sus sincronías; y los serializadores, leídos como los lee un monitor | 20,000 símbolos, 420,000 píxeles y 2,008 símbolos en serie |
 | `tb_oficiales` | [`riscv-tests`](https://github.com/riscv-software-src/riscv-tests), de la organización de RISC-V | 73 pruebas: todas las que aplican |
 
 Para saber si las pruebas encuentran errores, se metieron 158 a propósito en el RTL, uno a la vez. Detectaron 156; los otros dos no cambian lo que hace el circuito, porque quitan una protección que otra parte ya cumple.
@@ -226,7 +227,7 @@ Los programas ya compilados están en `sw/hex`, así que para simular no hace fa
 | `tb/` | Las pruebas y el modelo de referencia |
 | `ide/` | El código de `MISIRI.exe`; se construye con `ide\compilar.cmd` |
 | `sw/` | Programas en C y en ensamblador, y lo que necesitan para arrancar |
-| `constrs/` | Pines de la placa AX7035B que usa `ax7035b_top`: reloj, botón de reset, LEDs, display, UART y flash |
+| `constrs/` | Pines de la placa AX7035B que usa `ax7035b_top`: reloj, botón de reset, LEDs, display, UART, flash y HDMI1 |
 | `scripts/` | Compilar los programas, simular, sintetizar y medir |
 | `docs/` | El manual del programador y el documento de arquitectura |
 

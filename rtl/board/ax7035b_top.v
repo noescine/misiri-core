@@ -15,6 +15,8 @@
 //   ocupada; 0x2000_0018 dice si está ocupada (bit 0) y si hay bytes en su cola de 16 (bit 1);
 //   leer 0x2000_001C da el más viejo y lo saca. Ocupada en 1 hace que la simulación, donde esa
 //   dirección da 0, nunca espere.
+// - HDMI1 da una imagen fija de 640×480 a 60 Hz (hdmi). Sus relojes, 25 MHz de píxel y 125 MHz
+//   para serializar, salen de un MMCM; el núcleo sigue con los 50 MHz de la entrada.
 // - El cargador escucha la UART: con la marca A5 5A C3 3C detiene el núcleo, recibe un programa,
 //   lo escribe en imem y lo arranca (protocolo en cargador.v). Mientras carga, la UART es suya y
 //   los LEDs y el display se apagan.
@@ -36,9 +38,44 @@ module ax7035b_top #(
     output wire       flash_sck,
     output wire       flash_mosi,
     input  wire       flash_miso,
-    output wire       qspi_cs_n           // Flash de configuración: siempre sin seleccionar
+    output wire       qspi_cs_n,          // Flash de configuración: siempre sin seleccionar
+
+    output wire       tmds_clk_p,         // HDMI1: reloj y canales azul, verde y rojo
+    output wire       tmds_clk_n,
+    output wire [2:0] tmds_p,
+    output wire [2:0] tmds_n,
+    output wire       hdmi_out_en         // 1: da los 5 V del conector al monitor
 );
-    assign qspi_cs_n = 1'b1;
+    assign qspi_cs_n   = 1'b1;
+    assign hdmi_out_en = 1'b1;
+
+    // ---- HDMI1: 50 MHz × 20 = 1 GHz en el MMCM, entre 8 da 125 MHz y entre 40, 25 MHz
+    wire mmcm_fb, mmcm_125, mmcm_25, mmcm_listo, clk_serial, clk_pixel;
+    wire sin_uso_fbb, sin_uso_0b, sin_uso_1b, sin_uso_2, sin_uso_2b, sin_uso_3, sin_uso_3b;
+    wire sin_uso_4, sin_uso_5, sin_uso_6;
+    MMCME2_BASE #(
+        .CLKIN1_PERIOD (20.0), .CLKFBOUT_MULT_F (20.0), .DIVCLK_DIVIDE (1),
+        .CLKOUT0_DIVIDE_F (8.0), .CLKOUT1_DIVIDE (40)
+    ) u_mmcm (
+        .CLKIN1 (clk_50m), .CLKFBIN (mmcm_fb), .RST (1'b0), .PWRDWN (1'b0),
+        .CLKFBOUT (mmcm_fb), .CLKOUT0 (mmcm_125), .CLKOUT1 (mmcm_25), .LOCKED (mmcm_listo),
+        .CLKFBOUTB (sin_uso_fbb), .CLKOUT0B (sin_uso_0b), .CLKOUT1B (sin_uso_1b),
+        .CLKOUT2 (sin_uso_2), .CLKOUT2B (sin_uso_2b), .CLKOUT3 (sin_uso_3), .CLKOUT3B (sin_uso_3b),
+        .CLKOUT4 (sin_uso_4), .CLKOUT5 (sin_uso_5), .CLKOUT6 (sin_uso_6)
+    );
+    BUFG b_serial (.I (mmcm_125), .O (clk_serial));
+    BUFG b_pixel  (.I (mmcm_25),  .O (clk_pixel));
+
+    // El video arranca cuando el MMCM tiene los relojes estables; LOCKED no va con ningún reloj
+    reg [1:0] video_listo = 2'b00;
+    always @(posedge clk_pixel) video_listo <= {video_listo[0], mmcm_listo};
+
+    wire [9:0] azul, verde, rojo;
+    hdmi u_hdmi (.clk_pixel(clk_pixel), .rst_n(video_listo[1]), .azul(azul), .verde(verde), .rojo(rojo));
+    serializador s_reloj (.clk_pixel(clk_pixel), .clk_serial(clk_serial), .rst_n(video_listo[1]), .simbolo(10'b0000011111), .p(tmds_clk_p), .n(tmds_clk_n));
+    serializador s_azul  (.clk_pixel(clk_pixel), .clk_serial(clk_serial), .rst_n(video_listo[1]), .simbolo(azul),  .p(tmds_p[0]), .n(tmds_n[0]));
+    serializador s_verde (.clk_pixel(clk_pixel), .clk_serial(clk_serial), .rst_n(video_listo[1]), .simbolo(verde), .p(tmds_p[1]), .n(tmds_n[1]));
+    serializador s_rojo  (.clk_pixel(clk_pixel), .clk_serial(clk_serial), .rst_n(video_listo[1]), .simbolo(rojo),  .p(tmds_p[2]), .n(tmds_n[2]));
 
     // Un ciclo de reset al configurarse la FPGA, para la UART y el cargador, que trabajan desde
     // antes de que termine el arranque

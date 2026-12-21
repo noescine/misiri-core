@@ -95,6 +95,9 @@ proc open_synced_project {} {
     set_property top $::TOP_PLACA [get_filesets sources_1]
     set_property top $::TOP_SIM [get_filesets sim_1]
     set_property generic "IMEM_FILE=$::PROGRAMA" [get_filesets sources_1]
+    # Con la estrategia por omisión, el camino de ciclo completo imem → regfile cumplía o no según
+    # cómo cayera la colocación (WNS +0.104 sin video, −0.194 con él)
+    set_property strategy Performance_Explore [get_runs impl_1]
     update_compile_order -fileset sources_1
     update_compile_order -fileset sim_1
 }
@@ -157,7 +160,9 @@ proc simulate {} {
     set dir [file join $::repo build sim]
     file mkdir $dir
     cd $dir
-    if {[catch {run_tool xvlog -nolog -sv {*}[rtl_files] {*}[tb_files]}]} { error "no compila" }
+    # glbl.v y las bibliotecas unisims_ver y secureip: los modelos del MMCM y de OSERDESE2 de la placa
+    set glbl [file join $::env(XILINX_VIVADO) data verilog src glbl.v]
+    if {[catch {run_tool xvlog -nolog -sv {*}[rtl_files] {*}[tb_files] $glbl}]} { error "no compila" }
     set failed {}
     foreach tb [tb_files] {
         set name [file rootname [file tail $tb]]
@@ -169,7 +174,7 @@ proc simulate {} {
         set ok [expr {![catch {
             # Sin -debug typical, xsim 2026.1 puede dejar en X una señal con todas sus entradas conocidas
             # En Windows el antivirus puede tener abierto un archivo que xelab quiere borrar al final: se repite
-            for {set try 1} {[catch {run_tool xelab -nolog -debug typical -timescale 1ns/1ps $name -s $name} msg]} {incr try} {
+            for {set try 1} {[catch {run_tool xelab -nolog -debug typical -timescale 1ns/1ps -L unisims_ver -L secureip $name glbl -s $name} msg]} {incr try} {
                 if {$try == 3 || ![string match "*Could not remove*" $msg]} { error $msg }
                 after 2000
             }
@@ -190,8 +195,9 @@ proc simulate {} {
 proc check {} {
     read_verilog [rtl_files]
     # Primero el top de la placa, que falla con cualquier aviso menos este, que es a propósito:
-    # qspi_cs_n deja siempre sin seleccionar la flash de configuración
+    # qspi_cs_n deja siempre sin seleccionar la flash de configuración y hdmi_out_en siempre da los 5 V
     set_msg_config -id {Synth 8-3917} -string {qspi_cs_n} -new_severity INFO
+    set_msg_config -id {Synth 8-3917} -string {hdmi_out_en} -new_severity INFO
     synth_design -rtl -name rtl_placa -top $::TOP_PLACA -part $::PART -generic IMEM_FILE=$::PROGRAMA
     set placa [expr {[get_msg_config -severity WARNING -count] + [get_msg_config -severity {CRITICAL WARNING} -count]}]
     puts "== check: avisos de la placa: $placa"
