@@ -1,6 +1,6 @@
 `timescale 1ns / 1ps
 // -----------------------------------------------------------------------------
-// spi_flash: habla por SPI con una memoria flash W25Q de Winbond o compatible.
+// spi_flash: habla por SPI con una memoria flash W25Q de Winbond o compatible, como la N25Q128.
 //
 // Se usa de dos maneras:
 // - Lectura directa: con req, manda la orden 03h y la dirección, recibe 32 bits y contesta
@@ -8,7 +8,9 @@
 // - Byte por byte: cada escritura de byte_we manda 8 bits y recibe otros 8. Así el programa
 //   borra, graba y lee el estado. Mientras tiene el chip seleccionado no hay lectura directa.
 //
-// Modo SPI 0, con sck a la mitad de clk: mosi cambia cuando sck baja y miso se toma cuando sube.
+// Modo SPI 0, con sck a la mitad de clk: mosi cambia cuando sck baja. miso se toma al mandar bajar
+// sck, medio periodo después que en el modo 0 de libro: así cabe el retraso del reloj hasta la flash
+// (en la placa pasa por STARTUPE2) más lo que ella tarda en contestar.
 // -----------------------------------------------------------------------------
 module spi_flash (
     input  wire        clk,
@@ -36,7 +38,6 @@ module spi_flash (
     input  wire        miso
 );
     reg [31:0] shift;                  // Sale por arriba y entra por abajo
-    reg        sample;                 // miso, tomado cuando subió sck
     reg [6:0]  bits;                   // Cuántos faltan
     reg [2:0]  lead;                   // Pausa al empezar: cs_n está al menos 3 ciclos arriba
     reg        direct;                 // La transferencia es una lectura directa
@@ -66,10 +67,9 @@ module spi_flash (
         end else if (sending) begin
             if (~sck) begin
                 sck    <= 1'b1;
-                sample <= miso;
             end else begin
                 sck    <= 1'b0;
-                shift  <= {shift[30:0], sample};
+                shift  <= {shift[30:0], miso};
                 bits   <= bits - 7'd1;
                 done   <= direct & (bits == 7'd1);
             end

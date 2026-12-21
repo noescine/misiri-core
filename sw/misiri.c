@@ -1,17 +1,22 @@
 // misiri.c: salida de texto por la consola del bus externo y manejo de la flash.
 #include "misiri.h"
 
+void imprimir_car(char c) {
+    while (UART_ESTADO & 1) {}
+    CONSOLA = (u8)c;
+}
+
 void imprimir(const char *texto) {
-    while (*texto) CONSOLA = (u8)*texto++;
+    while (*texto) imprimir_car(*texto++);
 }
 
 void imprimir_num(u32 n) {
     if (n >= 10) imprimir_num(n / 10);
-    CONSOLA = '0' + n % 10;
+    imprimir_car('0' + n % 10);
 }
 
 void imprimir_hex(u32 n) {
-    for (int k = 28; k >= 0; k -= 4) CONSOLA = "0123456789abcdef"[n >> k & 15];
+    for (int k = 28; k >= 0; k -= 4) imprimir_car("0123456789abcdef"[n >> k & 15]);
 }
 
 // ---- Flash. Cada orden va con el chip seleccionado de principio a fin
@@ -41,10 +46,21 @@ u32 flash_identificar(void) {
     return id;
 }
 
-void flash_borrar(u32 dir) { orden(0x20, dir); terminar(); }
+// Antes de FLASH_LIBRE está la configuración de la FPGA: sin ella, la placa no arranca
+static void zona_libre(u32 dir) { if (dir < FLASH_LIBRE) fin(FLASH_PROTEGIDA); }
 
+void flash_borrar(u32 dir) { zona_libre(dir); orden(0x20, dir); terminar(); }
+
+// El chip graba hasta el final de una página de 256 bytes y luego da la vuelta: se parte por páginas
 void flash_grabar(u32 dir, const void *datos, u32 n) {
-    orden(0x02, dir);
-    for (const u8 *d = datos; n--; d++) spi(*d);
-    terminar();
+    const u8 *d = datos;
+    zona_libre(dir);
+    while (n) {
+        u32 tramo = 256 - (dir & 255);
+        if (tramo > n) tramo = n;
+        orden(0x02, dir);
+        for (u32 k = 0; k < tramo; k++) spi(*d++);
+        terminar();
+        dir += tramo; n -= tramo;
+    }
 }

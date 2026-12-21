@@ -377,8 +377,8 @@ class Maquina
             case 0: if (dir >= 0x10000) return ERROR; w = Rom[dir >> 2]; return LISTO;
             case 1: if (dir >= 0x10010000) return ERROR; w = Ram[dir >> 2 & 0x3FFF]; return LISTO;
             case 2:
-                if ((dir >> 2 & 3) == 2) w = lineas;
-                else if ((dir >> 2 & 3) == 3) w = (uint)azar.Next(1 << 16) << 16 | (uint)azar.Next(1 << 16);
+                if ((dir & 0x0FFFFFFC) == 8) w = lineas;                  // Las demás direcciones dan 0, como en las pruebas
+                else if ((dir & 0x0FFFFFFC) == 12) w = (uint)azar.Next(1 << 16) << 16 | (uint)azar.Next(1 << 16);
                 return LISTO;
             case 3:
                 if (dir >> 24 != 0x30 || elegido) return ERROR;
@@ -414,7 +414,7 @@ class Maquina
                 return LISTO;
             }
             case 2:
-                switch (dir >> 2 & 3)
+                switch ((dir & 0x0FFFFFFF) >> 2)                         // Las demás direcciones no guardan nada
                 {
                     case 0: lock (Consola) Consola.Append((char)(dato & 0xFF)); break;
                     case 1: Termino = true; Resultado = dato; break;
