@@ -66,7 +66,7 @@ int main(void) {
     u32 ciclos = leer_csr(mcycle) - inicio;
     imprimir("SHA-256(\""); imprimir(texto); imprimir("\") = ");
     imprimir_hash(h);
-    imprimir_num(n + 1); imprimir(" hashes en "); imprimir_num(ciclos); imprimir(" ciclos: ");
+    imprimir_num(n + 1); imprimir(" hashes en "); imprimir_num(ciclos); imprimir(" ciclos ("); imprimir_tiempo(ciclos); imprimir("): ");
     imprimir_num(ciclos / (n + 1)); imprimir(" por hash, ");
     imprimir_num(50000000 / (ciclos / (n + 1))); imprimir(" hashes por segundo a 50 MHz\n");
     COMPROBAR(n == 13 && h[0] == 0x000882d7 && h[7] == 0x0a479eb2);
