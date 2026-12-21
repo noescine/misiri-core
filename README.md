@@ -48,7 +48,7 @@ La aplicación cuenta los mismos ciclos que el circuito. ¿Hiciste algo con MISI
 | Reloj máximo | 56.7 MHz; 59.1 sin punto flotante |
 | Tamaño | 5,021 LUT, el 24 % de la FPGA; 2,464 sin punto flotante |
 | Punto flotante | 33 veces más rápido que calcularlo con instrucciones de enteros, en el ejemplo `mandelbrot` |
-| Cálculo, a 50 MHz | 1,000 dígitos de π en 1.6 s y 3,000 en 13.9 s; una matriz de 64 × 64 por otra en 37 ms, a 7.1 ciclos por multiplicación con enteros o con flotantes; un hash SHA-256 cada 5,206 ciclos; una generación del juego de la vida de 40 × 20 en 28,625 ciclos. Son los ejemplos `pi`, `matrices`, `sha256` y `vida` |
+| Cálculo, a 50 MHz | 1,000 dígitos de π en 1.6 s y 3,000 en 13.9 s; una matriz de 64 × 64 por otra en 37 ms, a 7.1 ciclos por multiplicación con enteros o con flotantes; un hash SHA-256 cada 5,206 ciclos; una generación del juego de la vida de 40 × 20 en 28,625 ciclos; una pantalla de texto de 80 × 30 en 65,029 ciclos (769 por segundo) y 100 líneas en 640 × 480 a 72 cuadros por segundo. Son los ejemplos `pi`, `matrices`, `sha256`, `vida` y `video` |
 | Comprobado | En simulación, también con las pruebas que publica la organización de RISC-V, y en la placa AX7035B: arranca desde su flash, cuenta en los LEDs, escribe en el display, habla por la UART y recibe programas por ella |
 
 El reloj y el tamaño son los que da Vivado, después del ruteo, para la FPGA de la placa Alinx AX7035B: una Artix-7 35T.
