@@ -48,6 +48,7 @@ La aplicación cuenta los mismos ciclos que el circuito. ¿Hiciste algo con MISI
 | Reloj máximo | 56.7 MHz; 59.1 sin punto flotante |
 | Tamaño | 5,021 LUT, el 24 % de la FPGA; 2,464 sin punto flotante |
 | Punto flotante | 33 veces más rápido que calcularlo con instrucciones de enteros, en el ejemplo `mandelbrot` |
+| Cálculo, a 50 MHz | Un hash SHA-256 cada 5,129 ciclos, unos 9,700 por segundo; 100 dígitos de π en 15 ms; una generación del juego de la vida de 32 × 16 en 18,175 ciclos. Son los ejemplos `sha256`, `pi` y `vida` |
 | Comprobado | En simulación, también con las pruebas que publica la organización de RISC-V, y en la placa AX7035B: arranca desde su flash, cuenta en los LEDs, escribe en el display, habla por la UART y recibe programas por ella |
 
 El reloj y el tamaño son los que da Vivado, después del ruteo, para la FPGA de la placa Alinx AX7035B: una Artix-7 35T.
@@ -189,7 +190,7 @@ Cada prueba compara el RTL con un modelo de referencia escrito aparte, salvo `tb
 | `tb_isa_sin_fpu` | Lo mismo, en la versión sin punto flotante | 120,000 instrucciones |
 | `tb_fpu` | Cada operación de punto flotante, con los cinco redondeos | 132,000 casos |
 | `tb_memoria` | El controlador, la flash y el temporizador, con los dos buses trabajando a la vez y accesos que se abandonan | 400,000 ciclos; en 29,969 se escribió un dato y se cargó una instrucción |
-| `tb_programas` | Once programas completos: el resultado, y que los ciclos sean la suma de lo que tarda cada instrucción más las esperas | 133,716 ciclos |
+| `tb_programas` | Catorce programas completos: el resultado, y que los ciclos sean la suma de lo que tarda cada instrucción más las esperas | 1,447,941 ciclos |
 | `tb_placa` | El sistema en la placa: la flash queda libre mientras arranca; el programa de prueba muestra la flash en el display y la escribe por la UART, prende los LEDs y regresa lo que le llega; el botón de reset los apaga; un programa nuevo llega por la UART y corre, y con la suma mala no arranca | `placa.hex` |
 | `tb_uart` | La UART con su salida en su entrada: la duración de cada bit, los bytes de ida y vuelta, y que descarta el ruido y los bytes sin bit de parada | 5 bytes y 2 malos |
 | `tb_oficiales` | [`riscv-tests`](https://github.com/riscv-software-src/riscv-tests), de la organización de RISC-V | 73 pruebas: todas las que aplican |

@@ -14,10 +14,10 @@
 // -----------------------------------------------------------------------------
 module tb_programas;
     import modelo_nucleo::*;
-    localparam int LIMITE = 400000;                      // Ciclos
+    localparam int LIMITE = 1000000;                     // Ciclos
     localparam int ESPERA_D = 133, ESPERA_I = 135;       // Ciclos que tarda de más lo que está en la flash
     string PROGRAMAS [] = '{"basico", "enteros", "memoria", "funciones", "flotantes", "mandelbrot",
-                            "trampas", "interrupciones", "tiempos", "temporizador", "flash"};
+                            "trampas", "interrupciones", "tiempos", "temporizador", "flash", "vida", "pi", "sha256"};
 
     reg         clk = 0, rst_n = 0;
     reg  [7:1]  lineas = 0;
