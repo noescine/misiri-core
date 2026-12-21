@@ -2,11 +2,13 @@
 // -----------------------------------------------------------------------------
 // ax7035b_top: misiri_soc en la placa Alinx AX7035B. Lo conecta con el reloj de 50 MHz, el botón
 // de reset, los cuatro LEDs, el display de siete segmentos, la UART (por el chip USB de la placa)
-// y la flash N25Q128 donde la FPGA guarda su configuración.
+// y una flash SPI externa para los programas, en el conector J10.
 //
-// - El reloj de la flash sale por el pin CCLK, que solo se maneja con STARTUPE2. Después de
-//   configurar la FPGA, STARTUPE2 se come los tres primeros flancos: el top da cuatro pulsos
-//   con la flash sin seleccionar y hasta entonces suelta el reset.
+// - La flash N25Q128 de la placa es solo de la configuración de la FPGA: el diseño no la usa y la
+//   deja sin seleccionar (qspi_cs_n en 1).
+// - Al configurarse la FPGA, arranque busca un programa guardado en la flash externa y, si está
+//   bien, se lo da al cargador. Mientras tanto la flash es suya y el núcleo no corre; después la
+//   flash es de misiri_soc (spi_flash).
 // - En el bus externo, 0x2000_0010 son los LEDs: bit k en 1 prende LEDk+1. 0x2000_0014 es el
 //   display: seis dígitos hexadecimales y sus puntos (siete_segmentos). Los dos se leen igual.
 // - La UART, a 115200 baudios: escribir en 0x2000_0000 (CONSOLA) manda un byte, si no está
@@ -30,36 +32,39 @@ module ax7035b_top #(
     input  wire       uart_rx,            // Lo que manda la PC
     output wire       uart_tx,            // Lo que recibe la PC
 
-    output wire       flash_cs_n,
-    output wire       flash_mosi,         // DQ0
-    input  wire       flash_miso,         // DQ1
-    output wire       flash_wp_n,         // DQ2: en 1, la flash acepta escrituras
-    output wire       flash_hold_n        // DQ3: en 0 pausaría la transferencia
+    output wire       flash_cs_n,         // Flash externa del programa (J10)
+    output wire       flash_sck,
+    output wire       flash_mosi,
+    input  wire       flash_miso,
+    output wire       qspi_cs_n           // Flash de configuración: siempre sin seleccionar
 );
-    // ---- Arranque: cuatro pulsos de CCLK y entonces corre el núcleo
-    reg  [3:0] pulsos = 4'd0;
-    wire       listo  = pulsos[3];
-    always @(posedge clk_50m) if (!listo) pulsos <= pulsos + 4'd1;
+    assign qspi_cs_n = 1'b1;
 
-    wire flash_sck, cs_n;
-    assign flash_cs_n = cs_n | ~listo;  // Al configurar, cs_n vale 0 hasta que llega el reset
-    STARTUPE2 #(.PROG_USR("FALSE"), .SIM_CCLK_FREQ(0.0)) u_startup (
-        .CFGCLK    (),
-        .CFGMCLK   (),
-        .EOS       (),
-        .PREQ      (),
-        .CLK       (1'b0),
-        .GSR       (1'b0),
-        .GTS       (1'b0),
-        .KEYCLEARB (1'b1),
-        .PACK      (1'b0),
-        .USRCCLKO  (listo ? flash_sck : pulsos[0]),
-        .USRCCLKTS (1'b0),
-        .USRDONEO  (1'b1),
-        .USRDONETS (1'b1)
+    // Un ciclo de reset al configurarse la FPGA, para la UART y el cargador, que trabajan desde
+    // antes de que termine el arranque
+    reg encendido = 1'b0;
+    always @(posedge clk_50m) encendido <= 1'b1;
+
+    // Lo que el cargador contesta a una carga desde la flash no sale por la UART: nadie lo espera,
+    // y la trama llega más rápido de lo que la UART lo mandaría
+    reg callado = 1'b1;
+
+    // ---- Arranque: el programa guardado, si hay
+    wire       listo, a_llego, a_sck, a_cs_n, a_mosi, s_sck, s_cs_n, s_mosi;
+    wire [7:0] a_dato;
+    arranque u_arranque (
+        .clk   (clk_50m),
+        .listo (listo),
+        .llego (a_llego),
+        .dato  (a_dato),
+        .sck   (a_sck),
+        .cs_n  (a_cs_n),
+        .mosi  (a_mosi),
+        .miso  (flash_miso)
     );
-    assign flash_wp_n   = 1'b1;
-    assign flash_hold_n = 1'b1;
+    assign flash_sck  = listo ? s_sck  : a_sck;
+    assign flash_cs_n = listo ? s_cs_n : a_cs_n;
+    assign flash_mosi = listo ? s_mosi : a_mosi;
 
     // ---- Bus externo: los LEDs
     wire [27:2] x_addr;
@@ -80,6 +85,7 @@ module ax7035b_top #(
     wire [31:0] carga_dato;
     wire [7:0]  c_dato;
     wire        corre = listo & ~cargando;   // Lo que se reinicia con el núcleo
+    always @(posedge clk_50m) if (corre) callado <= 1'b0;
 
     always @(posedge clk_50m) begin
         if (!corre || !rst_n) leds <= 4'd0;
@@ -99,10 +105,10 @@ module ax7035b_top #(
 
     uart u_uart (
         .clk      (clk_50m),
-        .rst_n    (rst_n & listo),
+        .rst_n    (rst_n & encendido),
         .rx       (uart_rx),
         .tx       (uart_tx),
-        .enviar   (cargando ? c_enviar : en_consola & x_we[0]),
+        .enviar   (cargando ? c_enviar & ~callado : en_consola & x_we[0]),
         .dato_tx  (cargando ? c_dato : x_wdata[7:0]),
         .ocupada  (ocupada),
         .leido    (en_dato & (x_we == 4'd0)),
@@ -113,10 +119,10 @@ module ax7035b_top #(
 
     cargador #(.SILENCIO(SILENCIO)) u_cargador (
         .clk          (clk_50m),
-        .rst_n        (rst_n & listo),
-        .llego        (llego),
-        .byte_rx      (dato_rx),
-        .ocupada      (ocupada),
+        .rst_n        (rst_n & encendido),
+        .llego        (listo ? llego : a_llego),
+        .byte_rx      (listo ? dato_rx : a_dato),
+        .ocupada      (ocupada & ~callado),
         .enviar       (c_enviar),
         .dato_tx      (c_dato),
         .cargando     (cargando),
@@ -144,9 +150,9 @@ module ax7035b_top #(
                     : en_dato    ? {24'd0, dato_rx}
                     : 32'd0),
         .x_ready     (1'b1),
-        .flash_sck   (flash_sck),
-        .flash_cs_n  (cs_n),
-        .flash_mosi  (flash_mosi),
+        .flash_sck   (s_sck),
+        .flash_cs_n  (s_cs_n),
+        .flash_mosi  (s_mosi),
         .flash_miso  (flash_miso)
     );
 endmodule

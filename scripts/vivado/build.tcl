@@ -189,11 +189,9 @@ proc simulate {} {
 # Tampoco acepta un reset asíncrono: si llega en pleno flanco, puede dañar lo que guarda una memoria.
 proc check {} {
     read_verilog [rtl_files]
-    # Primero el top de la placa, que falla con cualquier aviso menos estos, que son a propósito:
-    # de STARTUPE2 solo se usa la entrada del reloj, y WP# y HOLD# de la flash van fijos en 1
-    set_msg_config -id {Synth 8-4446} -string {ax7035b_top.v} -new_severity INFO
-    set_msg_config -id {Synth 8-3917} -string {flash_wp_n} -new_severity INFO
-    set_msg_config -id {Synth 8-3917} -string {flash_hold_n} -new_severity INFO
+    # Primero el top de la placa, que falla con cualquier aviso menos este, que es a propósito:
+    # qspi_cs_n deja siempre sin seleccionar la flash de configuración
+    set_msg_config -id {Synth 8-3917} -string {qspi_cs_n} -new_severity INFO
     synth_design -rtl -name rtl_placa -top $::TOP_PLACA -part $::PART -generic IMEM_FILE=$::PROGRAMA
     set placa [expr {[get_msg_config -severity WARNING -count] + [get_msg_config -severity {CRITICAL WARNING} -count]}]
     puts "== check: avisos de la placa: $placa"

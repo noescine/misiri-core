@@ -27,7 +27,7 @@ typedef long long          s64;
 
 // ---- Memoria flash W25Q o N25Q
 #define FLASH         ((const volatile u32 *)0x30000000)   // Se lee como cualquier memoria
-#define FLASH_LIBRE   0x400000                          // En la placa, antes de aquí está el bitstream
+#define FLASH_LIBRE   0x20000                           // Antes de aquí, el programa guardado (128 KiB)
 #define FLASH_PROTEGIDA 0xF1A5                        // Resultado si se borra o graba antes de FLASH_LIBRE
 #define SPI_BYTE      (*(volatile u32 *)0x40000008)   // Escribir manda un byte; leer da el que llegó
 #define SPI_SELECCION (*(volatile u32 *)0x4000000C)   // 1: hablar con el chip byte por byte

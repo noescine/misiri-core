@@ -51,7 +51,7 @@ u32 flash_identificar(void) {
     return id;
 }
 
-// Antes de FLASH_LIBRE está la configuración de la FPGA: sin ella, la placa no arranca
+// Antes de FLASH_LIBRE está el programa que la placa carga al encender
 static void zona_libre(u32 dir) { if (dir < FLASH_LIBRE) fin(FLASH_PROTEGIDA); }
 
 void flash_borrar(u32 dir) { zona_libre(dir); orden(0x20, dir); terminar(); }
