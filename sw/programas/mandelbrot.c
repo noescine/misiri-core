@@ -1,10 +1,12 @@
-// mandelbrot: dibuja el conjunto de Mandelbrot en la consola.
+// mandelbrot: dibuja el conjunto de Mandelbrot en la consola y dice cuánto tardó el cálculo.
+// Cada vuelta hace 8 operaciones de float: dos cuadrados, su suma, la resta, dos productos y dos sumas.
 #include "misiri.h"
 
 enum { FILAS = 13, COLUMNAS = 40, MAXIMO = 9 };
 
 int main(void) {
     static char dibujo[FILAS][COLUMNAS + 2];
+    u32 vueltas = 0, inicio = leer_csr(mcycle);
     for (int fila = 0; fila < FILAS; fila++) {
         float ci = (FILAS / 2 - fila) * 0.2f;
         for (int col = 0; col < COLUMNAS; col++) {
@@ -16,11 +18,16 @@ int main(void) {
                 zr = t;
                 n++;
             }
+            vueltas += n;
             dibujo[fila][col] = " .:-=+*o#@"[n];
         }
         dibujo[fila][COLUMNAS] = '\n';
-        imprimir(dibujo[fila]);
     }
+    u32 ciclos = leer_csr(mcycle) - inicio;
+    for (int fila = 0; fila < FILAS; fila++) imprimir(dibujo[fila]);
+    imprimir_num(vueltas); imprimir(" vueltas en "); imprimir_num(ciclos); imprimir(" ciclos ("); imprimir_tiempo(ciclos);
+    u32 mflops = vueltas * 8 * 500 / ciclos;            // En décimos
+    imprimir(" a 50 MHz): "); imprimir_num(mflops / 10); imprimir_car('.'); imprimir_car('0' + mflops % 10); imprimir(" MFLOPS\n");
     // La mitad de abajo es el reflejo de la de arriba
     for (int fila = 0; fila < FILAS; fila++)
         for (int col = 0; col < COLUMNAS; col++)

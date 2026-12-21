@@ -2,50 +2,45 @@
 `include "w25q.svh"
 
 // -----------------------------------------------------------------------------
-// tb_placa: ax7035b_top con sw/hex/placa.hex y una flash W25Q. Comprueba el arranque (la flash
-// sin seleccionar mientras pasan los flancos que se come STARTUPE2), que el programa identifica
-// la flash, la muestra en el display y la escribe por la UART, prende el primer LED, devuelve por la
-// UART lo que le llega, y que el botón de reset apaga los LEDs. Al final carga otro programa por la
+// tb_placa: ax7035b_top con sw/hex/placa.hex y una flash W25Q vacía en J10. Comprueba que el
+// programa identifica la flash, la muestra en el display y la escribe por la UART, prende el primer
+// LED, devuelve por la UART lo que le llega, que el botón de reset apaga los LEDs y que la flash de
+// configuración nunca se selecciona. Lo que hace el arranque con un programa guardado: tb_arranque. Al final carga otro programa por la
 // UART (cargador): con la suma bien corre, con la suma mal contesta ERR y deja el núcleo detenido.
 // -----------------------------------------------------------------------------
 
-// Lo que hace STARTUPE2 con el reloj de la flash: los tres primeros flancos no salen por CCLK
-module STARTUPE2 #(parameter PROG_USR = "FALSE", parameter real SIM_CCLK_FREQ = 0.0) (
-    output CFGCLK, output CFGMCLK, output EOS, output PREQ,
-    input CLK, input GSR, input GTS, input KEYCLEARB, input PACK,
-    input USRCCLKO, input USRCCLKTS, input USRDONEO, input USRDONETS
-);
-    int  flancos = 0;
-    always @(posedge USRCCLKO) flancos++;
-    wire cclk = USRCCLKO & (flancos >= 4);
-endmodule
-
 module tb_placa;
-    localparam BIT = 434;                     // 115200 baudios a 50 MHz
+    localparam BIT = 54;                      // 921600 baudios a 50 MHz
     reg        clk = 0, rst_n = 1, uart_rx = 1;
     wire       uart_tx;
     string     texto = "";                    // Lo que ha salido por la UART
     wire [3:0] led_n;
     wire [7:0] seg_n;
     wire [5:0] sel_n;
-    wire       cs_n, mosi, miso, wp_n, hold_n;
+    wire       cs_n, sck, mosi, miso, qspi_cs_n;
+    wire       tmds_clk_p, tmds_clk_n, hdmi_out_en;
+    wire [2:0] tmds_p, tmds_n;
     int        malos = 0;
     always #10 clk = ~clk;
+    // El video lo prueba tb_hdmi. Aquí el MMCM se queda en reset, y el video también: los
+    // modelos del MMCM y de OSERDESE2 hacían la simulación veinte veces más lenta
+    initial force dut.u_mmcm.RST = 1'b1;
 
     ax7035b_top #(.IMEM_FILE("../../sw/hex/placa.hex"), .SILENCIO(100 * BIT)) dut (
         .clk_50m(clk), .rst_n(rst_n), .led_n(led_n), .seg_n(seg_n), .sel_n(sel_n),
-        .uart_rx(uart_rx), .uart_tx(uart_tx), .flash_cs_n(cs_n), .flash_mosi(mosi),
-        .flash_miso(miso), .flash_wp_n(wp_n), .flash_hold_n(hold_n)
+        .uart_rx(uart_rx), .uart_tx(uart_tx), .flash_cs_n(cs_n), .flash_sck(sck), .flash_mosi(mosi),
+        .flash_miso(miso), .qspi_cs_n(qspi_cs_n), .tmds_clk_p(tmds_clk_p), .tmds_clk_n(tmds_clk_n),
+        .tmds_p(tmds_p), .tmds_n(tmds_n), .hdmi_out_en(hdmi_out_en)
     );
     pullup (miso);
-    w25q chip (.sck(dut.u_startup.cclk), .cs_n(cs_n), .mosi(mosi), .miso(miso));
+    w25q chip (.sck(sck), .cs_n(cs_n), .mosi(mosi), .miso(miso));
 
     task automatic revisar(bit bien, string que);
         if (!bien) begin malos++; $display("FALLA: %s", que); end
     endtask
 
-    // Hasta que el top suelta el reset, la flash no está seleccionada
-    always @(posedge clk) if (!dut.listo) revisar(cs_n === 1, "flash seleccionada durante el arranque");
+    always @(posedge clk) if (qspi_cs_n !== 1) revisar(0, "se seleccionó la flash de configuración");
+    always @(posedge clk) if (hdmi_out_en !== 1) revisar(0, "HDMI1 no da los 5 V al monitor");
 
     task automatic esperar_leds(bit [3:0] leds, int ciclos, string que);
         int k = 0;
@@ -137,8 +132,6 @@ module tb_placa;
         revisar(seg_n === segmentos("-") && $countones(~sel_n) == 1,
                 $sformatf("antes de que escriba el programa no hay guiones: seg_n = %b, sel_n = %b", seg_n, sel_n));
         esperar_leds(4'b0001, 2000, "al arrancar no se prendió el primer LED");
-        revisar(dut.u_startup.flancos >= 4, "STARTUPE2 no recibió los cuatro pulsos");
-        revisar(wp_n === 1 && hold_n === 1, "WP# o HOLD# de la flash no están en 1");
         revisar_display("EF4018", "el display no muestra la identificación de la flash");
         esperar_texto("MISIRI 00ef4018\015\n", 0);
         mandar_uart("z");
@@ -157,6 +150,7 @@ module tb_placa;
         cargar(0);
         esperar_final("STRT\015\nRDY\015\n", 80 * BIT);
         revisar_display("123456", "el programa cargado no escribió en el display");
+        revisar(!dut.recibido, "el último byte de la trama quedó como recibido: el programa cargado lo leería");
         // Una carga que se corta a la mitad (se desconectó el cable): el cargador no se queda esperando
         texto = "";
         mandar_palabra(32'h3CC35AA5);

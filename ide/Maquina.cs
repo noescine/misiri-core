@@ -8,7 +8,7 @@ using System.Text;
 class Maquina
 {
     // ---- Memorias
-    public readonly uint[] Rom = new uint[16384], Ram = new uint[16384];
+    public readonly uint[] Rom = new uint[4096], Ram = new uint[32768];   // 16 KiB y 128 KiB
     public readonly Flash Chip = new Flash();
 
     // ---- Estado del núcleo
@@ -45,15 +45,14 @@ class Maquina
     uint leds, display;
     bool escrito;                                        // El display muestra guiones hasta que se escribe
     readonly Queue<byte> entrada = new Queue<byte>();   // Lo que mandó la persona y no ha llegado
-    byte recibido;
-    bool llego;
+    readonly byte[] cola = new byte[16];                // Como en la placa: con la cola llena, lo que llega se pierde
+    int pone, saca;                                      // Con un bit de más: iguales es vacía
     long otroByte;                                       // Ciclo en que puede llegar el siguiente
-    const int BYTE_UART = 4340;                          // 10 bits de 434 ciclos: 115200 baudios a 50 MHz
+    const int BYTE_UART = 540;                           // 10 bits de 54 ciclos: 921600 baudios a 50 MHz
 
     // ---- Lo que pasó en el ciclo
     bool iReq, espera;
     byte ack;
-    public bool Avanzo { get { return iReq; } }          // La instrucción terminó
 
     public void Reiniciar()
     {
@@ -63,7 +62,7 @@ class Maquina
         Ciclos = Instrucciones = Trampas = Esperas = 0; Termino = false; Resultado = 0; lineas = 0;
         Chip.Seleccionar(false, 0);
         lock (Consola) Consola.Clear();
-        leds = display = 0; escrito = llego = false; recibido = 0; otroByte = 0;
+        leds = display = 0; escrito = false; pone = saca = 0; Array.Clear(cola, 0, 16); otroByte = 0;
         lock (entrada) entrada.Clear();
     }
 
@@ -113,10 +112,15 @@ class Maquina
             timerIrq &= (ack & 1) == 0;
             if (periodo != 0 && ++cuenta == periodo) { cuenta = 0; timerIrq = true; }
         }
-        if (Ciclos >= otroByte)                          // Si no se leyó el anterior, el nuevo lo pisa, como en la placa
+        if (Ciclos >= otroByte)
         {
             otroByte = Ciclos + BYTE_UART;
-            lock (entrada) if (entrada.Count > 0) { recibido = entrada.Dequeue(); llego = true; }
+            lock (entrada)
+                if (entrada.Count > 0)
+                {
+                    byte b = entrada.Dequeue();
+                    if (((pone - saca) & 31) < 16) { cola[pone & 15] = b; pone = (pone + 1) & 31; }
+                }
         }
         Ciclos++;
     }
@@ -133,7 +137,7 @@ class Maquina
     void Nucleo(bool enFlash, bool iListo)
     {
         ulong siguiente = mcycle + 1;
-        bool iErr = iMal || (!enFlash && PC >= 0x10000);
+        bool iErr = iMal || (!enFlash && PC >= 0x4000);
         uint instr = !iListo || iErr ? 0 : enFlash ? Chip.Palabra(PC) : Rom[PC >> 2];
         int pend = mip & mie;
         bool wfi = iListo && !iErr && instr == 0x10500073;
@@ -409,8 +413,8 @@ class Maquina
         w = 0;
         switch (dir >> 28)
         {
-            case 0: if (dir >= 0x10000) return ERROR; w = Rom[dir >> 2]; return LISTO;
-            case 1: if (dir >= 0x10010000) return ERROR; w = Ram[dir >> 2 & 0x3FFF]; return LISTO;
+            case 0: if (dir >= 0x4000) return ERROR; w = Rom[dir >> 2]; return LISTO;
+            case 1: if (dir >= 0x10020000) return ERROR; w = Ram[dir >> 2 & 0x7FFF]; return LISTO;
             case 2:
                 switch ((dir & 0x0FFFFFFF) >> 2)                         // Las demás direcciones dan 0
                 {
@@ -418,8 +422,8 @@ class Maquina
                     case 3: w = (uint)azar.Next(1 << 16) << 16 | (uint)azar.Next(1 << 16); break;
                     case 4: w = leds; break;
                     case 5: w = display; break;
-                    case 6: w = llego ? 2u : 0; break;                   // El bit 0 queda en 0: aquí la UART manda al instante
-                    case 7: w = recibido; llego = false; break;
+                    case 6: w = pone != saca ? 2u : 0; break;            // El bit 0 queda en 0: aquí la UART manda al instante
+                    case 7: w = cola[saca & 15]; if (pone != saca) saca = (saca + 1) & 31; break;
                 }
                 return LISTO;
             case 3:
@@ -449,9 +453,9 @@ class Maquina
         {
             case 1:
             {
-                if (dir >= 0x10010000) return ERROR;
+                if (dir >= 0x10020000) return ERROR;
                 uint mascara = (tam == 0 ? 0xFFu : tam == 1 ? 0xFFFFu : 0xFFFFFFFF) << (int)(8 * (dir & 3));
-                uint k = dir >> 2 & 0x3FFF;
+                uint k = dir >> 2 & 0x7FFF;
                 Ram[k] = (Ram[k] & ~mascara) | (corrido & mascara);
                 return LISTO;
             }

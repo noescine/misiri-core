@@ -15,7 +15,7 @@ using Microsoft.Win32;
 
 static class Placa
 {
-    const int PALABRAS = 16384;                       // Lo que cabe en imem
+    const int PALABRAS = 4096;                        // Lo que cabe en imem
 
     // Los mismos que SerialPort.GetPortNames, sin los de Bluetooth: la placa nunca es uno, y abrirlos tarda
     // shortcut: un adaptador UART por Bluetooth tampoco sale; si alguien lo usa, listarlos al final
@@ -37,7 +37,7 @@ static class Placa
         error = null;
         try
         {
-            p.PortName = puerto; p.BaudRate = 115200; p.ReadTimeout = 2000; p.WriteTimeout = 2000;
+            p.PortName = puerto; p.BaudRate = 921600; p.ReadTimeout = 2000; p.WriteTimeout = 2000;
             p.Encoding = Encoding.GetEncoding(28591);    // Cada byte, un carácter
             p.Open();
             return p;
@@ -71,7 +71,7 @@ static class Placa
                 p.Write(datos, i, Math.Min(1024, datos.Length - i));
                 if (avance != null) avance(100 * Math.Max(0, i - p.BytesToWrite) / datos.Length);
             }
-            p.ReadTimeout = 2000 + p.BytesToWrite / 10;  // 115200 baudios: unos 11,520 bytes por segundo
+            p.ReadTimeout = 2000 + p.BytesToWrite / 92;  // 921600 baudios: unos 92,600 bytes por segundo
             switch (Esperar(p))
             {
                 case "RDY": return null;

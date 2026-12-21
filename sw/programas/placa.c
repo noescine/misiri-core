@@ -1,17 +1,12 @@
 // placa: la primera prueba en la AX7035B. No termina nunca; se ve en el display, los LEDs y la UART.
-// El display muestra lo que contestó la flash al identificarse (20bA18 en la placa), y la UART lo
-// escribe. Si es una flash conocida, los LEDs cuentan en binario dos veces por segundo y lo que
-// llega por la UART regresa igual; si no, prenden los LEDs de las orillas.
+// El display muestra lo que contestó la flash externa al identificarse (EF4017 una W25Q64, FFFFFF
+// si no hay), y la UART lo escribe. Los LEDs cuentan en binario dos veces por segundo y lo que llega
+// por la UART regresa igual.
 #include "misiri.h"
 
 int main(void) {
     u32 id = flash_identificar();
     DISPLAY = id;
-    if (id != 0x20BA18 && id != 0xEF4018) {
-        LEDS = 0x9;
-        imprimir("MISIRI: la flash no contesta\r\n");
-        for (;;) {}
-    }
     LEDS = 1;
     imprimir("MISIRI ");
     imprimir_hex(id);

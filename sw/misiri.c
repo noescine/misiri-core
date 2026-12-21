@@ -20,8 +20,23 @@ void imprimir_num(u32 n) {
     imprimir_car('0' + n % 10);
 }
 
+void imprimir_tiempo(u32 ciclos) {                       // En centésimas de segundo, de milisegundo o de microsegundo
+    u32 c = ciclos >= 50000000 ? ciclos / 500000 : ciclos >= 50000 ? ciclos / 500 : ciclos * 2;
+    char cifra[10]; int k = 0;
+    do { cifra[k++] = '0' + c % 10; c /= 10; } while (c || k < 3);
+    while (k) { imprimir_car(cifra[--k]); if (k == 2) imprimir_car('.'); }
+    imprimir(ciclos >= 50000000 ? " s" : ciclos >= 50000 ? " ms" : " us");
+}
+
 void imprimir_hex(u32 n) {
     for (int k = 28; k >= 0; k -= 4) imprimir_car("0123456789abcdef"[n >> k & 15]);
+}
+
+// Una cifra por cada 4 bits. Siempre seis vueltas: tarda lo mismo con cualquier n
+u32 bcd(u32 n) {
+    u32 r = 0;
+    for (int k = 0; k < 24; k += 4) { r |= n % 10 << k; n /= 10; }
+    return r;
 }
 
 // ---- Flash. Cada orden va con el chip seleccionado de principio a fin
@@ -51,7 +66,7 @@ u32 flash_identificar(void) {
     return id;
 }
 
-// Antes de FLASH_LIBRE está la configuración de la FPGA: sin ella, la placa no arranca
+// Antes de FLASH_LIBRE está el programa que la placa carga al encender
 static void zona_libre(u32 dir) { if (dir < FLASH_LIBRE) fin(FLASH_PROTEGIDA); }
 
 void flash_borrar(u32 dir) { zona_libre(dir); orden(0x20, dir); terminar(); }

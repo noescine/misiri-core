@@ -34,10 +34,8 @@ module tb_oficiales;
         rst_n = 0;
         repeat (3) @(posedge clk);                       // Tarda dos ciclos en llegar al núcleo
         #1;
-        for (int k = 0; k < 16384; k++) begin
-            dut.u_memory_controller.u_imem.mem[k] = 0;
-            dut.u_memory_controller.u_dmem.mem[k] = 0;
-        end
+        foreach (dut.u_memory_controller.u_imem.mem[k]) dut.u_memory_controller.u_imem.mem[k] = 0;
+        foreach (dut.u_memory_controller.u_dmem.mem[k]) dut.u_memory_controller.u_dmem.mem[k] = 0;
         $readmemh({carpeta(), prueba, ".imem.hex"}, dut.u_memory_controller.u_imem.mem);
         $readmemh({carpeta(), prueba, ".dmem.hex"}, dut.u_memory_controller.u_dmem.mem);
         @(posedge clk) #1 rst_n = 1;
