@@ -60,6 +60,7 @@ int main(void) {
         while (largo) texto[total++] = cifras[--largo];
         texto[total] = 0;
         sha256(texto, total, h);
+        DISPLAY = bcd(n);                                // En la placa, el número que prueba
         if (h[0] < 0x00100000) break;
     }
     u32 ciclos = leer_csr(mcycle) - inicio;

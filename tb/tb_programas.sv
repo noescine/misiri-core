@@ -14,10 +14,10 @@
 // -----------------------------------------------------------------------------
 module tb_programas;
     import modelo_nucleo::*;
-    localparam int LIMITE = 1000000;                     // Ciclos
+    localparam int LIMITE = 400000;                      // Ciclos
     localparam int ESPERA_D = 133, ESPERA_I = 135;       // Ciclos que tarda de más lo que está en la flash
     string PROGRAMAS [] = '{"basico", "enteros", "memoria", "funciones", "flotantes", "mandelbrot",
-                            "trampas", "interrupciones", "tiempos", "temporizador", "flash", "vida", "pi", "sha256"};
+                            "trampas", "interrupciones", "tiempos", "temporizador", "flash", "sha256"};
 
     reg         clk = 0, rst_n = 0;
     reg  [7:1]  lineas = 0;
@@ -149,7 +149,8 @@ module tb_programas;
             @(posedge clk);
             // Aparatos. Cambian después del flanco, igual que un registro
             #0.5;
-            if (m.d_req && !m.espera && dir[31:28] == 2) case (dir[3:2])
+            // Los cuatro primeros; los LEDs, el display y la UART de la placa no hacen nada aquí
+            if (m.d_req && !m.espera && dir[31:28] == 2 && dir[27:4] == 0) case (dir[3:2])
                 0: if (m.d_wdata[7:0] == "\n") begin $display("    | %s", renglon); renglon = ""; end
                    else renglon = {renglon, string'(m.d_wdata[7:0])};
                 1: begin

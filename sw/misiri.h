@@ -50,5 +50,6 @@ char leer_car(void);                                  // Espera a que llegue un 
 void imprimir(const char *texto);
 void imprimir_num(u32 n);
 void imprimir_hex(u32 n);
+u32  bcd(u32 n);                                      // n en decimal para DISPLAY: 1234 da 0x1234; seis cifras
 
 #endif

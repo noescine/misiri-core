@@ -52,6 +52,9 @@ int main(void) {
     imprimir("\nCRC-32: "); imprimir_hex(crc); imprimir("\n");
     COMPROBAR(crc == 0xCBF43926);
 
+    // Decimal para el display: de 1,234,567 se ven las últimas seis cifras
+    COMPROBAR(bcd(opaco(0)) == 0 && bcd(opaco(907)) == 0x907 && bcd(opaco(1234567)) == 0x234567);
+
     // Productos de 64 bits
     COMPROBAR((s64)opaco(-123456789) * opaco(987654321) == -121932631112635269ll);   // MULH
     COMPROBAR((u64)(u32)opaco(-1) * (u32)opaco(-1) == 0xFFFFFFFE00000001ull);        // MULHU

@@ -7,12 +7,14 @@ using System.IO;
 using System.Linq;
 using System.Reflection;
 using System.Text;
+using System.Text.RegularExpressions;
 
 class Compilacion
 {
     public bool Bien;
     public string Mensajes = "", Listado = "", Hex = "";
     public uint[] Palabras;
+    public uint Ram;                                     // Bytes de variables en dmem, sin la pila
 }
 
 static class Compilador
@@ -113,6 +115,9 @@ static class Compilador
         string m = Correr(ruta + "objcopy.exe", "-O binary " + C(elf) + " " + C(bin), sal, out codigo);
         if (codigo != 0) { r.Mensajes += "\n" + m; return r; }
         r.Listado = Correr(ruta + "objdump.exe", "-d --no-show-raw-insn " + C(elf), sal, out codigo);
+        // enlace.ld pone las variables desde el principio de dmem; _bss_fin dice dónde acaban
+        Match fin = Regex.Match(Correr(ruta + "nm.exe", C(elf), sal, out codigo), @"^([0-9a-f]{8}) \w _bss_fin\r?$", RegexOptions.Multiline);
+        if (fin.Success) r.Ram = Convert.ToUInt32(fin.Groups[1].Value, 16) - 0x10000000;
 
         byte[] datos = File.ReadAllBytes(bin);
         r.Palabras = new uint[(datos.Length + 3) / 4];
