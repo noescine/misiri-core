@@ -12,7 +12,7 @@
 // La marca solo se busca entre cargas: dentro de un programa puede aparecer sin problema.
 // -----------------------------------------------------------------------------
 module cargador #(
-    parameter WORDS    = 16384,
+    parameter WORDS    = 4096,
     parameter SILENCIO = 25000000            // Ciclos sin un byte a media carga antes de dejarla con ERR
 )(
     input  wire                     clk,

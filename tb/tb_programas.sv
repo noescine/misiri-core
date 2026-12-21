@@ -43,7 +43,7 @@ module tb_programas;
     w25q chip (.sck(sck), .cs_n(cs_n), .mosi(mosi), .miso(miso));
 
     nucleo     m = new();
-    bit [31:0] rom [0:16383], ram [0:16383];             // Las memorias del modelo
+    bit [31:0] rom [0:4095], ram [0:32767];             // Las memorias del modelo
     bit [31:0] instr;
 
     function automatic string contexto(); return $sformatf("pc=%08h instr=%08h", m.pc, instr); endfunction
@@ -76,13 +76,12 @@ module tb_programas;
         repeat (3) @(posedge clk);
         #1;
         // Lo que el programa no escriba tiene basura, como en un chip recién encendido
-        foreach (rom[k]) begin rom[k] = $urandom(); ram[k] = $urandom(); end
+        foreach (rom[k]) rom[k] = $urandom();
+        foreach (ram[k]) ram[k] = $urandom();
         foreach (chip.mem[k]) chip.mem[k] = $urandom();
         $readmemh(hex(nombre), rom);
-        foreach (rom[k]) begin
-            dut.u_memory_controller.u_imem.mem[k] = rom[k];
-            dut.u_memory_controller.u_dmem.mem[k] = ram[k];
-        end
+        foreach (ram[k]) dut.u_memory_controller.u_dmem.mem[k] = ram[k];
+        foreach (rom[k]) dut.u_memory_controller.u_imem.mem[k] = rom[k];
         for (int j = 1; j < 32; j++) begin m.x[j] = $urandom(); dut.u_core.u_regfile.regs[j] = m.x[j]; end
         dut.u_core.u_csr_file.mscratch = 0; dut.u_core.u_csr_file.mepc = 0; dut.u_core.u_csr_file.mtval = 0;
         {dut.u_core.u_csr_file.cause_irq, dut.u_core.u_csr_file.cause_code} = 0;
@@ -101,14 +100,14 @@ module tb_programas;
                 i_tarda = !en_flash ? 0 : elegido ? 2 : ESPERA_I + (libre > ciclos + 1 ? libre - ciclos - 1 : 0);
             end
             i_listo = i_lleva >= i_tarda;
-            instr = en_flash ? en_chip(m.pc) : m.pc < 65536 ? rom[m.pc[15:2]] : 0;
+            instr = en_flash ? en_chip(m.pc) : m.pc < 16384 ? rom[m.pc[13:2]] : 0;
             dir   = m.direccion(instr);
             x_ready = dir[3:2] != 3 || $urandom_range(0, 2) == 0;
             @(negedge clk) #5;
             d_listo = 1;
             case (dir[31:28])
-                0: begin dato = rom[dir[15:2]]; dato_mal = dir[27:16] != 0 || instr[6:0] == 7'h23; end
-                1: begin dato = ram[dir[15:2]]; dato_mal = dir[27:16] != 0; end
+                0: begin dato = rom[dir[13:2]]; dato_mal = dir[27:14] != 0 || instr[6:0] == 7'h23; end
+                1: begin dato = ram[dir[16:2]]; dato_mal = dir[27:17] != 0; end
                 2: begin dato = x_rdata;        dato_mal = 0; d_listo = x_ready; end
                 3: begin
                     dato = en_chip(dir); dato_mal = dir[27:24] != 0 || instr[6:0] == 7'h23 || elegido;
@@ -122,7 +121,7 @@ module tb_programas;
                 default: dato_mal = 1;
             endcase
             paso = m.paso;
-            m.ciclo(1, instr, (m.pc >= 65536 && !en_flash) || i_mal, dato, dato_mal, {lineas, t_irq}, i_listo, d_listo);
+            m.ciclo(1, instr, (m.pc >= 16384 && !en_flash) || i_mal, dato, dato_mal, {lineas, t_irq}, i_listo, d_listo);
             comparar_pines();
 
             // Lo que cambia en el flanco: las esperas, el SPI y el temporizador
@@ -164,7 +163,7 @@ module tb_programas;
             endcase
             lineas &= ~m.irq_ack[7:1];
             if (m.d_we != 0 && dir[31:28] == 1 && !dato_mal)
-                for (int j = 0; j < 4; j++) if (m.d_we[j]) ram[dir[15:2]][8*j +: 8] = m.d_wdata[8*j +: 8];
+                for (int j = 0; j < 4; j++) if (m.d_we[j]) ram[dir[16:2]][8*j +: 8] = m.d_wdata[8*j +: 8];
             #0.5 comparar_estado();
         end
         if (!termino && errores == 0) begin errores++; primero = "no termino"; end

@@ -10,7 +10,7 @@
 //   cargador de la placa, con el núcleo detenido en reset.
 // -----------------------------------------------------------------------------
 module imem #(
-    parameter WORDS = 16384,
+    parameter WORDS = 4096,
     parameter FILE  = ""               // Programa en hexadecimal, una palabra por línea
 )(
     input  wire                     clk,

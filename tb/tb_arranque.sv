@@ -40,7 +40,7 @@ module banco #(parameter int CASO = 0);
         #1;
         if (CASO == 3) disable guardar;           // Vacía
         foreach (nuevo[i]) suma += nuevo[i];
-        trama = {32'h3CC35AA5, CASO == 2 ? 32'd16385 : nuevo.size()};
+        trama = {32'h3CC35AA5, CASO == 2 ? 32'd4097 : nuevo.size()};
         foreach (nuevo[i]) trama.push_back(nuevo[i]);
         trama.push_back(CASO == 1 ? suma + 1 : suma);
         foreach (trama[i]) for (int b = 0; b < 4; b++) chip.mem[4 * i + b] = trama[i][8 * b +: 8];
