@@ -7,7 +7,7 @@ Ejecuta 78 instrucciones: enteros, multiplicación y división, punto flotante d
 | | |
 |---|---|
 | 🚀 **[MISIRI.exe](https://github.com/noescine/misiri-core/releases)** | Para escribir un programa, correrlo en la PC sin Vivado ni placa, y mandarlo a la placa |
-| 📘 **[Manual del programador](docs/MANUAL_DEL_PROGRAMADOR.pdf)** | Del primer programa a la placa, con ejemplos para copiar |
+| 📘 **[Manual del programador](docs/MANUAL_DEL_PROGRAMADOR.pdf)** | Del primer programa a la placa, con recetas para copiar |
 | 📄 **[Documento de arquitectura (PDF)](docs/arquitectura/arquitectura.pdf)** | Cada módulo por dentro, el recorrido de los datos paso a paso, las 78 instrucciones y el porqué del diseño |
 
 ---
@@ -18,7 +18,7 @@ Ejecuta 78 instrucciones: enteros, multiplicación y división, punto flotante d
 
 1. Descarga `MISIRI.exe` de la [página de versiones](https://github.com/noescine/misiri-core/releases). Es para Windows y no se instala.
 2. Descarga un GCC para RISC-V: el menú *Ayuda* lleva a uno gratuito.
-3. Elige un programa en *Ejemplos*, o escribe el tuyo, y presiona **F5**.
+3. Elige un programa en *Ejemplos*, o escribe el tuyo, y presiona **F5**. Lo que escribas bajo la consola le llega por la UART, y abajo se ven los ciclos, los LEDs y el display, como en la placa.
 4. Con la placa, **F8** le manda el programa por el USB de la UART en un par de segundos, y la pestaña *Placa* muestra lo que imprime. El menú *Placa* también pone el circuito (`.bit`) en la FPGA o en su flash, con el Vivado que tengas instalado; eso se hace una vez.
 
 ```c

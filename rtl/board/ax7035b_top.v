@@ -19,7 +19,8 @@
 //   Las demás direcciones del bus contestan 0 y no guardan nada.
 // -----------------------------------------------------------------------------
 module ax7035b_top #(
-    parameter IMEM_FILE = ""
+    parameter IMEM_FILE = "",
+    parameter SILENCIO  = 25000000           // Medio segundo sin bytes a media carga: el cargador la deja
 )(
     input  wire       clk_50m,
     input  wire       rst_n,              // Botón RESET: 0 mientras está apretado
@@ -110,7 +111,7 @@ module ax7035b_top #(
         .llego    (llego)
     );
 
-    cargador u_cargador (
+    cargador #(.SILENCIO(SILENCIO)) u_cargador (
         .clk          (clk_50m),
         .rst_n        (rst_n & listo),
         .llego        (llego),

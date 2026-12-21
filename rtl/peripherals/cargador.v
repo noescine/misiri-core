@@ -7,12 +7,13 @@
 // 2. La PC espera esa respuesta y manda el número de palabras (de 1 a WORDS), las palabras y su
 //    suma (módulo 2^32). Cada número va en 4 bytes, del menos significativo al más, como en memoria.
 // 3. Si la suma cuadra, contesta "RDY\r\n" y suelta el núcleo, que empieza en 0. Si no, o si el
-//    número de palabras no cabe, contesta "ERR\r\n" y lo deja detenido hasta otra carga o el botón
-//    de reset.
+//    número de palabras no cabe, o si a media carga pasan SILENCIO ciclos sin un byte (se cortó el
+//    cable), contesta "ERR\r\n" y lo deja detenido hasta otra carga o el botón de reset.
 // La marca solo se busca entre cargas: dentro de un programa puede aparecer sin problema.
 // -----------------------------------------------------------------------------
 module cargador #(
-    parameter WORDS = 16384
+    parameter WORDS    = 16384,
+    parameter SILENCIO = 25000000            // Ciclos sin un byte a media carga antes de dejarla con ERR
 )(
     input  wire                     clk,
     input  wire                     rst_n,
@@ -38,6 +39,7 @@ module cargador #(
     reg  [1:0]  mensaje;
     reg  [2:0]  pos;
     reg         soltar;                  // Al terminar RDY, soltar el núcleo
+    reg  [$clog2(SILENCIO + 1)-1:0] calla;   // Ciclos sin un byte a media carga
     wire [31:0] palabra = {byte_rx, ultimos[7:0], ultimos[15:8], ultimos[23:16]};
 
     function [7:0] letra;
@@ -68,12 +70,21 @@ module cargador #(
             mensaje      <= NADA;
             pos          <= 3'd0;
             soltar       <= 1'b0;
+            calla        <= 0;
             cargando     <= 1'b0;
             carga_we     <= 1'b0;
             carga_indice <= 0;
             carga_dato   <= 32'd0;
         end else begin
             carga_we <= 1'b0;
+            calla    <= (llego || estado == ESPERA) ? 0 : calla + 1'b1;
+
+            // La PC dejó de mandar a la mitad (se desconectó el cable): ERR, y otra vez a esperar la marca.
+            // SILENCIO es mayor que lo que tarda STRT, así que no corta un mensaje
+            if (estado != ESPERA && !llego && calla == SILENCIO - 1) begin
+                estado  <= ESPERA;
+                mensaje <= ERR;
+            end
 
             if (enviar) begin
                 if (ultima) begin
