@@ -53,7 +53,6 @@ class Maquina
     // ---- Lo que pasó en el ciclo
     bool iReq, espera;
     byte ack;
-    public bool Avanzo { get { return iReq; } }          // La instrucción terminó
 
     public void Reiniciar()
     {

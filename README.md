@@ -14,11 +14,11 @@ Ejecuta 78 instrucciones: enteros, multiplicación y división, punto flotante d
 
 ## 🚀 Pruébalo
 
-![La aplicación con un programa ya ejecutado](docs/img/aplicacion.png)
+![La aplicación con un programa ya simulado](docs/img/aplicacion.png)
 
 1. Descarga `MISIRI.exe` de la [página de versiones](https://github.com/noescine/misiri-core/releases). Es para Windows y no se instala.
 2. Descarga un GCC para RISC-V: el menú *Ayuda* lleva a uno gratuito.
-3. Elige un programa en *Ejemplos*, o escribe el tuyo, y presiona **F5**. Lo que escribas bajo la consola le llega por la UART, y abajo se ven los ciclos, los LEDs y el display, como en la placa.
+3. Elige un programa en *Ejemplos*, o escribe el tuyo, y presiona **F5**: la aplicación lo compila y lo **simula** en la PC, y la consola dice qué avisó el compilador, qué imprimió el programa y cuántos ciclos tardaría en la placa. Lo que escribas bajo la consola le llega por la UART, y abajo se ven los LEDs y el display, como en la placa.
 4. Con la placa, **F8** le manda el programa por el USB de la UART en un par de segundos, y la pestaña *Placa* muestra lo que imprime. El menú *Placa* también pone el circuito (`.bit`) en la FPGA o en su flash, con el Vivado que tengas instalado; eso se hace una vez.
 
 ```c

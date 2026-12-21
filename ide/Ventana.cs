@@ -1,6 +1,8 @@
-// Ventana: el editor, la consola y los botones. El simulador corre en otro hilo y la ventana lo
-// mira varias veces por segundo. Lo que se escribe bajo la consola le llega al programa por la
-// UART, como en la placa. La pestaña Placa es el monitor del puerto serie de la placa.
+// Ventana: el editor, la consola y los botones. F5 compila el programa y lo simula en la PC: el
+// simulador corre en otro hilo y la ventana lo mira varias veces por segundo. La consola dice lo que
+// hace la aplicación (las líneas con ==) y muestra lo que imprime el programa simulado; lo que se
+// escribe bajo ella le llega por la UART, como en la placa. La pestaña Placa es el monitor del
+// puerto serie de la placa de verdad.
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
@@ -26,7 +28,6 @@ class Ventana : Form
     readonly Editor editor = new Editor();
     readonly TabControl pestanas = new TabControl { Dock = DockStyle.Fill };
     readonly TextBox consola = Texto(), registros = Texto(), listado = Texto();
-    readonly ListBox mensajes = new ListBox { Dock = DockStyle.Fill, BorderStyle = BorderStyle.None, HorizontalScrollbar = true };
     readonly ToolStripStatusLabel estado = new ToolStripStatusLabel("Listo") { Spring = true, TextAlign = ContentAlignment.MiddleLeft };
     readonly ToolStripStatusLabel cursor = new ToolStripStatusLabel();
     readonly ToolStripStatusLabel luces = new ToolStripStatusLabel();    // Los LEDs y el display del programa
@@ -83,10 +84,8 @@ class Ventana : Form
         mArchivo.DropDownItems.Add(new ToolStripSeparator());
         Opcion(mArchivo, "&Salir", Keys.None, delegate { Close(); });
 
-        quietos.Add(Opcion(mPrograma, "&Compilar", Keys.F6, delegate { compilado = null; Compilar(); }));
-        quietos.Add(Opcion(mPrograma, "&Ejecutar", Keys.F5, delegate { Ejecutar(); }));
-        quietos.Add(Opcion(mPrograma, "&Paso: una instrucción", Keys.F10, delegate { Paso(); }));
-        activos.Add(Opcion(mPrograma, "&Detener", Keys.Shift | Keys.F5, delegate { detener = true; }));
+        quietos.Add(Opcion(mPrograma, "&Compilar y simular", Keys.F5, delegate { Simular(); }));
+        activos.Add(Opcion(mPrograma, "&Detener la simulación", Keys.Shift | Keys.F5, delegate { detener = true; }));
         mPrograma.DropDownItems.Add(new ToolStripSeparator());
         quietos.Add(Opcion(mPrograma, "Elegir c&ompilador...", Keys.None, delegate { ElegirCompilador(); }));
 
@@ -112,17 +111,14 @@ class Ventana : Form
         Opcion(mAyuda, "&Manual del programador", Keys.F1, delegate { Web(MANUAL); });
         Opcion(mAyuda, "Descargar un &compilador", Keys.None, delegate { Web(Compilador.Descarga); });
 
-        quietos.Add(Boton(barra, "Compilar  F6", delegate { compilado = null; Compilar(); }));
-        quietos.Add(Boton(barra, "Ejecutar  F5", delegate { Ejecutar(); }));
-        quietos.Add(Boton(barra, "Paso  F10", delegate { Paso(); }));
+        quietos.Add(Boton(barra, "Compilar y simular  F5", delegate { Simular(); }));
         activos.Add(Boton(barra, "Detener", delegate { detener = true; }));
         barra.Items.Add(new ToolStripSeparator());
         quietos.Add(Boton(barra, "Exportar .hex", delegate { Exportar(); }));
         quietos.Add(Boton(barra, "Cargar en la placa  F8", delegate { CargarPrograma(); }));
 
-        mensajes.Font = consola.Font;
-        mensajes.DoubleClick += delegate { IrAlError(); };
-        entrada.HandleCreated += delegate { SendMessage(entrada.Handle, 0x1501, (IntPtr)1, "Lo que escribas aquí le llega al programa por la UART al dar Enter"); };
+        consola.DoubleClick += delegate { IrAlError(); };
+        entrada.HandleCreated += delegate { SendMessage(entrada.Handle, 0x1501, (IntPtr)1, "Lo que escribas aquí le llega al programa simulado por la UART al dar Enter"); };
         entrada.KeyDown += (s, e) =>
         {
             if (e.KeyCode != Keys.Enter) return;
@@ -132,7 +128,7 @@ class Ventana : Form
         };
         var pConsola = new Panel { Dock = DockStyle.Fill };
         pConsola.Controls.Add(consola); pConsola.Controls.Add(entrada);    // El primero llena lo que deja el otro
-        Pestana("Consola", pConsola); Pestana("Mensajes", mensajes); Pestana("Registros", registros); Pestana("Instrucciones", listado);
+        Pestana("Consola", pConsola); Pestana("Registros", registros); Pestana("Instrucciones", listado);
         pPlaca = Pestana("Placa", MonitorSerie());
 
         var division = new SplitContainer { Dock = DockStyle.Fill, Orientation = Orientation.Horizontal, SplitterWidth = 6, Size = ClientSize };
@@ -216,7 +212,7 @@ class Ventana : Form
         using (var d = new SaveFileDialog { Filter = "Memoria de programa (*.hex)|*.hex", FileName = archivo == null ? "programa.hex" : Path.GetFileNameWithoutExtension(archivo) + ".hex" })
         {
             if (d.ShowDialog(this) != DialogResult.OK) return;
-            try { File.WriteAllText(d.FileName, compilado.Hex); estado.Text = "Guardado: " + d.FileName; }
+            try { File.WriteAllText(d.FileName, compilado.Hex); estado.Text = "Guardado: " + d.FileName; Decir(estado.Text); }
             catch (Exception e) { if (!(e is IOException || e is UnauthorizedAccessException)) throw; Error(e.Message); }
         }
     }
@@ -285,7 +281,7 @@ class Ventana : Form
     void CargarPrograma()
     {
         if (Compilar()) CargarEnPlaca(compilado.Palabras, archivo == null ? "el programa" : Path.GetFileName(archivo));
-    }                                                    // Si no compila, la pestaña Mensajes dice por qué
+    }                                                    // Si no compila, la consola dice por qué
     string carpetaHex;
     void CargarHex()
     {
@@ -307,9 +303,10 @@ class Ventana : Form
         pestanas.SelectedTab = pPlaca;
         // Siempre se vuelve a abrir: si el cable se desconectó y volvió, el puerto abierto ya no sirve
         Desconectar(); ListarPuertos();
-        if (!Conectar()) return;
+        if (!Conectar()) { Decir("No se cargó en la placa: no se abrió el puerto serie."); return; }
         SerialPort s = serie;
         cargando = true; conectar.Enabled = false;
+        Decir("En la placa, por " + s.PortName + ": esto no es una simulación. Lo que imprime sale en la pestaña Placa.");
         monitor.AppendText((monitor.TextLength > 0 ? "\r\n" : "") + "--- " + nombre + " ---\r\n");
         estado.Text = "Cargando " + nombre + " en la placa...";
         new Thread(delegate()
@@ -321,11 +318,13 @@ class Ventana : Form
                 if (error != null)
                 {
                     estado.Text = "No se cargó";
+                    Decir("No se cargó: " + error);
                     if (!s.IsOpen) Desconectar();
                     Error(error);
                     return;
                 }
                 estado.Text = "Corre en la placa: " + nombre + ". Lo que imprime sale aquí.";
+                Decir("Cargado: " + nombre + " corre en la placa.");
                 try { Mostrar(s.ReadExisting()); } catch (Exception e) { if (!(e is IOException || e is InvalidOperationException)) throw; }
             }));
         }) { IsBackground = true }.Start();
@@ -346,18 +345,18 @@ class Ventana : Form
         if (Placa.BuscarVivado() == null) { ElegirVivado(); if (Placa.BuscarVivado() == null) return; }
         quemando = true;
         string que = flash ? "Grabando la flash (tarda unos minutos)" : "Poniendo el circuito en la FPGA";
-        mensajes.Items.Clear(); mensajes.Items.Add(que + ": " + bit);
-        pestanas.SelectedIndex = 1; estado.Text = que + "...";
+        Decir(que + ": " + bit);
+        pestanas.SelectedIndex = 0; estado.Text = que + "...";
         new Thread(delegate()
         {
             string error;
-            try { error = Placa.Circuito(bit, flash, l => BeginInvoke((Action)(() => mensajes.Items.Add(l)))); }
+            try { error = Placa.Circuito(bit, flash, l => BeginInvoke((Action)(() => Decir(l)))); }
             catch (Exception e) { if (!(e is IOException || e is UnauthorizedAccessException || e is System.ComponentModel.Win32Exception)) throw; error = e.Message; }
             BeginInvoke((Action)(() =>
             {
                 quemando = false;
                 string fin = error ?? (flash ? "Grabado: la placa arranca sola con este circuito." : "Listo: el circuito corre en la FPGA (se pierde al apagarla).");
-                mensajes.Items.Add(fin); estado.Text = fin;
+                Decir(fin); estado.Text = fin;
                 if (error != null) Error(error);
             }));
         }) { IsBackground = true }.Start();
@@ -388,6 +387,9 @@ class Ventana : Form
     bool Compilar()
     {
         if (compilado != null) return true;
+        string nombre = archivo == null ? (ensamblador ? "programa.S" : "programa.c") : Path.GetFileName(archivo);
+        Limpiar();
+        Decir("Compilando " + nombre + "...");
         Cursor = Cursors.WaitCursor; estado.Text = "Compilando..."; Refresh();
         string temporal = null;
         Compilacion c;
@@ -406,27 +408,45 @@ class Ventana : Form
         }
         finally { Cursor = Cursors.Default; if (temporal != null) try { File.Delete(temporal); } catch (IOException) { } }
 
-        mensajes.Items.Clear();
-        string nombre = archivo == null ? "programa" : Path.GetFileName(archivo);
+        int errores = 0, avisos = 0;
         foreach (string l in c.Mensajes.Split('\n'))
-            if (l.Trim() != "") mensajes.Items.Add(Regex.Replace(l.TrimEnd(), @"[^\s""]*~misiri\.[cS]", nombre));
-        if (c.Bien && c.Palabras.Length > 16384) { c.Bien = false; mensajes.Items.Add("No cabe: el programa ocupa " + c.Palabras.Length * 4 + " bytes y hay 65,536"); }
-        if (!c.Bien) { pestanas.SelectedIndex = 1; estado.Text = "No compiló"; return false; }
+        {
+            if (l.Trim() == "") continue;
+            Decir(Regex.Replace(l.TrimEnd(), @"[^\s""]*~misiri\.[cS]", nombre));
+            if (Regex.IsMatch(l, @"\berror:")) errores++; else if (Regex.IsMatch(l, @"\b(warning|aviso):")) avisos++;
+        }
+        if (c.Bien && c.Palabras.Length > 16384) { c.Bien = false; Decir("No cabe: el programa ocupa " + c.Palabras.Length * 4 + " bytes y hay 65,536"); }
+        string cuenta = avisos == 0 ? "sin avisos" : avisos + (avisos == 1 ? " aviso" : " avisos");
+        if (!c.Bien)
+        {
+            pestanas.SelectedIndex = 0;
+            estado.Text = "No compiló" + (errores == 0 ? "" : ": " + errores + (errores == 1 ? " error" : " errores") + ", " + cuenta);
+            Decir(estado.Text + (errores == 0 ? "" : ". Doble clic en un error lleva a su renglón."));
+            return false;
+        }
         compilado = c;
         listado.Text = c.Listado.Replace("\r", "").Replace("\n", "\r\n");
-        mensajes.Items.Add(string.Format("Compilado: {0:N0} bytes de 65,536", c.Palabras.Length * 4));
-        estado.Text = mensajes.Items[mensajes.Items.Count - 1].ToString();
+        estado.Text = string.Format("Compilado: {0:N0} bytes de 65,536, {1}", c.Palabras.Length * 4, cuenta);
+        Decir(estado.Text + (avisos == 0 ? "" : ". Doble clic en un aviso lleva a su renglón."));
         Preparar();
         return true;
     }
 
     void IrAlError()
     {
-        Match m = Regex.Match(mensajes.SelectedItem as string ?? "", @"^[^:]+:(\d+):");
+        int n = consola.GetLineFromCharIndex(consola.SelectionStart);
+        string[] lineas = consola.Lines;
+        Match m = Regex.Match(n < lineas.Length ? lineas[n] : "", @"^== [^:]+:(\d+):");
         if (m.Success) editor.Ir(int.Parse(m.Groups[1].Value) - 1);
     }
+    // Lo que dice la aplicación lleva == adelante, para no confundirlo con lo que imprime el programa
+    void Decir(string texto)
+    {
+        if (consola.TextLength > 0 && !consola.Text.EndsWith("\n")) consola.AppendText("\r\n");
+        consola.AppendText("== " + texto + "\r\n");
+    }
 
-    // ---------------------------------------------------------------- Ejecutar
+    // ---------------------------------------------------------------- Simular
     void Limpiar() { consola.Clear(); registros.Clear(); luces.Text = ""; mostrado = 0; }
     void Preparar()
     {
@@ -436,7 +456,7 @@ class Ventana : Form
         for (int k = 1; k < 32; k++) maquina.X[k] = 0xDEADBEEF;
         for (int k = 0; k < maquina.Ram.Length; k++) maquina.Ram[k] = 0xDEADBEEF;
         maquina.Reiniciar();
-        Limpiar();
+        registros.Clear(); luces.Text = ""; mostrado = 0;
     }
     void Corriendo(bool si)
     {
@@ -445,33 +465,17 @@ class Ventana : Form
         editor.Caja.ReadOnly = si;
         reloj.Enabled = si;
     }
-    void Ejecutar()
+    void Simular()
     {
+        compilado = null;                                // Siempre de nuevo: así la consola dice qué avisó el compilador
         if (!Compilar()) return;
-        if (maquina.Termino) Preparar();                 // Si se iba paso a paso, sigue desde ahí
         pestanas.SelectedIndex = 0;
+        Decir("SIMULACIÓN en la PC, no en la placa: cuenta los mismos ciclos que el circuito");
         detener = false;
         hilo = new Thread(delegate() { while (!detener && !maquina.Termino) for (int k = 0; k < 10000 && !maquina.Termino; k++) maquina.Ciclo(); }) { IsBackground = true };
         Corriendo(true);
         hilo.Start();
     }
-    void Paso()
-    {
-        if (!Compilar()) return;
-        if (maquina.Termino) Preparar();
-        if (pestanas.SelectedIndex < 2) pestanas.SelectedIndex = 3;
-        // Hasta que termine una instrucción. Con WFI podría no pasar nunca
-        for (int k = 0; k < 5000000; k++) { maquina.Ciclo(); if (maquina.Avanzo || maquina.Termino) break; }
-        Refrescar();
-        int donde = listado.Text.IndexOf(string.Format("\n{0,8:x}:\t", maquina.PC));
-        if (donde >= 0)
-        {
-            listado.Select(donde + 1, listado.Text.IndexOf('\r', donde + 1) - donde - 1);
-            listado.HideSelection = false;
-            listado.ScrollToCaret();
-        }
-    }
-
     void Refrescar()
     {
         bool acabo = hilo == null || !hilo.IsAlive;
@@ -489,13 +493,14 @@ class Ventana : Form
             if (consola.TextLength > 400000) consola.Clear();
             consola.AppendText(nuevo.Replace("\n", "\r\n"));
         }
-        string cuenta = string.Format("{0:N0} ciclos ({1} a 50 MHz), {2:N0} instrucciones, {3:N0} ciclos de espera",
+        string cuenta = string.Format("{0:N0} ciclos ({1} en la placa), {2:N0} instrucciones, {3:N0} ciclos de espera",
                                       maquina.Ciclos, Tiempo(maquina.Ciclos), maquina.Instrucciones, maquina.Esperas);
-        estado.Text = (!acabo ? "Corriendo: " : !maquina.Termino ? "Detenido: " : maquina.Resultado == 0 ? "Terminó bien: " :
-                       Final(maquina.Resultado) + ": ") + cuenta;
+        estado.Text = (!acabo ? "Simulando: " : !maquina.Termino ? "Simulación detenida: " : maquina.Resultado == 0 ? "Simulación: terminó bien; " :
+                       "Simulación: " + Final(maquina.Resultado) + "; ") + cuenta;
         luces.Text = maquina.Placa();
         if (!acabo) return;
-        if (reloj.Enabled) Corriendo(false);
+        Corriendo(false);
+        Decir(estado.Text);
         MostrarRegistros();
     }
     static string Tiempo(long ciclos)
@@ -505,7 +510,7 @@ class Ventana : Form
     }
     static string Final(uint r)
     {
-        return (r & 0xFFFFFFE0) == 0xBAD00000 ? "Trampa inesperada, causa " + (r & 31) + " (ver el manual)" : "Terminó con resultado " + (int)r;
+        return (r & 0xFFFFFFE0) == 0xBAD00000 ? "trampa inesperada, causa " + (r & 31) + " (ver el manual)" : "terminó con resultado " + (int)r;
     }
     void MostrarRegistros()
     {
