@@ -31,7 +31,7 @@ typedef long long          s64;
 #define FLASH_PROTEGIDA 0xF1A5                        // Resultado si se borra o graba antes de FLASH_LIBRE
 #define SPI_BYTE      (*(volatile u32 *)0x40000008)   // Escribir manda un byte; leer da el que llegó
 #define SPI_SELECCION (*(volatile u32 *)0x4000000C)   // 1: hablar con el chip byte por byte
-u32  flash_identificar(void);                         // EF4018: W25Q128; 20BA18: N25Q128, la de la placa
+u32  flash_identificar(void);                         // EF4017: W25Q64; EF4018: W25Q128; FFFFFF: no hay
 void flash_borrar(u32 dir);                           // Los 4 KiB del sector; quedan en 0xFF. dir >= FLASH_LIBRE
 void flash_grabar(u32 dir, const void *datos, u32 n); // n bytes, ya borrados, desde dir >= FLASH_LIBRE
 
