@@ -232,7 +232,7 @@ class Ventana : Form
     bool Conectar()
     {
         string nombre = puertos.SelectedItem as string;
-        if (nombre == null) { Error("No hay puertos serie. Conecta el cable USB de la UART de la placa."); return false; }
+        if (nombre == null) { Error(Placa.SIN_PUERTO); return false; }
         var s = new SerialPort(nombre, 115200) { Encoding = Encoding.GetEncoding(28591), WriteTimeout = 1000 };
         try { s.Open(); }
         catch (Exception e) { if (!(e is IOException || e is UnauthorizedAccessException)) throw; s.Dispose(); Error(e.Message); return false; }
@@ -249,7 +249,8 @@ class Ventana : Form
     void Desconectar()
     {
         if (serie == null) return;
-        serie.Dispose(); serie = null;
+        try { serie.Dispose(); } catch (IOException) { }      // Si el cable ya no está
+        serie = null;
         conectar.Text = "Conectar"; puertos.Enabled = true;
     }
     void Mostrar(string t)
@@ -261,11 +262,12 @@ class Ventana : Form
     // shortcut: la ventana se queda quieta mientras carga (hasta 6 s con 64 KiB); si molesta, pasarlo a un hilo
     void CargarEnPlaca()
     {
-        if (!Compilar()) return;
+        if (!Compilar()) return;                         // Sin compilador o con errores: lo dice la pestaña Mensajes
         pestanas.SelectedTab = pPlaca;
-        if (puertos.SelectedItem == null) ListarPuertos();
+        if (serie == null) ListarPuertos();              // El cable pudo cambiar de puerto o desconectarse
         string puerto = puertos.SelectedItem as string;
-        if (puerto == null) { Error("No hay puertos serie. Conecta el cable USB de la UART de la placa."); return; }
+        if (puerto == null) { estado.Text = ""; Error(Placa.SIN_PUERTO); return; }
+        bool monitorAbierto = serie != null;
         Desconectar();                                   // El cargador necesita el puerto
         Cursor = Cursors.WaitCursor; estado.Text = "Cargando en la placa por " + puerto + "..."; Refresh();
         string error;
@@ -276,7 +278,7 @@ class Ventana : Form
             error = e.Message;
         }
         finally { Cursor = Cursors.Default; }
-        if (error != null) { estado.Text = ""; Error(error); return; }
+        if (error != null) { estado.Text = "No se cargó"; Error(error); if (monitorAbierto) Conectar(); return; }
         monitor.Clear();
         if (Conectar()) estado.Text = "Corre en la placa; su salida sale aquí (" + puerto + ")";
     }

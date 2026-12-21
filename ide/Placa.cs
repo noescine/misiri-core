@@ -11,12 +11,24 @@ using System.IO;
 using System.IO.Ports;
 using System.Linq;
 using System.Text;
+using Microsoft.Win32;
 
 static class Placa
 {
     const int PALABRAS = 16384;                       // Lo que cabe en imem
 
-    public static string[] Puertos() { return SerialPort.GetPortNames(); }
+    // Los mismos que SerialPort.GetPortNames, sin los de Bluetooth: la placa nunca es uno, y abrirlos tarda
+    // shortcut: un adaptador UART por Bluetooth tampoco sale; si alguien lo usa, listarlos al final
+    public static string[] Puertos()
+    {
+        using (RegistryKey k = Registry.LocalMachine.OpenSubKey(@"HARDWARE\DEVICEMAP\SERIALCOMM"))
+        {
+            if (k == null) return new string[0];
+            return k.GetValueNames().Where(n => !n.Contains("BthModem")).Select(n => (k.GetValue(n) as string ?? "").Trim('\0', ' '))
+                    .Where(c => c != "").OrderBy(c => c.Length).ThenBy(c => c).ToArray();
+        }
+    }
+    public const string SIN_PUERTO = "No veo el cable de la placa. Conecta su USB de la UART (el de la placa, no el de JTAG) y vuelve a intentarlo.";
 
     // null si el programa quedó corriendo en la placa; si no, qué pasó
     public static string Cargar(string puerto, uint[] programa)
@@ -29,21 +41,31 @@ static class Placa
         for (int i = 0; i < programa.Length; i++) { Poner(datos, 4 * (i + 1), programa[i]); suma += programa[i]; }
         Poner(datos, datos.Length - 4, suma);
 
-        using (var p = new SerialPort(puerto, 115200, Parity.None, 8, StopBits.One))
+        using (var p = new SerialPort())
         {
-            p.ReadTimeout = 2000;
-            p.Open();
-            p.DiscardInBuffer();
-            p.Write(new byte[] { 0xA5, 0x5A, 0xC3, 0x3C }, 0, 4);
-            if (Esperar(p) != "STRT")
-                return "La placa no contestó en " + puerto + ". ¿Es su puerto, y tiene un circuito con cargador?";
-            p.Write(datos, 0, datos.Length);
-            p.ReadTimeout = 2000 + datos.Length / 10;      // 115200 baudios: unos 11,520 bytes por segundo
-            switch (Esperar(p))
+            try { p.PortName = puerto; p.BaudRate = 115200; p.ReadTimeout = 2000; p.WriteTimeout = 2000; p.Open(); }
+            catch (UnauthorizedAccessException) { return "Otro programa tiene abierto " + puerto + " (un monitor serie, por ejemplo). Ciérralo y vuelve a intentarlo."; }
+            catch (Exception e) { if (!(e is IOException || e is ArgumentException)) throw; return "No existe el puerto " + puerto + ". " + SIN_PUERTO; }
+            try
             {
-                case "RDY": return null;
-                case "ERR": return "La placa recibió el programa con errores (ERR). Vuelve a intentarlo.";
-                default: return "La placa dejó de contestar a la mitad de la carga.";
+                p.DiscardInBuffer();
+                p.Write(new byte[] { 0xA5, 0x5A, 0xC3, 0x3C }, 0, 4);
+                if (Esperar(p) != "STRT")
+                    return "La placa no contestó en " + puerto + ". Revisa que esté encendida, que ese sea su puerto y que tenga el circuito con el cargador (Placa > Grabar un circuito en la flash).";
+                p.Write(datos, 0, datos.Length);
+                p.ReadTimeout = 2000 + datos.Length / 10;  // 115200 baudios: unos 11,520 bytes por segundo
+                switch (Esperar(p))
+                {
+                    case "RDY": return null;
+                    case "ERR": return "La placa recibió el programa con errores (ERR) y no lo arrancó. Vuelve a intentarlo.";
+                    default: return "La placa dejó de contestar a la mitad de la carga.";
+                }
+            }
+            catch (Exception e)
+            {
+                // El cable se desconectó con el puerto abierto
+                if (!(e is IOException || e is InvalidOperationException || e is UnauthorizedAccessException)) throw;
+                return "Se perdió la conexión con la placa en " + puerto + " a la mitad de la carga. Revisa el cable y vuelve a intentarlo.";
             }
         }
     }
