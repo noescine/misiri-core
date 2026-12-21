@@ -108,7 +108,8 @@ int main(void) {
     imprimir(".\n");
     if (g) {
         imprimir_num(g); imprimir(" generaciones de "); imprimir_num(ANCHO * ALTO); imprimir(" celulas: ");
-        imprimir_num(calculo / g); imprimir(" ciclos cada una, sin contar el dibujo ni la pausa\n");
+        imprimir_num(calculo / g); imprimir(" ciclos cada una ("); imprimir_tiempo(calculo / g); imprimir(", ");
+        imprimir_num(50000000 / (calculo / g)); imprimir(" por segundo a 50 MHz), sin contar el dibujo ni la pausa\n");
     }
     COMPROBAR(semilla != 13 || (g == 91 && desde == 90 && vivas == 24));   // Lo que da la semilla 13
     return 0;

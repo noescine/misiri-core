@@ -20,6 +20,14 @@ void imprimir_num(u32 n) {
     imprimir_car('0' + n % 10);
 }
 
+void imprimir_tiempo(u32 ciclos) {                       // En centésimas de segundo, de milisegundo o de microsegundo
+    u32 c = ciclos >= 50000000 ? ciclos / 500000 : ciclos >= 50000 ? ciclos / 500 : ciclos * 2;
+    char cifra[10]; int k = 0;
+    do { cifra[k++] = '0' + c % 10; c /= 10; } while (c || k < 3);
+    while (k) { imprimir_car(cifra[--k]); if (k == 2) imprimir_car('.'); }
+    imprimir(ciclos >= 50000000 ? " s" : ciclos >= 50000 ? " ms" : " us");
+}
+
 void imprimir_hex(u32 n) {
     for (int k = 28; k >= 0; k -= 4) imprimir_car("0123456789abcdef"[n >> k & 15]);
 }

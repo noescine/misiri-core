@@ -50,6 +50,7 @@ char leer_car(void);                                  // Espera a que llegue un 
 void imprimir(const char *texto);
 void imprimir_num(u32 n);
 void imprimir_hex(u32 n);
+void imprimir_tiempo(u32 ciclos);                     // Lo que tardan a 50 MHz: 879006 da "17.58 ms"
 u32  bcd(u32 n);                                      // n en decimal para DISPLAY: 1234 da 0x1234; seis cifras
 
 #endif

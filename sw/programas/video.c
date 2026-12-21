@@ -140,16 +140,19 @@ int main(void) {
         for (u32 x = 0; x < 16; x++) { s32 dx = 2 * x - 15, dy = 2 * y - 15; mono[y][x] = dx * dx + dy * dy < 200 ? 1 + (x ^ y) % 7 : 0; }
 
     imprimir("escena                               bytes  ciclos/cuadro  cuadros/s  % de 60 Hz    huella\n");
+    u32 todo = 0;
     for (u32 e = 0; e < sizeof escenas / sizeof escenas[0]; e++) {
         DISPLAY = bcd(e + 1);
         if (e == 1) { fila = FILAS - 1; col = 0; }       // La terminal escribe abajo y sube
         u32 t0 = leer_csr(mcycle);
         for (u32 t = 0; t < CUADROS; t++) escenas[e].dibujar(t);
         u32 ciclos = (leer_csr(mcycle) - t0) / CUADROS;
+        todo += ciclos * CUADROS;
         imprimir(escenas[e].nombre); columna(escenas[e].bytes, 6, 0); columna(ciclos, 15, 0);
         columna(500000000u / ciclos, 11, 1); columna(ciclos * 12 / 10000, 12, 1); imprimir("  "); imprimir_hex(huella(escenas[e].memoria, escenas[e].bytes));
         imprimir_car('\n');
     }
+    imprimir("Las 9 escenas, 8 cuadros cada una: "); imprimir_num(todo); imprimir(" ciclos, "); imprimir_tiempo(todo); imprimir(" a 50 MHz\n");
     COMPROBAR(texto[FILAS - 1][0] == ' ' && texto[FILAS - 2][7] == '7');   // Subió: la última línea dice "cuadro 7"
     for (u32 k = 0; k < sizeof p.ocho[0] / 4; k++) COMPROBAR(p.w[k] == p.w[k + sizeof p.ocho[0] / 4]);
     return 0;
