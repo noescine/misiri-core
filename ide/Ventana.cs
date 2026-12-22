@@ -263,12 +263,13 @@ class Ventana : Form
         arriba.Controls.Add(puertos); arriba.Controls.Add(conectar);
         var alMomento = new CheckBox { Text = "Cada tecla al momento", AutoSize = true, Margin = new Padding(8, 5, 0, 0) };
         arriba.Controls.Add(alMomento);
-        arriba.Controls.Add(new Label { Text = "921600 8N1. Lo que escribas abajo se manda al dar Enter, o cada tecla con la casilla (para juegos).",
+        arriba.Controls.Add(new Label { Text = "921600 8N1. Lo que escribas abajo se manda al dar Enter, o cada tecla, flechas incluidas, con la casilla (para juegos).",
                                         AutoSize = true, ForeColor = Color.Gray, Margin = new Padding(8, 7, 0, 0) });
         puertos.DropDown += delegate { ListarPuertos(); };
         conectar.Click += delegate { if (serie == null) Conectar(); else Desconectar(); };
         enviar.KeyDown += (s, e) =>
         {
+            if (alMomento.Checked && Flecha(e.KeyData) != null) { e.SuppressKeyPress = true; AlaPlaca(Flecha(e.KeyData)); return; }
             if (e.KeyCode != Keys.Enter || alMomento.Checked) return;
             e.SuppressKeyPress = true;
             if (AlaPlaca(enviar.Text + "\r\n")) enviar.Clear();
@@ -283,6 +284,26 @@ class Ventana : Form
         var panel = new Panel { Dock = DockStyle.Fill };
         panel.Controls.Add(monitor); panel.Controls.Add(enviar); panel.Controls.Add(arriba);    // El primero llena lo que dejan los otros
         return panel;
+    }
+    // Las flechas no escriben una letra: van como en una terminal, ESC [ A a D. Con Shift o Ctrl, no
+    static string Flecha(Keys k)
+    {
+        switch (k)
+        {
+            case Keys.Up:    return "\x1b[A";
+            case Keys.Down:  return "\x1b[B";
+            case Keys.Right: return "\x1b[C";
+            case Keys.Left:  return "\x1b[D";
+            default:         return null;
+        }
+    }
+    // Las flechas no llegan a KeyPress, y el TabControl las usaría para cambiar de pestaña: se toman antes
+    protected override bool ProcessCmdKey(ref Message msg, Keys keyData)
+    {
+        string f = Flecha(keyData);
+        if (f == null || !pantalla.Visible || hilo == null || !hilo.IsAlive) return base.ProcessCmdKey(ref msg, keyData);
+        maquina.Mandar(Encoding.ASCII.GetBytes(f));
+        return true;
     }
     bool AlaPlaca(string texto)
     {
@@ -468,7 +489,7 @@ class Ventana : Form
             Decir(Regex.Replace(l.TrimEnd(), @"[^\s""]*~misiri\.[cS]", nombre));
             if (Regex.IsMatch(l, @"\berror:")) errores++; else if (Regex.IsMatch(l, @"\b(warning|aviso):")) avisos++;
         }
-        if (c.Bien && c.Palabras.Length > 4096) { c.Bien = false; Decir("No cabe: el programa ocupa " + c.Palabras.Length * 4 + " bytes y hay 16,384"); }
+        if (c.Bien && c.Palabras.Length > 8192) { c.Bien = false; Decir("No cabe: el programa ocupa " + c.Palabras.Length * 4 + " bytes y hay 32,768"); }
         string cuenta = avisos == 0 ? "sin avisos" : avisos + (avisos == 1 ? " aviso" : " avisos");
         if (!c.Bien)
         {
@@ -479,7 +500,7 @@ class Ventana : Form
         }
         compilado = c;
         listado.Text = c.Listado.Replace("\r", "").Replace("\n", "\r\n");
-        estado.Text = string.Format("Compilado: ROM {0:N0} de 16,384 bytes, RAM {1:N0} de 131,072 más la pila, {2}",
+        estado.Text = string.Format("Compilado: ROM {0:N0} de 32,768 bytes, RAM {1:N0} de 131,072 más la pila, {2}",
                                     c.Palabras.Length * 4, c.Ram, cuenta);
         Decir(estado.Text + (avisos == 0 ? "" : ". Doble clic en un aviso lleva a su renglón."));
         Preparar();

@@ -5,7 +5,7 @@ ENTRY(_start)
 
 MEMORY
 {
-    imem (rx) : ORIGIN = 0x00000000, LENGTH = 16K      /* Programa y constantes */
+    imem (rx) : ORIGIN = 0x00000000, LENGTH = 32K      /* Programa y constantes */
     dmem (rw) : ORIGIN = 0x10000000, LENGTH = 128K     /* Variables y pila */
 }
 
