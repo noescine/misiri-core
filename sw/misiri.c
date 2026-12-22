@@ -24,6 +24,11 @@ void grafico_ver(u32 pagina, u32 escala) {
     while (GRAFICO_PAGINA != pagina) {}
 }
 
+void video_modo(u32 modo) {
+    VIDEO_MODO = modo & 1;
+    while (VIDEO_MODO != (modo & 1)) {}
+}
+
 void grafico_renglon(u32 pagina, u32 y, const u8 *puntos, u32 n) {
     volatile u32 *d = (volatile u32 *)(GRAFICO_IMAGEN(pagina) + y * GRAFICO_RENGLON);
     const u32 *s = (const u32 *)puntos;
@@ -50,11 +55,12 @@ void imprimir_num(u32 n) {
 }
 
 void imprimir_tiempo(u32 ciclos) {                       // En centésimas de segundo, de milisegundo o de microsegundo
-    u32 c = ciclos >= 50000000 ? ciclos / 500000 : ciclos >= 50000 ? ciclos / 500 : ciclos * 2;
+    u32 c = ciclos >= FRECUENCIA ? ciclos / (FRECUENCIA / 100)
+          : ciclos >= FRECUENCIA / 1000 ? ciclos / (FRECUENCIA / 100000) : ciclos * 100 / (FRECUENCIA / 1000000);
     char cifra[10]; int k = 0;
     do { cifra[k++] = '0' + c % 10; c /= 10; } while (c || k < 3);
     while (k) { imprimir_car(cifra[--k]); if (k == 2) imprimir_car('.'); }
-    imprimir(ciclos >= 50000000 ? " s" : ciclos >= 50000 ? " ms" : " us");
+    imprimir(ciclos >= FRECUENCIA ? " s" : ciclos >= FRECUENCIA / 1000 ? " ms" : " us");
 }
 
 void imprimir_hex(u32 n) {

@@ -143,6 +143,6 @@ int main(void) {
     imprimir(") | "); imprimir_num(rayos); imprimir(" rayos y "); imprimir_num(sombras); imprimir(" de sombra\n");
     imprimir("Dibujo (escribir la imagen): "); imprimir_num(dibujo); imprimir(" ciclos ("); imprimir_tiempo(dibujo);
     imprimir("), "); imprimir_num(ANCHO * ALTO); imprimir(" puntos");
-    DISPLAY = bcd((calculo + dibujo) / 50000);       // Milisegundos
+    DISPLAY = bcd((calculo + dibujo) / (FRECUENCIA / 1000));       // Milisegundos
     return 0;
 }

@@ -1,6 +1,6 @@
 `timescale 1ns / 1ps
 // -----------------------------------------------------------------------------
-// ax7035b_top: misiri_soc en la placa Alinx AX7035B. Lo conecta con el reloj de 50 MHz, el botón
+// ax7035b_top: misiri_soc en la placa Alinx AX7035B. Lo conecta con el oscilador de 50 MHz, el botón
 // de reset, los cuatro LEDs, el display de siete segmentos, la UART (por el chip USB de la placa)
 // y una flash SPI externa para los programas, en el conector J10.
 //
@@ -21,8 +21,11 @@
 //   dice si está ocupada. 0x2000_0024 (PANTALLA_CURSOR), con una palabra completa, pone el cursor
 //   en fila << 8 | columna, y leído lo da. 0x2000_0030 (PANTALLA_FORMATO) y 0x2000_0034
 //   (PANTALLA_LUGAR), con palabras completas, cambian su tamaño y su lugar (ver pantalla), y leídos
-//   los dan. Los relojes del video, 74.22 MHz de píxel y 371.09 MHz
-//   para serializar, salen de un MMCM; el núcleo sigue con los 50 MHz de la entrada.
+//   los dan. 0x2000_0038 (VIDEO_MODO), con una palabra completa, escoge 1920×1080 a 30 Hz (0) o
+//   1280×720 a 60 Hz (1) desde el cuadro siguiente; leído da el que se ve, y el reset vuelve al 0.
+//   Los relojes del video, 74.22 MHz de píxel y 371.09 MHz para serializar, salen de un MMCM.
+// - El núcleo y lo que habla con él van a 54 MHz, de otro MMCM: 50 × 27 / 25, exactos. Nada corre
+//   hasta que ese MMCM da su reloj estable.
 // - Detrás de la terminal va una imagen que está en la DDR3 (grafico): el núcleo la escribe en la
 //   ventana de 0x2800_0000 a 0x2FFF_FFFF, que da a sus primeros 128 MiB, y no la lee (da 0). Solo
 //   espera si la cola de escrituras está llena. 0x2000_0028 (GRAFICO_ESCALA) es la escala, de 0
@@ -39,7 +42,7 @@
 // -----------------------------------------------------------------------------
 module ax7035b_top #(
     parameter IMEM_FILE = "",
-    parameter SILENCIO  = 25000000           // Medio segundo sin bytes a media carga: el cargador la deja
+    parameter SILENCIO  = 27000000           // Medio segundo sin bytes a media carga: el cargador la deja
 )(
     input  wire       clk_50m,
     input  wire       rst_n,              // Botón RESET: 0 mientras está apretado
@@ -80,6 +83,22 @@ module ax7035b_top #(
     assign qspi_cs_n   = 1'b1;
     assign hdmi_out_en = 1'b1;
 
+    // ---- El reloj del núcleo: 50 MHz × 27 = 1,350 MHz en el MMCM, entre 25 da 54 MHz. Hasta que el
+    // MMCM avisa que es estable, todo lo que lo usa se queda en reset y arranque no empieza
+    wire reloj_fb, reloj_nucleo, reloj_listo, clk;
+    wire sin_uso_r0b, sin_uso_rfbb, sin_uso_r1, sin_uso_r1b, sin_uso_r2, sin_uso_r2b, sin_uso_r3, sin_uso_r3b;
+    wire sin_uso_r4, sin_uso_r5, sin_uso_r6;
+    MMCME2_BASE #(
+        .CLKIN1_PERIOD (20.0), .CLKFBOUT_MULT_F (27.0), .DIVCLK_DIVIDE (1), .CLKOUT0_DIVIDE_F (25.0)
+    ) u_reloj (
+        .CLKIN1 (clk_50m), .CLKFBIN (reloj_fb), .RST (1'b0), .PWRDWN (1'b0),
+        .CLKFBOUT (reloj_fb), .CLKOUT0 (reloj_nucleo), .LOCKED (reloj_listo),
+        .CLKFBOUTB (sin_uso_rfbb), .CLKOUT0B (sin_uso_r0b), .CLKOUT1 (sin_uso_r1), .CLKOUT1B (sin_uso_r1b),
+        .CLKOUT2 (sin_uso_r2), .CLKOUT2B (sin_uso_r2b), .CLKOUT3 (sin_uso_r3), .CLKOUT3B (sin_uso_r3b),
+        .CLKOUT4 (sin_uso_r4), .CLKOUT5 (sin_uso_r5), .CLKOUT6 (sin_uso_r6)
+    );
+    BUFG b_nucleo (.I (reloj_nucleo), .O (clk));
+
     // ---- HDMI1: 50 MHz / 4 × 59.375 = 742.1875 MHz en el MMCM; entre 2 da 371.09 MHz para
     // serializar y entre 10, 74.22 MHz para el píxel. El estándar pide 74.25 MHz con 0.5 % de
     // tolerancia: este queda 0.04 % abajo, y el MMCM no puede dar el exacto desde 50 MHz
@@ -110,7 +129,9 @@ module ax7035b_top #(
     wire [11:0] px;
     wire [10:0] py;
     wire [23:0] fondo;
-    hdmi u_hdmi (.clk_pixel(clk_pixel), .rst_n(video_listo[1]),
+    reg         modo_pedido;                 // VIDEO_MODO, en clk
+    wire        modo_activo;                 // El que se ve, en clk_pixel
+    hdmi u_hdmi (.clk_pixel(clk_pixel), .rst_n(video_listo[1]), .modo_pedido(modo_pedido), .modo(modo_activo),
                  .columnas(formato[7:0]), .renglones(formato[14:8]), .tamano(formato[17:16]), .opaca(formato[20]),
                  .x0(lugar[10:0]), .y0(lugar[26:16]), .renglon(renglon), .columna(columna), .letra(letra),
                  .x(px), .y(py), .fondo(fondo), .azul(azul), .verde(verde), .rojo(rojo));
@@ -155,10 +176,11 @@ module ax7035b_top #(
         .device_temp (sin_uso_temp)
     );
 
-    // Un ciclo de reset al configurarse la FPGA, para la UART y el cargador, que trabajan desde
-    // antes de que termine el arranque
-    reg encendido = 1'b0;
-    always @(posedge clk_50m) encendido <= 1'b1;
+    // Reset para la UART y el cargador, que trabajan desde antes de que termine el arranque, hasta
+    // que el reloj es estable. LOCKED no va con ningún reloj: pasa por dos registros
+    reg [1:0] estable = 2'b00;
+    always @(posedge clk) estable <= {estable[0], reloj_listo};
+    wire encendido = estable[1];
 
     // Lo que el cargador contesta a una carga desde la flash no sale por la UART: nadie lo espera,
     // y la trama llega más rápido de lo que la UART lo mandaría
@@ -168,7 +190,8 @@ module ax7035b_top #(
     wire       listo, a_llego, a_sck, a_cs_n, a_mosi, s_sck, s_cs_n, s_mosi;
     wire [7:0] a_dato;
     arranque u_arranque (
-        .clk   (clk_50m),
+        .clk   (clk),
+        .empieza (encendido),
         .listo (listo),
         .llego (a_llego),
         .dato  (a_dato),
@@ -199,6 +222,7 @@ module ax7035b_top #(
     wire        en_lugar    = x_req & (x_addr == 26'd13);
     wire        en_escala   = x_req & (x_addr == 26'd10);
     wire        en_pagina   = x_req & (x_addr == 26'd11);
+    wire        en_modo     = x_req & (x_addr == 26'd14);
     wire        en_color    = x_req & (x_addr[27:10] == 18'd1);     // 0x2000_0400 a 0x2000_07FC
     wire        en_imagen   = x_req & x_addr[27];                   // 0x2800_0000 en adelante
     wire        a_imagen    = en_imagen & (x_we != 4'd0);
@@ -214,16 +238,22 @@ module ax7035b_top #(
     wire [31:0] carga_dato;
     wire [7:0]  c_dato;
     wire        corre = listo & ~cargando;   // Lo que se reinicia con el núcleo
-    always @(posedge clk_50m) if (corre) callado <= 1'b0;
+    always @(posedge clk) if (corre) callado <= 1'b0;
 
-    always @(posedge clk_50m) begin
+    always @(posedge clk) begin
         if (!corre || !rst_n) leds <= 4'd0;
         else if (en_leds & x_we[0]) leds <= x_wdata[3:0];
+    end
+    (* ASYNC_REG = "TRUE" *) reg [1:0] modo_visto;
+    always @(posedge clk) begin
+        if (!corre || !rst_n) modo_pedido <= 1'b0;
+        else if (en_modo & (x_we == 4'b1111)) modo_pedido <= x_wdata[0];
+        modo_visto <= {modo_visto[0], modo_activo};
     end
     assign led_n = ~leds;
 
     siete_segmentos u_display (
-        .clk      (clk_50m),
+        .clk      (clk),
         .rst_n    (rst_n & corre),
         .escribir (en_display & (x_we == 4'b1111)),
         .dato     (x_wdata[29:0]),
@@ -233,7 +263,7 @@ module ax7035b_top #(
     );
 
     pantalla u_pantalla (
-        .clk          (clk_50m),
+        .clk          (clk),
         .rst_n        (rst_n & corre),
         .escribir     ((en_consola | en_pantalla) & x_we[0]),
         .poner_cursor (en_cursor & (x_we == 4'b1111)),
@@ -251,7 +281,7 @@ module ax7035b_top #(
     );
 
     grafico u_grafico (
-        .clk          (clk_50m),
+        .clk          (clk),
         .rst_n        (rst_n & corre),
         .escribir     (a_imagen),
         .palabra      (x_addr[26:2]),
@@ -281,13 +311,14 @@ module ax7035b_top #(
         .app_rd_data_valid (app_rd_data_valid),
         .clk_pixel    (clk_pixel),
         .rst_pixel_n  (video_listo[1]),
+        .modo         (modo_activo),
         .x            (px),
         .y            (py),
         .color        (fondo)
     );
 
     uart u_uart (
-        .clk      (clk_50m),
+        .clk      (clk),
         .rst_n    (rst_n & encendido),
         .rx       (uart_rx),
         .tx       (uart_tx),
@@ -302,7 +333,7 @@ module ax7035b_top #(
     );
 
     cargador #(.SILENCIO(SILENCIO)) u_cargador (
-        .clk          (clk_50m),
+        .clk          (clk),
         .rst_n        (rst_n & encendido),
         .llego        (listo ? llego : a_llego),
         .byte_rx      (listo ? ultimo : a_dato),
@@ -316,7 +347,7 @@ module ax7035b_top #(
     );
 
     misiri_soc #(.IMEM_FILE(IMEM_FILE)) u_soc (
-        .clk         (clk_50m),
+        .clk         (clk),
         .rst_n       (rst_n & corre),
         .core_enable (1'b1),
         .carga_we     (carga_we),
@@ -338,6 +369,7 @@ module ax7035b_top #(
                     : en_lugar   ? lugar
                     : en_escala  ? {23'd0, g_lista, 4'd0, g_escala}
                     : en_pagina  ? {27'd0, g_mostrada}
+                    : en_modo    ? {31'd0, modo_visto[1]}
                     : 32'd0),
         .x_ready     (~(a_imagen & g_lleno)),
         .flash_sck   (s_sck),

@@ -58,6 +58,6 @@ int main(void) {
     u32 ciclos = leer_csr(mcycle) - inicio;
 
     imprimir("\n\n"); imprimir_num(pedidos); imprimir(" digitos en "); imprimir_num(ciclos);
-    imprimir(" ciclos: "); imprimir_tiempo(ciclos); imprimir(" a 50 MHz\n");
+    imprimir(" ciclos: "); imprimir_tiempo(ciclos); imprimir(" a "); imprimir_num(FRECUENCIA / 1000000); imprimir(" MHz\n");
     return 0;
 }

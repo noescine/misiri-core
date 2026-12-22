@@ -26,18 +26,19 @@ class Ventana : Form
         "a6", "a7", "s2", "s3", "s4", "s5", "s6", "s7", "s8", "s9", "s10", "s11", "t3", "t4", "t5", "t6" };
 
     readonly Editor editor = new Editor();
-    readonly TabControl pestanas = new TabControl { Dock = DockStyle.Fill };
+    readonly TabControl pestanas = new Hojas { Dock = DockStyle.Fill };
+    readonly ToolStrip selector = new ToolStrip { GripStyle = ToolStripGripStyle.Hidden, Padding = new Padding(4, 2, 4, 0) };    // Las pestañas
     readonly TextBox registros = Texto(), listado = Texto();
     readonly PictureBox pantalla = new PictureBox { Dock = DockStyle.Fill, SizeMode = PictureBoxSizeMode.Zoom, BackColor = Color.Black,
                                                     Image = new Bitmap(1920, 1080, System.Drawing.Imaging.PixelFormat.Format32bppRgb) };    // HDMI1
     readonly int[] pixeles = new int[1920 * 1080];
     int pantallaVista = -1;                              // Hasta qué cambio de la pantalla se ve
     readonly RichTextBox consola = new RichTextBox { Dock = DockStyle.Fill, ReadOnly = true, WordWrap = false, ScrollBars = RichTextBoxScrollBars.Both,
-                                                     BorderStyle = BorderStyle.None, BackColor = Color.White, Font = new Font("Consolas", 10), DetectUrls = false };
+                                                     BorderStyle = BorderStyle.None, BackColor = Tema.Fondo, ForeColor = Tema.Texto, Font = new Font("Consolas", 10), DetectUrls = false };
     readonly ToolStripStatusLabel estado = new ToolStripStatusLabel("Listo") { Spring = true, TextAlign = ContentAlignment.MiddleLeft };
     readonly ToolStripStatusLabel cursor = new ToolStripStatusLabel();
     readonly ToolStripStatusLabel luces = new ToolStripStatusLabel();    // Los LEDs y el display del programa
-    readonly TextBox entrada = new TextBox { Dock = DockStyle.Bottom, Font = new Font("Consolas", 10) };
+    readonly TextBox entrada = Campo();
     [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern IntPtr SendMessage(IntPtr h, int msg, IntPtr w, string l);
     readonly System.Windows.Forms.Timer reloj = new System.Windows.Forms.Timer { Interval = 100 };
     readonly List<ToolStripItem> quietos = new List<ToolStripItem>();    // Se apagan mientras corre
@@ -52,10 +53,10 @@ class Ventana : Form
     int mostrado;                                        // Cuánto de la consola ya se ve
     int inicio;                                          // Dónde empieza en la consola lo que imprime el programa
 
-    readonly ComboBox puertos = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList, Width = 110 };
-    readonly Button conectar = new Button { Text = "Conectar", AutoSize = true };
+    readonly ComboBox puertos = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList, Width = 110, FlatStyle = FlatStyle.Flat, BackColor = Tema.Campo, ForeColor = Tema.Texto };
+    readonly Button conectar = new Button { Text = "Conectar", AutoSize = true, FlatStyle = FlatStyle.Flat, FlatAppearance = { BorderColor = Tema.Borde } };
     readonly TextBox monitor = Texto();
-    readonly TextBox enviar = new TextBox { Dock = DockStyle.Bottom, Font = new Font("Consolas", 10) };
+    readonly TextBox enviar = Campo();
     TabPage pPlaca;
     SerialPort serie;                                    // null: el monitor está desconectado
     volatile bool quemando;                              // Vivado está poniendo un circuito en la placa
@@ -65,7 +66,11 @@ class Ventana : Form
     static TextBox Texto()
     {
         return new TextBox { Dock = DockStyle.Fill, Multiline = true, ReadOnly = true, WordWrap = false, ScrollBars = ScrollBars.Both,
-                             BorderStyle = BorderStyle.None, BackColor = Color.White, Font = new Font("Consolas", 10), MaxLength = 0 };
+                             BorderStyle = BorderStyle.None, BackColor = Tema.Fondo, ForeColor = Tema.Texto, Font = new Font("Consolas", 10), MaxLength = 0 };
+    }
+    static TextBox Campo()                               // Donde se escribe lo que va por la UART
+    {
+        return new TextBox { Dock = DockStyle.Bottom, BorderStyle = BorderStyle.None, BackColor = Tema.Campo, ForeColor = Tema.Texto, Font = new Font("Consolas", 10) };
     }
 
     public Ventana(string abrir)
@@ -74,12 +79,14 @@ class Ventana : Form
         MinimumSize = new Size(640, 480);
         StartPosition = FormStartPosition.CenterScreen;
         Font = new Font("Segoe UI", 9);
+        ToolStripManager.Renderer = new Tema();
+        BackColor = Tema.Panel; ForeColor = Tema.Texto;
         KeyPreview = true;
         try { Icon = Icon.ExtractAssociatedIcon(Application.ExecutablePath); } catch (ArgumentException) { }
 
         var menu = new MenuStrip();
         var barra = new ToolStrip { GripStyle = ToolStripGripStyle.Hidden, Padding = new Padding(6, 2, 6, 2) };
-        ToolStripMenuItem mArchivo = Seccion(menu, "&Archivo"), mPrograma = Seccion(menu, "&Programa"), mPlaca = Seccion(menu, "P&laca"), mEjemplos = Seccion(menu, "&Ejemplos"), mAyuda = Seccion(menu, "A&yuda");
+        ToolStripMenuItem mArchivo = Seccion(menu, "&Archivo"), mPrograma = Seccion(menu, "&Programa"), mPlaca = Seccion(menu, "P&laca"), mEjemplos = Seccion(menu, "&Ejemplos"), mRendimiento = Seccion(menu, "&Rendimiento"), mAyuda = Seccion(menu, "A&yuda");
 
         quietos.Add(Opcion(mArchivo, "Nuevo en &C", Keys.Control | Keys.N, delegate { Nuevo(NUEVO_C, false); }));
         quietos.Add(Opcion(mArchivo, "Nuevo en en&samblador", Keys.None, delegate { Nuevo(NUEVO_S, true); }));
@@ -104,13 +111,15 @@ class Ventana : Form
         Opcion(mPlaca, "&Grabar un circuito en la flash...", Keys.None, delegate { Circuito(true); });
         Opcion(mPlaca, "Elegir &Vivado...", Keys.None, delegate { ElegirVivado(); });
 
-        // Las pruebas revisan el núcleo con COMPROBAR; lo demás es para ver qué hace MISIRI
+        quietos.Add(Opcion(mRendimiento, "&Medir todo", Keys.None, delegate { Medir(); }));
+        mRendimiento.DropDownItems.Add(new ToolStripSeparator());
+        // Las pruebas revisan el núcleo con COMPROBAR; los de rendimiento lo exigen; lo demás es para ver qué hace MISIRI
         string[] pruebas = { "enteros", "flash", "flotantes", "funciones", "interrupciones", "mandelbrot", "memoria", "tiempos", "trampas" };
         var mPruebas = new ToolStripMenuItem("&Pruebas del núcleo");
         foreach (string n in Compilador.Ejemplos())
         {
-            string nombre = n;
-            quietos.Add(Opcion(pruebas.Contains(Path.GetFileNameWithoutExtension(n)) ? mPruebas : mEjemplos, Path.GetFileName(n), Keys.None,
+            string nombre = n, corto = Path.GetFileNameWithoutExtension(n);
+            quietos.Add(Opcion(pruebas.Contains(corto) ? mPruebas : Rendimiento.Es(corto) ? mRendimiento : mEjemplos, Path.GetFileName(n), Keys.None,
                                delegate { Nuevo(Compilador.Recurso(nombre).Replace("\r", ""), nombre.EndsWith(".S")); }));
         }
         mEjemplos.DropDownItems.Add(new ToolStripSeparator());
@@ -142,7 +151,7 @@ class Ventana : Form
         var pConsola = new Panel { Dock = DockStyle.Fill };
         pConsola.Controls.Add(consola); pConsola.Controls.Add(entrada);    // El primero llena lo que deja el otro
         Pestana("Consola", pConsola); Pestana("Pantalla", pantalla).BackColor = Color.Black;
-        pestanas.SelectedIndexChanged += delegate { MostrarPantalla(); };
+        pestanas.SelectedIndexChanged += delegate { MostrarPantalla(); Marcar(); };
         // Con la pantalla a la vista, cada tecla le llega al programa simulado al momento: así se juega
         KeyPreview = true;
         KeyPress += (s, e) =>
@@ -153,12 +162,13 @@ class Ventana : Form
         };
         Pestana("Registros", registros); Pestana("Instrucciones", listado);
         pPlaca = Pestana("Placa", MonitorSerie());
+        Marcar();
 
         var division = new SplitContainer { Dock = DockStyle.Fill, Orientation = Orientation.Horizontal, SplitterWidth = 6, Size = ClientSize };
-        division.Panel1.Controls.Add(editor); division.Panel2.Controls.Add(pestanas);
+        division.Panel1.Controls.Add(editor); division.Panel2.Controls.Add(pestanas); division.Panel2.Controls.Add(selector);
         division.SplitterDistance = 390;
         division.FixedPanel = FixedPanel.Panel2;
-        var pie = new StatusStrip();
+        var pie = new StatusStrip { SizingGrip = false, RenderMode = ToolStripRenderMode.ManagerRenderMode };    // Si no, la pinta Windows
         pie.Items.Add(estado); pie.Items.Add(luces); pie.Items.Add(cursor);
         Controls.Add(division); Controls.Add(barra); Controls.Add(menu); Controls.Add(pie);
         MainMenuStrip = menu;
@@ -167,9 +177,11 @@ class Ventana : Form
         editor.Caja.SelectionChanged += delegate { if (!editor.Pintando) cursor.Text = "Renglón " + (editor.Renglon + 1); };
         reloj.Tick += delegate { Refrescar(); };
         FormClosing += Cerrar;
+        Tema.BarrasOscuras(this);
         Corriendo(false);
         if (abrir != null && File.Exists(abrir)) Leer(abrir); else Nuevo(NUEVO_C, false);
     }
+    protected override void OnHandleCreated(EventArgs e) { base.OnHandleCreated(e); Tema.TituloOscuro(Handle); }
 
     static ToolStripMenuItem Seccion(MenuStrip m, string texto) { var i = new ToolStripMenuItem(texto); m.Items.Add(i); return i; }
     static ToolStripItem Opcion(ToolStripMenuItem m, string texto, Keys tecla, EventHandler accion)
@@ -185,7 +197,14 @@ class Ventana : Form
         b.Items.Add(i);
         return i;
     }
-    TabPage Pestana(string titulo, Control c) { var p = new TabPage(titulo) { BackColor = Color.White, Padding = new Padding(4) }; p.Controls.Add(c); pestanas.TabPages.Add(p); return p; }
+    TabPage Pestana(string titulo, Control c)
+    {
+        var p = new TabPage(titulo) { BackColor = Tema.Fondo, Padding = new Padding(4) };
+        p.Controls.Add(c); pestanas.TabPages.Add(p);
+        selector.Items.Add(new ToolStripButton(titulo, null, delegate { pestanas.SelectedTab = p; }) { Padding = new Padding(10, 3, 10, 3), Margin = new Padding(0, 0, 1, 0) });
+        return p;
+    }
+    void Marcar() { for (int k = 0; k < selector.Items.Count; k++) ((ToolStripButton)selector.Items[k]).Checked = k == Math.Max(0, pestanas.SelectedIndex); }    // -1: aún sin ventana, saldrá la 0
     void Web(string url) { try { Process.Start(url); } catch (System.ComponentModel.Win32Exception) { MessageBox.Show(this, url, "MISIRI"); } }
 
     // ---------------------------------------------------------------- Archivos
@@ -264,7 +283,7 @@ class Ventana : Form
         var alMomento = new CheckBox { Text = "Cada tecla al momento", AutoSize = true, Margin = new Padding(8, 5, 0, 0) };
         arriba.Controls.Add(alMomento);
         arriba.Controls.Add(new Label { Text = "921600 8N1. Lo que escribas abajo se manda al dar Enter, o cada tecla, flechas incluidas, con la casilla (para juegos).",
-                                        AutoSize = true, ForeColor = Color.Gray, Margin = new Padding(8, 7, 0, 0) });
+                                        AutoSize = true, ForeColor = Tema.Tenue, Margin = new Padding(8, 7, 0, 0) });
         puertos.DropDown += delegate { ListarPuertos(); };
         conectar.Click += delegate { if (serie == null) Conectar(); else Desconectar(); };
         enviar.KeyDown += (s, e) =>
@@ -517,16 +536,16 @@ class Ventana : Form
     // Lo que dice la aplicación lleva == adelante y color, para no confundirlo con lo que imprime el programa
     void Decir(string texto)
     {
-        if (consola.TextLength > 0 && !consola.Text.EndsWith("\n")) Pintar("\n", Color.Black);
+        if (consola.TextLength > 0 && !consola.Text.EndsWith("\n")) Pintar("\n", Tema.Texto);
         Pintar("== " + texto + "\n", Tono(texto));
     }
     static Color Tono(string t)
     {
-        if (Regex.IsMatch(t, @"\berror:|^No |undefined reference|trampa|resultado -?\d", RegexOptions.IgnoreCase)) return Color.FromArgb(198, 40, 40);
-        if (Regex.IsMatch(t, @"\b(warning|aviso):|detenida", RegexOptions.IgnoreCase)) return Color.FromArgb(170, 120, 0);
-        if (Regex.IsMatch(t, @"^(Compilado|Cargado|Guardado|Grabado|Listo)|terminó bien")) return Color.FromArgb(46, 125, 50);
-        if (Regex.IsMatch(t, @"^\s*\d*\s*\|")) return Color.Black;           // El renglón que señala gcc
-        return Color.FromArgb(21, 101, 192);
+        if (Regex.IsMatch(t, @"\berror:|^No |undefined reference|trampa|resultado -?\d", RegexOptions.IgnoreCase)) return Color.FromArgb(244, 135, 113);
+        if (Regex.IsMatch(t, @"\b(warning|aviso):|detenida", RegexOptions.IgnoreCase)) return Color.FromArgb(220, 180, 90);
+        if (Regex.IsMatch(t, @"^(Compilado|Cargado|Guardado|Grabado|Listo)|terminó bien")) return Color.FromArgb(137, 209, 133);
+        if (Regex.IsMatch(t, @"^\s*\d*\s*\|")) return Tema.Texto;           // El renglón que señala gcc
+        return Color.FromArgb(120, 180, 230);
     }
     void Pintar(string texto, Color color)
     {
@@ -569,6 +588,7 @@ class Ventana : Form
     }
     void Refrescar()
     {
+        if (midiendo != null) { RefrescarMedida(); return; }
         bool acabo = hilo == null || !hilo.IsAlive;
         string nuevo;
         lock (maquina.Consola)
@@ -591,10 +611,10 @@ class Ventana : Form
                 consola.ReadOnly = true;
                 nuevo = nuevo.Substring(f + 1);
             }
-            Pintar(nuevo, Color.Black);
+            Pintar(nuevo, Tema.Texto);
         }
         string cuenta = string.Format("{0:N0} ciclos ({1} en la placa), {2:N0} instrucciones, {3:N0} ciclos de espera",
-                                      maquina.Ciclos, Tiempo(maquina.Ciclos), maquina.Instrucciones, maquina.Esperas);
+                                      maquina.Ciclos, Maquina.Tiempo(maquina.Ciclos), maquina.Instrucciones, maquina.Esperas);
         estado.Text = (!acabo ? "Simulando: " : !maquina.Termino ? "Simulación detenida: " : maquina.Resultado == 0 ? "Simulación: terminó bien; " :
                        "Simulación: " + Final(maquina.Resultado) + "; ") + cuenta;
         luces.Text = maquina.Placa();
@@ -604,21 +624,58 @@ class Ventana : Form
         Decir(estado.Text);
         MostrarRegistros();
     }
+    // ---------------------------------------------------------------- Rendimiento
+    volatile string midiendo;                            // El programa que se está midiendo; null: no se mide
+    void Medir()                                         // Los programas de rendimiento, uno tras otro, con su .hex de siempre
+    {
+        if (hilo != null && hilo.IsAlive) return;
+        Limpiar();
+        pestanas.SelectedIndex = 0;
+        Decir("RENDIMIENTO en la PC, con los ciclos de la placa. En la pestaña Pantalla se ve lo que dibujan");
+        Pintar("\n" + Rendimiento.TITULO + "\n", Tema.Texto);
+        detener = false; midiendo = "";
+        hilo = new Thread(delegate()
+        {
+            int n = Rendimiento.Programas.Length;
+            for (int k = 0; k < n && !detener; k++)
+            {
+                string[] p = Rendimiento.Programas[k];
+                midiendo = p[0] + " (" + (k + 1) + " de " + n + ")";
+                Rendimiento.Medida r = Rendimiento.Medir(maquina, p, () => detener);
+                BeginInvoke((Action)(() => { Pintar(Rendimiento.Fila(r) + "\n", Tema.Texto); Pintar(Rendimiento.Dicho(r), Tema.Tenue); }));
+            }
+        }) { IsBackground = true, Priority = ThreadPriority.BelowNormal };
+        Corriendo(true);
+        hilo.Start();
+    }
+    void RefrescarMedida()                               // Aquí la consola es de la tabla, no de lo que imprimen
+    {
+        estado.Text = "Midiendo " + midiendo + ": " + maquina.Ciclos.ToString("N0") + " ciclos";
+        luces.Text = maquina.Placa();
+        MostrarPantalla();
+        if (hilo.IsAlive) return;
+        midiendo = null;
+        Corriendo(false);
+        estado.Text = detener ? "Medición detenida" : "Listo: medidos los " + Rendimiento.Programas.Length + " programas";
+        Decir(estado.Text + (detener ? "" : ". En la placa tardan algo más: allí cada carácter que mandan por la UART espera 590 ciclos"));
+    }
     void MostrarPantalla()
     {
         if (maquina.PantallaCambios == pantallaVista || !pantalla.Visible) return;   // Componer 1920 x 1080 cuesta: solo si se ve
         pantallaVista = maquina.PantallaCambios;
-        maquina.Componer(pixeles);
+        int ancho, alto;
+        maquina.Componer(pixeles, out ancho, out alto);
         var b = (Bitmap)pantalla.Image;
-        var d = b.LockBits(new Rectangle(0, 0, 1920, 1080), System.Drawing.Imaging.ImageLockMode.WriteOnly, b.PixelFormat);
-        Marshal.Copy(pixeles, 0, d.Scan0, pixeles.Length);
+        if (b.Width != ancho)                            // Cambió VIDEO_MODO
+        {
+            pantalla.Image = new Bitmap(ancho, alto, System.Drawing.Imaging.PixelFormat.Format32bppRgb);
+            b.Dispose();
+            b = (Bitmap)pantalla.Image;
+        }
+        var d = b.LockBits(new Rectangle(0, 0, ancho, alto), System.Drawing.Imaging.ImageLockMode.WriteOnly, b.PixelFormat);
+        Marshal.Copy(pixeles, 0, d.Scan0, ancho * alto);
         b.UnlockBits(d);
         pantalla.Invalidate();
-    }
-    static string Tiempo(long ciclos)
-    {
-        double s = ciclos / 50e6;
-        return s >= 1 ? s.ToString("0.00") + " s" : s >= 1e-3 ? (s * 1e3).ToString("0.00") + " ms" : (s * 1e6).ToString("0.00") + " µs";
     }
     static string Final(uint r)
     {
@@ -652,8 +709,8 @@ class Editor : Panel
     const int WM_SETREDRAW = 11, EM_GETOLEINTERFACE = 0x43C, EM_GETSCROLLPOS = 0x4DD, EM_SETSCROLLPOS = 0x4DE;
 
     public readonly RichTextBox Caja = new RichTextBox { Dock = DockStyle.Fill, BorderStyle = BorderStyle.None, AcceptsTab = true, WordWrap = false,
-        DetectUrls = false, HideSelection = false, Font = new Font("Consolas", 11), BackColor = Color.White };
-    readonly Margen margen = new Margen { Dock = DockStyle.Left, Width = 52, BackColor = Color.FromArgb(245, 246, 248) };
+        DetectUrls = false, HideSelection = false, Font = new Font("Consolas", 11), BackColor = Tema.Fondo, ForeColor = Tema.Texto };
+    readonly Margen margen = new Margen { Dock = DockStyle.Left, Width = 52, BackColor = Tema.Fondo };
     readonly System.Windows.Forms.Timer espera = new System.Windows.Forms.Timer { Interval = 350 };
     public bool Pintando;
     Regex reglas;
@@ -740,12 +797,12 @@ class Editor : Panel
         SendMessage(Caja.Handle, EM_GETSCROLLPOS, IntPtr.Zero, ref lugar);
         SendMessage(Caja.Handle, WM_SETREDRAW, IntPtr.Zero, IntPtr.Zero);
         Deshacer(-9999995);                              // tomSuspend
-        Caja.SelectAll(); Caja.SelectionColor = Color.FromArgb(30, 32, 36);
+        Caja.SelectAll(); Caja.SelectionColor = Tema.Texto;
         foreach (Match m in reglas.Matches(Caja.Text))
         {
             Caja.Select(m.Index, m.Length);
-            Caja.SelectionColor = m.Groups["com"].Success ? Color.FromArgb(90, 120, 90) : m.Groups["tex"].Success ? Color.FromArgb(163, 60, 20) :
-                m.Groups["pal"].Success ? Color.FromArgb(20, 80, 190) : m.Groups["pre"].Success ? Color.FromArgb(130, 60, 150) : Color.FromArgb(0, 120, 110);
+            Caja.SelectionColor = m.Groups["com"].Success ? Color.FromArgb(106, 153, 85) : m.Groups["tex"].Success ? Color.FromArgb(206, 145, 120) :
+                m.Groups["pal"].Success ? Color.FromArgb(86, 156, 214) : m.Groups["pre"].Success ? Color.FromArgb(197, 134, 192) : Color.FromArgb(181, 206, 168);
         }
         Caja.Select(ini, largo);
         Deshacer(-9999994);                              // tomResume
@@ -766,7 +823,7 @@ class Editor : Panel
             int y = Caja.GetPositionFromCharIndex(c).Y;
             if (y > Caja.Height) break;
             TextRenderer.DrawText(e.Graphics, (k + 1).ToString(), Caja.Font, new Rectangle(0, y, margen.Width - 8, Caja.Font.Height + 2),
-                                  Color.FromArgb(120, 125, 135), TextFormatFlags.Right | TextFormatFlags.NoPadding);
+                                  Tema.Tenue, TextFormatFlags.Right | TextFormatFlags.NoPadding);
         }
     }
 }

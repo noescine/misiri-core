@@ -9,13 +9,13 @@ set_property BITSTREAM.GENERAL.COMPRESS TRUE [current_design]
 set_property BITSTREAM.CONFIG.SPI_BUSWIDTH 4 [current_design]
 set_property BITSTREAM.CONFIG.CONFIGRATE 33 [current_design]
 
-## Reloj de 50 MHz
+## Oscilador de 50 MHz. El núcleo va a 54 MHz, de u_reloj; la herramienta deriva ese reloj sola
 set_property -dict {PACKAGE_PIN Y18 IOSTANDARD LVCMOS33} [get_ports clk_50m]
 create_clock -name clk -period 20.000 [get_ports clk_50m]
-## Margen: la herramienta deja de mejorar en cuanto cumple. Con 0.8 ns de más apunta a 19.2 ns: si cumple,
-## a 50 MHz sobran 0.8 ns más el WNS que reporte. Con 1.2, el camino de medio ciclo hacia dmem cumplía o no
-## según cómo cayera la colocación
-set_clock_uncertainty -setup 0.800 [get_clocks clk]
+set nucleo [get_clocks -of_objects [get_pins u_reloj/CLKOUT0]]
+## Margen: la herramienta deja de mejorar en cuanto cumple, así que se le pide un poco de más. Si cumple,
+## a 54 MHz sobra eso más el WNS que reporte
+set_clock_uncertainty -setup 0.200 $nucleo
 
 ## Botón RESET (0 apretado) y LEDs 1 a 4 (0 prende)
 set_property -dict {PACKAGE_PIN F20 IOSTANDARD LVCMOS33} [get_ports rst_n]
@@ -45,7 +45,7 @@ set_property -dict {PACKAGE_PIN M16 IOSTANDARD LVCMOS33} [get_ports {sel_n[4]}]
 set_property -dict {PACKAGE_PIN M17 IOSTANDARD LVCMOS33} [get_ports {sel_n[5]}]
 set_false_path -to [get_ports {seg_n[*] sel_n[*]}]
 
-## UART por el chip USB CP2102 de la placa: uart_rx es lo que manda la PC. La línea cambia cada 54
+## UART por el chip USB CP2102 de la placa: uart_rx es lo que manda la PC. La línea cambia cada 59
 ## ciclos y el receptor la pasa por dos registros
 set_property -dict {PACKAGE_PIN G15 IOSTANDARD LVCMOS33} [get_ports uart_rx]
 set_property -dict {PACKAGE_PIN G16 IOSTANDARD LVCMOS33} [get_ports uart_tx]
@@ -62,8 +62,8 @@ set_property -dict {PACKAGE_PIN AB18 IOSTANDARD LVCMOS33} [get_ports flash_cs_n]
 set_property -dict {PACKAGE_PIN AA18 IOSTANDARD LVCMOS33} [get_ports flash_sck]
 set_property -dict {PACKAGE_PIN V19  IOSTANDARD LVCMOS33} [get_ports flash_mosi]
 set_property -dict {PACKAGE_PIN V18  IOSTANDARD LVCMOS33 PULLUP true} [get_ports flash_miso]
-## shortcut: sck va a clk/2 (25 MHz) y miso se toma medio periodo de sck tarde, lo que cubre unos
-## 20 ns de cables y flash; si sck sube o los cables pasan de 10 cm, hay que medir y restringir.
+## shortcut: sck va a la mitad del núcleo (27 MHz) y miso se toma medio periodo de sck tarde, lo que cubre unos
+## 18 ns de cables y flash; si sck sube o los cables pasan de 10 cm, hay que medir y restringir.
 set_false_path -to [get_ports {flash_cs_n flash_sck flash_mosi}]
 set_false_path -from [get_ports flash_miso]
 
@@ -71,7 +71,7 @@ set_false_path -from [get_ports flash_miso]
 ## de 74.22 y 371.09 MHz los deriva la herramienta del MMCM. De clk al píxel cruzan arriba, el
 ## formato y el lugar de pantalla, que cambian pocas veces (si se leen a medio cambio, se ve mal
 ## un cuadro), y la escala y la página de grafico, que se toman entre cuadros
-set_max_delay -datapath_only -from [get_clocks clk] -to [get_clocks -of_objects [get_pins u_mmcm/CLKOUT1]] 13.0
+set_max_delay -datapath_only -from $nucleo -to [get_clocks -of_objects [get_pins u_mmcm/CLKOUT1]] 13.0
 set_property -dict {PACKAGE_PIN E1 IOSTANDARD TMDS_33} [get_ports tmds_clk_p]
 set_property -dict {PACKAGE_PIN D1 IOSTANDARD TMDS_33} [get_ports tmds_clk_n]
 set_property -dict {PACKAGE_PIN G1 IOSTANDARD TMDS_33} [get_ports {tmds_p[0]}]
@@ -90,7 +90,7 @@ set_false_path -to [get_ports hdmi_out_en]
 ## reloj que los recibe
 set ui    [get_clocks -of_objects [get_pins u_ddr3/ui_clk]]
 set pixel [get_clocks -of_objects [get_pins u_mmcm/CLKOUT1]]
-set_max_delay -datapath_only -from [get_clocks clk] -to $ui 10.0
-set_max_delay -datapath_only -from $ui -to [get_clocks clk] 20.0
+set_max_delay -datapath_only -from $nucleo -to $ui 10.0
+set_max_delay -datapath_only -from $ui -to $nucleo 18.0
 set_max_delay -datapath_only -from $pixel -to $ui 10.0
-set_max_delay -datapath_only -from $pixel -to [get_clocks clk] 20.0
+set_max_delay -datapath_only -from $pixel -to $nucleo 18.0
