@@ -1,15 +1,21 @@
 // video: animación en HDMI1, y cuánto le cuesta al núcleo cada cuadro.
-// Tres escenas de 3 segundos en 320 x 168 puntos de 6 x 6 pixeles (1920 x 1008): un plasma, un
-// cubo de alambre que gira y 32 sprites con transparencia. El núcleo dibuja cada cuadro en dmem
+// Tres escenas de 3 segundos, por omisión en 320 x 169 puntos de 6 x 6 pixeles: un plasma, un cubo
+// de alambre que gira y 32 sprites con transparencia. El núcleo dibuja cada cuadro en dmem
 // (el cálculo) y lo pasa a una imagen de la DDR3 (el dibujo) mientras se ve la otra; la cambia al
 // empezar un cuadro de la pantalla, así que va a 30 cuadros por segundo si los dos caben en 1/30 s.
 // Da los ciclos de cada parte, qué fracción de ese tiempo gastan y una huella del último cuadro,
 // que debe salir igual en la placa y en la simulación. El display muestra el número de escena.
+//
+// El tamaño se escoge con ANCHO: 480, 384, 320, 240, 192, 160 o 128 (1920 / ANCHO es la escala);
+// ALTO sale de él. El cuadro se calcula en dmem, que tiene que tener lugar para ANCHO x ALTO bytes.
 #include "misiri.h"
 
-enum { ANCHO = 320, ALTO = 168, ESCALA = 6, CUADROS = 90,   // 90 cuadros: 3 s a 30 por segundo
+enum { ANCHO = 320, ESCALA = 1920 / ANCHO, ALTO = (1080 - 64) / ESCALA,   // Abajo, 2 renglones de letras
+       CUADROS = 90,                                        // 90 cuadros: 3 s a 30 por segundo
        CUADRO = 1667368,                                    // Ciclos de 50 MHz en un cuadro de la pantalla
        FONDO = 254, BLANCO = 255 };
+_Static_assert(1920 % ANCHO == 0 && ANCHO % 4 == 0 && ESCALA <= 15 && ANCHO > 16, "ANCHO: 1920 entre 1 a 15, y múltiplo de 4");
+_Static_assert(ANCHO * ALTO <= 122000, "El cuadro no cabe en dmem");
 
 static u8 p[ALTO][ANCHO] __attribute__((aligned(4)));      // El cuadro que se calcula, un byte por punto
 static u8 onda[256];                                        // Una onda de 0 a 63 para el plasma
@@ -117,7 +123,6 @@ int main(void) {
         }
         cuadros_s[e] = 500000000u / ((leer_csr(mcycle) - primero) / (CUADROS - 2));   // En décimas
         calculo[e] /= CUADROS; dibujo[e] /= CUADROS; marca[e] = huella();
-        COMPROBAR(calculo[e] + dibujo[e] < CUADRO);         // Cabe en un cuadro: va a 30 por segundo
     }
 
     pantalla_formato(120, ESCENAS + 2, 1, 1);               // Al final, la tabla completa

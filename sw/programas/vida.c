@@ -1,41 +1,57 @@
 // vida: el juego de la vida de Conway en HDMI1, en vivo, hasta que se estabiliza.
-// Una célula viva sigue viva con 2 o 3 vecinas; una muerta nace con 3. El tablero, de 240 x 127
-// células de 8 x 8 pixeles, da la vuelta por los bordes. El color dice la edad: la que nace sale
+// Una célula viva sigue viva con 2 o 3 vecinas; una muerta nace con 3. El tablero llena la pantalla
+// sobre 2 renglones de letras y da la vuelta por los bordes. El color dice la edad: la que nace sale
 // blanca y se pone amarilla, naranja, roja y morada; la que muere deja un rastro azul que se apaga.
 // Cada semilla da otro comienzo; el programa para cuando todo muere o cuando el tablero repite uno
 // anterior, y dice desde cuándo y cada cuántas generaciones. Abajo, la terminal da la generación y
 // lo que cuesta cada una: el cálculo del CPU y el dibujo, aparte. Se dibuja en una imagen mientras
 // se ve la otra, y se cambia al empezar un cuadro: hasta 30 generaciones por segundo.
 // En la placa, el display cuenta las generaciones en decimal.
+//
+// El tamaño se escoge con ANCHO: 480, 384, 320, 240, 192, 160 o 128 células de ancho (1920 / ANCHO
+// es la escala); ALTO sale de él. Cada célula guarda en un byte si vive y su color, así que el
+// tablero ocupa ANCHO x ALTO bytes de los 128 KiB de dmem: con 480 x 254 casi los llena.
 #include "misiri.h"
 
-enum { ANCHO = 240, ALTO = 127, ESCALA = 8,              // 1920 x 1016 pixeles; abajo, 2 renglones de letras
-       MAXIMO = 5000, POR_DEFECTO = 382,                  // Con 382 queda oscilando desde la generación 927
-       NACE = 1, VIEJA = 63, RASTRO = 64, APAGADO = 71 }; // Los colores: 1 a 63 por edad, 64 a 71 el rastro
-typedef u8 Tablero[ALTO][ANCHO];
+enum { ANCHO = 240, ESCALA = 1920 / ANCHO, ALTO = (1080 - 64) / ESCALA,   // Abajo, 2 renglones de 16 x 32
+       MAXIMO = 5000, POR_DEFECTO = 382,     // Con 240 de ancho, 382 queda oscilando desde la generación 927
+       ANILLO = 64,                          // Las últimas huellas que se guardan: ve periodos de hasta 63
+       NACE = 1, VIEJA = 63, RASTRO = 64, APAGADO = 71 };   // Los colores: 1 a 63 por edad, 64 a 71 el rastro
+_Static_assert(1920 % ANCHO == 0 && ANCHO % 4 == 0 && ESCALA <= 15, "ANCHO: 1920 entre 1 a 15, y múltiplo de 4");
+_Static_assert(ANCHO * ALTO <= 122000, "El tablero no cabe en dmem");
 
-static Tablero t[2] __attribute__((aligned(4)));
-static Tablero color __attribute__((aligned(4)));        // Lo que se ve: el color de cada célula
-static u32 huella[MAXIMO + 1];                           // Un número por generación, para ver si se repite
-static u8 izq[ANCHO], der[ANCHO], arr[ALTO], aba[ALTO];
+static u8 cel[ALTO][ANCHO] __attribute__((aligned(4)));  // El color de cada célula: también es lo que se ve
+// Renglones de antes de cambiarlos
+static u8 r1[ANCHO] __attribute__((aligned(4))), r2[ANCHO] __attribute__((aligned(4))), primera[ANCHO] __attribute__((aligned(4)));
+static u8 suma[ANCHO + 2];                               // Vivas en cada columna de tres renglones, con las orillas
+static u8 vive[256];                                     // 1 si ese color es de una célula viva
+static u32 huella[ANILLO];                               // Un número por generación, para ver si se repite
 static u32 vivas, semilla;
 
-// La generación siguiente y su color; da un resumen del tablero nuevo
-static u32 generacion(Tablero antes, Tablero despues) {
+static void copiar(u8 *d, const u8 *s) { for (u32 k = 0; k < ANCHO / 4; k++) ((u32 *)d)[k] = ((const u32 *)s)[k]; }
+
+// La generación siguiente, en el mismo tablero: guarda cada renglón antes de cambiarlo, porque el de
+// abajo todavía lo necesita. Da un resumen del tablero nuevo
+static u32 generacion(void) {
     u32 h = 0;
+    u8 *arriba = r1, *aqui = r2;
+    copiar(primera, cel[0]);
+    copiar(arriba, cel[ALTO - 1]);
     vivas = 0;
     for (int f = 0; f < ALTO; f++) {
-        const u8 *arriba = antes[arr[f]], *aqui = antes[f], *abajo = antes[aba[f]];
-        u8 *nuevo = despues[f], *k = color[f];
+        u8 *fila = cel[f], *t;
+        const u8 *abajo = f == ALTO - 1 ? primera : cel[f + 1];
+        copiar(aqui, fila);
+        for (int c = 0; c < ANCHO; c++) suma[c + 1] = vive[arriba[c]] + vive[aqui[c]] + vive[abajo[c]];
+        suma[0] = suma[ANCHO]; suma[ANCHO + 1] = suma[1];
         for (int c = 0; c < ANCHO; c++) {
-            int i = izq[c], d = der[c];
-            int n = arriba[i] + arriba[c] + arriba[d] + aqui[i] + aqui[d] + abajo[i] + abajo[c] + abajo[d];
-            u32 v = n == 3 || (n == 2 && aqui[c]);
-            nuevo[c] = v; vivas += v; h = h * 33 + v;
-            if (v) k[c] = aqui[c] ? (k[c] < VIEJA ? k[c] + 1 : VIEJA) : NACE;
-            else if (aqui[c]) k[c] = RASTRO;
-            else if (k[c] >= RASTRO) k[c] = k[c] == APAGADO ? 0 : k[c] + 1;
+            u32 k = aqui[c], antes = vive[k], n = suma[c] + suma[c + 1] + suma[c + 2] - antes;
+            u32 v = n == 3 || (n == 2 && antes);
+            fila[c] = v ? (antes ? (k < VIEJA ? k + 1 : VIEJA) : NACE)
+                        : antes ? RASTRO : k >= RASTRO && k < APAGADO ? k + 1 : 0;
+            vivas += v; h = h * 33 + v;
         }
+        t = arriba; arriba = aqui; aqui = t;
     }
     return h;
 }
@@ -57,13 +73,12 @@ static void paleta(void) {
         u32 j = 0;
         while (edad[j + 1] < e) j++;
         GRAFICO_PALETA[e] = mezcla(tono[j], tono[j + 1], e - edad[j], edad[j + 1] - edad[j]);
+        vive[e] = 1;
     }
     for (u32 k = RASTRO; k <= APAGADO; k++) GRAFICO_PALETA[k] = mezcla(0x3070FF, 0, k - RASTRO + 1, APAGADO - RASTRO + 2);
 }
 
-static void limpiar(Tablero b) { u32 *w = (u32 *)b; for (u32 k = 0; k < sizeof(Tablero) / 4; k++) w[k] = 0; }
-
-static void dibujar(u32 p) { for (u32 y = 0; y < ALTO; y++) grafico_renglon(p, y, color[y], ANCHO); }
+static void dibujar(u32 p) { for (u32 y = 0; y < ALTO; y++) grafico_renglon(p, y, cel[y], ANCHO); }
 
 static u32 leer_num(void) {
     u32 n = 0;
@@ -72,31 +87,29 @@ static u32 leer_num(void) {
     return n;
 }
 
-static void planeador(Tablero b, int f, int c) {
-    b[f][c + 1] = b[f + 1][c + 2] = b[f + 2][c] = b[f + 2][c + 1] = b[f + 2][c + 2] = 1;
-}
+static void planeador(int f, int c) { cel[f][c + 1] = cel[f + 1][c + 2] = cel[f + 2][c] = cel[f + 2][c + 1] = cel[f + 2][c + 2] = NACE; }
+static void limpiar(void) { u32 *w = (u32 *)cel; for (u32 k = 0; k < sizeof cel / 4; k++) w[k] = 0; }
 
 int main(void) {
-    for (int k = 0; k < ANCHO; k++) { izq[k] = (k + ANCHO - 1) % ANCHO; der[k] = (k + 1) % ANCHO; }
-    for (int k = 0; k < ALTO; k++)  { arr[k] = (k + ALTO - 1) % ALTO;   aba[k] = (k + 1) % ALTO; }
-
-    // Primero, una revisión: un planeador avanza una casilla en diagonal cada 4 generaciones
-    planeador(t[0], 1, 1);
-    for (int g = 0; g < 4; g++) generacion(t[g % 2], t[(g + 1) % 2]);
-    limpiar(t[1]);
-    planeador(t[1], 2, 2);
-    for (int f = 0; f < ALTO; f++)
-        for (int c = 0; c < ANCHO; c++) COMPROBAR(t[0][f][c] == t[1][f][c]);
-    limpiar(t[0]); limpiar(t[1]); limpiar(color);
-
-    pantalla_formato(ANCHO / 2, 2, 1, 1);                // Abajo, opaca: 2 renglones de letras de 16 x 32
-    pantalla_lugar(0, ALTO * ESCALA);
     paleta();
+    // Primero, una revisión: un planeador avanza una casilla en diagonal cada 4 generaciones
+    planeador(1, 1);
+    for (int g = 0; g < 4; g++) generacion();
+    for (int f = 0; f < ALTO; f++)
+        for (int c = 0; c < ANCHO; c++) {
+            int va = (f == 2 && c == 3) || (f == 3 && c == 4) || (f == 4 && (c >= 2 && c <= 4));
+            COMPROBAR(vive[cel[f][c]] == va);
+        }
+    limpiar();
+
+    pantalla_formato(120, 2, 1, 1);                      // Abajo, opaca: 2 renglones de letras de 16 x 32
+    pantalla_lugar(0, 1080 - 64);
     grafico_esperar();
     dibujar(0); dibujar(1);                              // Las dos imágenes, en negro
     grafico_ver(0, ESCALA);
 
-    imprimir("Semilla? (Enter = 382) ");
+    imprimir("Juego de la vida de "); imprimir_num(ANCHO); imprimir_car('x'); imprimir_num(ALTO);
+    imprimir(". Semilla? (Enter = "); imprimir_num(POR_DEFECTO); imprimir(") ");
     semilla = leer_num();
     if (semilla == 0) semilla = POR_DEFECTO;
     imprimir_num(semilla);
@@ -105,7 +118,7 @@ int main(void) {
         for (int c = 0; c < ANCHO; c++) {
             x ^= x << 13; x ^= x >> 17; x ^= x << 5;
             u32 v = (x & 7) < 3;
-            t[0][f][c] = v; color[f][c] = v ? NACE : 0; vivas += v; h = h * 33 + v;
+            cel[f][c] = v ? NACE : 0; vivas += v; h = h * 33 + v;
         }
     huella[0] = h;
 
@@ -121,18 +134,21 @@ int main(void) {
         ultimo = ahora;
         DISPLAY = bcd(g);
         imprimir("\fSemilla "); imprimir_num(semilla); imprimir(", generacion "); imprimir_num(g);
-        imprimir(": "); imprimir_num(vivas); imprimir(" vivas\nCalculo (CPU): "); imprimir_num(c);
-        imprimir(" ciclos | dibujo: "); imprimir_num(d); imprimir(" ciclos");
+        imprimir(": "); imprimir_num(vivas); imprimir(" vivas de "); imprimir_num(ANCHO * ALTO);
+        imprimir("\nCalculo (CPU): "); imprimir_num(c); imprimir(" ciclos | dibujo: "); imprimir_num(d); imprimir(" ciclos");
         if (g) { imprimir(" | "); imprimir_num(50000000 / vuelta); imprimir(" generaciones por segundo"); }
         if (vivas == 0) break;
-        // shortcut: dos tableros con el mismo resumen se toman por iguales; para estar seguros, compararlos completos
-        for (u32 k = 0; k < g && desde < 0; k++) if (huella[k] == huella[g]) desde = k;
+        // shortcut: dos tableros con el mismo resumen se toman por iguales; para estar seguros, compararlos completos.
+        // Y solo se ven periodos de hasta ANILLO - 1; uno más largo llega a MAXIMO
+        for (u32 k = 1; k < ANILLO && k <= g && desde < 0; k++)
+            if (huella[(g - k) % ANILLO] == huella[g % ANILLO]) desde = g - k;
         if (desde >= 0 || g == MAXIMO) break;
         antes = leer_csr(mcycle);
-        huella[g + 1] = generacion(t[g % 2], t[(g + 1) % 2]);
+        h = generacion();
         c = leer_csr(mcycle) - antes;
         calculo += c;
         g++;
+        huella[g % ANILLO] = h;
     }
 
     imprimir_car('\f');
@@ -149,6 +165,6 @@ int main(void) {
         imprimir_num(calculo / g); imprimir(" ciclos ("); imprimir_tiempo(calculo / g); imprimir("), dibujo ");
         imprimir_num(dibujo / (g + 1)); imprimir(" ("); imprimir_tiempo(dibujo / (g + 1)); imprimir(")");
     }
-    COMPROBAR(semilla != POR_DEFECTO || (g == 929 && desde == 927 && vivas == 953));   // Lo que da la semilla 382
+    COMPROBAR(ANCHO != 240 || semilla != POR_DEFECTO || (g == 929 && desde == 927 && vivas == 953));   // Lo de la semilla 382
     return 0;
 }

@@ -1,12 +1,14 @@
 // raytracer: tres esferas (azul, verde y roja) sobre un piso de cuadros, con sombras, brillos y
-// reflejos, a color: 960 x 540 puntos (escala 2: toda la imagen de HDMI1), con la FPU (Zfinx). Se
-// ve mientras se dibuja. Cada punto sale de un color de la paleta, que aquí son 6 x 7 x 6 tonos de
+// reflejos, a color en toda la imagen de HDMI1 (por omisión, 960 x 540 puntos), con la FPU (Zfinx).
+// Se ve mientras se dibuja. Cada punto sale de un color de la paleta, que aquí son 6 x 7 x 6 tonos de
 // rojo, verde y azul; un tramado de 4 x 4 reparte la diferencia para que no se vean escalones.
 // Cuenta por separado los ciclos de cálculo (el núcleo trazando los rayos) y los de dibujo (el
 // núcleo escribiendo esos puntos en la imagen de la DDR3). La terminal queda abajo, en 3 renglones.
 #include "misiri.h"
 
-enum { ANCHO = 960, ALTO = 540, REBOTES = 3, N_ESF = 3 };
+enum { ANCHO = 960, REBOTES = 3, N_ESF = 3 };
+enum { ALTO = ANCHO * 9 / 16, ESCALA = 1920 / ANCHO };
+_Static_assert(1920 % ANCHO == 0 && ANCHO % 4 == 0 && ESCALA <= 15, "ANCHO: 1920 entre 1 a 15, y múltiplo de 4");
 
 typedef struct { float x, y, z; } Vec3;
 typedef struct { Vec3 centro; float radio, radio2; Vec3 color; float reflejo; } Esfera;
@@ -111,8 +113,9 @@ int main(void) {
     for (u32 k = 0; k < ANCHO / 4; k++) renglon[k] = 0;
     for (u32 y = 0; y < ALTO; y++) grafico_renglon(0, y, (const u8 *)renglon, ANCHO);
     u32 borrar = leer_csr(mcycle) - t0;
-    grafico_ver(0, 1920 / ANCHO);                    // Llena la pantalla: con ANCHO de 1920, 960, 640 o 480 y ALTO = ANCHO * 9 / 16
-    imprimir("Raytracer 960x540 a color: 3 esferas, sombras y reflejos\n");
+    grafico_ver(0, ESCALA);
+    imprimir("Raytracer "); imprimir_num(ANCHO); imprimir_car('x'); imprimir_num(ALTO);
+    imprimir(" a color: "); imprimir_num(N_ESF); imprimir(" esferas, sombras y reflejos\n");
 
     static const u8 BAYER[16] = { 0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5 };
     const Vec3 camara = { 0.0f, 0.55f, 0.0f };

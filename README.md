@@ -18,7 +18,7 @@ Ejecuta 78 instrucciones: enteros, multiplicación y división, punto flotante d
 
 1. Descarga `MISIRI.exe` de la [página de versiones](https://github.com/noescine/misiri-core/releases). Es para Windows y no se instala.
 2. Descarga un GCC para RISC-V: el menú *Ayuda* lleva a uno gratuito.
-3. Elige un programa en *Ejemplos*, o escribe el tuyo, y presiona **F5**: la aplicación lo compila y lo **simula** en la PC, y la consola dice qué avisó el compilador, qué imprimió el programa y cuántos ciclos tardaría en la placa. Lo que escribas bajo la consola le llega por la UART, y abajo se ven los LEDs y el display, como en la placa.
+3. Elige un programa en *Ejemplos*, o escribe el tuyo, y presiona **F5**: la aplicación lo compila y lo **simula** en la PC, y la consola dice qué avisó el compilador, qué imprimió el programa y cuántos ciclos tardaría en la placa. Lo que escribas bajo la consola le llega por la UART, y abajo se ven los LEDs y el display, como en la placa. Lo que dibuja en HDMI1 sale en la pestaña *Pantalla*, y con ella a la vista cada tecla le llega al programa al momento: `atrapa` es un juego mínimo para empezar el tuyo.
 4. Con la placa, **F8** le manda el programa por el USB de la UART en un par de segundos, y la pestaña *Placa* muestra lo que imprime. El menú *Placa* también pone el circuito (`.bit`) en la FPGA o en su flash, con el Vivado que tengas instalado; eso se hace una vez.
 
 ```c
@@ -47,8 +47,8 @@ La aplicación cuenta los mismos ciclos que el circuito. ¿Hiciste algo con MISI
 | Memoria | 16 KiB para el programa, 128 KiB para los datos y hasta 16 MiB de flash SPI (W25Q, aparte de la de configuración) |
 | Reloj máximo | 58.5 MHz; 59.1 sin punto flotante |
 | Tamaño | 4,935 LUT, el 24 % de la FPGA; 2,472 sin punto flotante |
-| Punto flotante | 33 veces más rápido que calcularlo con instrucciones de enteros, en el ejemplo `mandelbrot` |
-| Cálculo, a 50 MHz | 1,000 dígitos de π en 1.6 s y 3,000 en 13.9 s; una matriz de 64 × 64 por otra en 37 ms, a 7.1 ciclos por multiplicación con enteros o con flotantes (14 MFLOPS); un hash SHA-256 cada 5,206 ciclos; una generación del juego de la vida de 240 × 127 células en 25.7 ms, animada en HDMI1 a 29 por segundo; un plasma de 320 × 168 en 14 ms por cuadro, a 30 cuadros por segundo; un Mandelbrot de 960 × 540 a color en 2.48 s y un raytracer de tres esferas con sombras y reflejos en 8.0 s, que se dibujan en HDMI1 en 26 ms más. Son los ejemplos `pi`, `matrices`, `sha256`, `vida`, `video`, `fractal` y `raytracer` |
+| Punto flotante | 33 veces más rápido que calcularlo con instrucciones de enteros, en la prueba `mandelbrot` |
+| Cálculo, a 50 MHz | 1,000 dígitos de π en 1.6 s y 3,000 en 13.9 s; una matriz de 64 × 64 por otra en 37 ms, a 7.1 ciclos por multiplicación con enteros o con flotantes (14 MFLOPS); un hash SHA-256 cada 5,206 ciclos; una generación del juego de la vida de 240 × 127 células en 25.9 ms, animada en HDMI1 a 29 por segundo; un plasma de 320 × 169 en 14 ms por cuadro, a 30 cuadros por segundo; un Mandelbrot de 960 × 540 a color en 2.48 s y un raytracer de tres esferas con sombras y reflejos en 8.0 s, que se dibujan en HDMI1 en 26 ms más. Son los ejemplos `pi`, `matrices`, `sha256`, `vida`, `video`, `fractal` y `raytracer` |
 | Comprobado | En simulación, también con las pruebas que publica la organización de RISC-V, y en la placa AX7035B: arranca desde su flash, cuenta en los LEDs, escribe en el display, habla por la UART y recibe programas por ella; los ejemplos dan ahí los mismos ciclos que en `MISIRI.exe`. En el monitor, por HDMI1, se vieron la terminal y las imágenes de `fractal` y `raytracer`. El arranque desde la flash de J10, por ahora solo en simulación |
 
 El reloj y el tamaño son los que da Vivado, después del ruteo, para la FPGA de la placa Alinx AX7035B: una Artix-7 35T.

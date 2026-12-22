@@ -1,11 +1,15 @@
-// fractal: el conjunto de Mandelbrot a color, de 960 x 540 puntos (escala 2: toda la imagen de
-// HDMI1), con hasta 255 vueltas por punto en punto flotante (Zfinx). Se ve mientras se dibuja. Los
+// fractal: el conjunto de Mandelbrot a color en toda la imagen de HDMI1, por omisión de 960 x 540
+// puntos, con hasta 255 vueltas por punto en punto flotante (Zfinx). Se ve mientras se dibuja. Los
 // puntos del cardioide y del círculo grande, que nunca escapan, se reconocen sin dar vueltas.
 // Cuenta por separado los ciclos de cálculo (el núcleo decidiendo cada color) y los de dibujo (el
 // núcleo escribiendo esos puntos en la imagen de la DDR3). La terminal queda abajo, en 3 renglones.
+// El tamaño se escoge con ANCHO: 1920, 960, 640, 480, 384, 320... (1920 / ANCHO es la escala, de 1
+// a 15, y ANCHO tiene que ser múltiplo de 4); ALTO y la escala salen de él y la imagen llena HDMI1.
 #include "misiri.h"
 
-enum { ANCHO = 960, ALTO = 540, VUELTAS = 255 };
+enum { ANCHO = 960, VUELTAS = 255 };
+enum { ALTO = ANCHO * 9 / 16, ESCALA = 1920 / ANCHO };
+_Static_assert(1920 % ANCHO == 0 && ANCHO % 4 == 0 && ESCALA <= 15, "ANCHO: 1920 entre 1 a 15, y múltiplo de 4");
 
 static u32 renglon[ANCHO / 4];                       // Los puntos de un renglón, antes de dibujarlos
 
@@ -34,8 +38,9 @@ int main(void) {
     for (u32 k = 0; k < ANCHO / 4; k++) renglon[k] = 0;
     for (u32 y = 0; y < ALTO; y++) grafico_renglon(0, y, (const u8 *)renglon, ANCHO);
     u32 borrar = leer_csr(mcycle) - t0;
-    grafico_ver(0, 1920 / ANCHO);                    // Llena la pantalla: con ANCHO de 1920, 960, 640 o 480 y ALTO = ANCHO * 9 / 16
-    imprimir("Mandelbrot 960x540 a color, hasta 255 vueltas por punto\n");
+    grafico_ver(0, ESCALA);
+    imprimir("Mandelbrot "); imprimir_num(ANCHO); imprimir_car('x'); imprimir_num(ALTO);
+    imprimir(" a color, hasta "); imprimir_num(VUELTAS); imprimir(" vueltas por punto\n");
 
     // De -2.2 a 1.0 en x; el alto sale de la misma proporción, centrado en 0
     const float paso = 3.2f / ANCHO, x0 = -2.2f, y0 = -paso * (ALTO / 2);
