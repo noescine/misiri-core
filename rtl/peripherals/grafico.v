@@ -9,8 +9,9 @@
 // - Cada punto de la imagen es un byte: un color de la paleta. La imagen p empieza en p × 4 MiB y
 //   el punto (x, y) está en el byte y × 2048 + x: cada renglón ocupa 2048 bytes aunque use menos.
 // - escala: cada punto se ve de escala × escala pixeles, de 1 a 15; con 0 no hay imagen (negro).
-//   Con 1 la imagen es de 1920×1080; con 2, de 960×540; con 3, 640×360, y así. Cuando no cabe un
-//   punto entero, se ve cortado a la derecha o abajo.
+//   Con 1 la imagen es de 1920×1080; con 2, de 960×540; con 3, 640×360, y así. En el modo 1 de
+//   hdmi, de 1280×720, 640×360, 427×240... Cuando no cabe un punto entero, se ve cortado a la
+//   derecha o abajo.
 // - pagina es la imagen que se ve. escala y pagina se toman al empezar el borrado vertical: el
 //   cambio se ve en el siguiente cuadro completo, nunca a la mitad. mostrada dice cuál se ve.
 // - La paleta son 256 colores 0x00RRGGBB, que se escriben uno por uno. Al configurarse la FPGA es
@@ -21,6 +22,8 @@
 //   mitad libre de un búfer de dos renglones. Leer va antes que escribir; cada escritura es de 16
 //   bytes con máscara, uno solo de sus cuatro grupos de 4.
 // - Video (clk_pixel): a cada punto (x, y) que dibuja hdmi le da su color dos ciclos después.
+//   modo es el de hdmi en ese cuadro. Al cambiar, el primer renglón del cuadro nuevo se lee con
+//   el tamaño del anterior; el monitor tarda más que eso en volver a sincronizarse.
 // -----------------------------------------------------------------------------
 module grafico (
     input  wire         clk,
@@ -55,6 +58,7 @@ module grafico (
 
     input  wire         clk_pixel,
     input  wire         rst_pixel_n,
+    input  wire         modo,               // 0: 1920×1080 en 2200×1125; 1: 1280×720 en 1650×750
     input  wire [11:0]  x,
     input  wire [10:0]  y,
     output reg  [23:0]  color
@@ -100,13 +104,18 @@ module grafico (
 
     // =========================================================== Video (clk_pixel)
     // Palabras de 16 bytes que lee cada renglón: los puntos que caben, redondeados hacia arriba
-    function [6:0] palabras(input [3:0] e);
-        case (e)
-            4'd1: palabras = 7'd120;  4'd2: palabras = 7'd60;  4'd3: palabras = 7'd40;
-            4'd4: palabras = 7'd30;   4'd5: palabras = 7'd24;  4'd6: palabras = 7'd20;
-            4'd7: palabras = 7'd18;   4'd8: palabras = 7'd15;  4'd9: palabras = 7'd14;
-            4'd10: palabras = 7'd12;  4'd11: palabras = 7'd11; 4'd12: palabras = 7'd10;
-            4'd13: palabras = 7'd10;  4'd14: palabras = 7'd9;  4'd15: palabras = 7'd8;
+    function [6:0] palabras(input [3:0] e, input m);
+        case ({m, e})
+            5'd1: palabras = 7'd120;  5'd2: palabras = 7'd60;  5'd3: palabras = 7'd40;
+            5'd4: palabras = 7'd30;   5'd5: palabras = 7'd24;  5'd6: palabras = 7'd20;
+            5'd7: palabras = 7'd18;   5'd8: palabras = 7'd15;  5'd9: palabras = 7'd14;
+            5'd10: palabras = 7'd12;  5'd11: palabras = 7'd11; 5'd12: palabras = 7'd10;
+            5'd13: palabras = 7'd10;  5'd14: palabras = 7'd9;  5'd15: palabras = 7'd8;
+            5'd17: palabras = 7'd80;  5'd18: palabras = 7'd40; 5'd19: palabras = 7'd27;
+            5'd20: palabras = 7'd20;  5'd21: palabras = 7'd16; 5'd22: palabras = 7'd14;
+            5'd23: palabras = 7'd12;  5'd24: palabras = 7'd10; 5'd25: palabras = 7'd9;
+            5'd26: palabras = 7'd8;   5'd27: palabras = 7'd8;  5'd28: palabras = 7'd7;
+            5'd29: palabras = 7'd7;   5'd30: palabras = 7'd6;  5'd31: palabras = 7'd6;
             default: palabras = 7'd0;
         endcase
     endfunction
@@ -120,7 +129,10 @@ module grafico (
     reg  [10:0] r_pedido;
     reg  [10:0] px;                         // Punto de la imagen en x, y cuántos pixeles lleva
     reg  [3:0]  h;
-    wire [10:0] linea = (y == 11'd1124) ? 11'd0 : y + 11'd1;   // La que empieza después de esta
+    wire        x_fin = x == (modo ? 12'd1649 : 12'd2199);
+    wire [10:0] y_fin = modo ? 11'd749 : 11'd1124;
+    wire [10:0] alto  = modo ? 11'd720 : 11'd1080;
+    wire [10:0] linea = (y == y_fin) ? 11'd0 : y + 11'd1;     // La que empieza después de esta
     always @(posedge clk_pixel) begin
         escala_1 <= escala;
         pagina_1 <= pagina;
@@ -133,20 +145,20 @@ module grafico (
             r_act <= 11'd0;
             v_sig <= 4'd0;
         end else begin
-            if (x == 12'd0 && y == 11'd1080) begin
+            if (x == 12'd0 && y == alto) begin
                 e   <= escala_1;
                 ver <= pagina_1;
             end
             // Al final de cada línea se decide qué renglón de la imagen va en la que sigue, y se
             // pide el de la otra si cambia
-            if (x == 12'd2199) begin
+            if (x_fin) begin
                 r_act <= r_sig;
-                if (linea == 11'd1124) begin                  // La que sigue a la siguiente es la 0
+                if (linea == y_fin) begin                     // La que sigue a la siguiente es la 0
                     r_sig <= 11'd0;
                     v_sig <= 4'd0;
                     pide  <= ~pide;
                     r_pedido <= 11'd0;
-                end else if (linea < 11'd1079) begin
+                end else if (linea < alto - 11'd1) begin
                     if (v_sig + 4'd1 >= e) begin
                         r_sig <= r_sig + 11'd1;
                         v_sig <= 4'd0;
@@ -158,7 +170,7 @@ module grafico (
                 end
             end
         end
-        if (x == 12'd2199) begin
+        if (x_fin) begin
             px <= 11'd0;
             h  <= 4'd0;
         end else if (h + 4'd1 >= e) begin
@@ -204,7 +216,7 @@ module grafico (
             p_leer <= 5'd0;
         end else begin
             if (pide_u[2] != pide_u[1]) begin
-                pedir   <= calibrada ? palabras(e) : 7'd0;
+                pedir   <= calibrada ? palabras(e, modo) : 7'd0;
                 k_pide  <= 7'd0;
                 k_llega <= 7'd0;
                 r_leer  <= r_pedido;

@@ -12,7 +12,7 @@
 
 enum { ANCHO = 320, ESCALA = 1920 / ANCHO, ALTO = (1080 - 64) / ESCALA,   // Abajo, 2 renglones de letras
        CUADROS = 90,                                        // 90 cuadros: 3 s a 30 por segundo
-       CUADRO = 1667368,                                    // Ciclos de 50 MHz en un cuadro de la pantalla
+       CUADRO = 1800758,                                    // Ciclos de 54 MHz en un cuadro de 1920x1080 a 30 Hz
        FONDO = 254, BLANCO = 255 };
 _Static_assert(1920 % ANCHO == 0 && ANCHO % 4 == 0 && ESCALA <= 15 && ANCHO > 16, "ANCHO: 1920 entre 1 a 15, y múltiplo de 4");
 _Static_assert(ANCHO * ALTO <= 122000, "El cuadro no cabe en dmem");
@@ -121,7 +121,7 @@ int main(void) {
             grafico_ver(t & 1, ESCALA);                     // Se ve al empezar el cuadro siguiente
             if (t == 1) primero = leer_csr(mcycle);         // El 0 puede no esperar: su imagen quizá ya se veía
         }
-        cuadros_s[e] = 500000000u / ((leer_csr(mcycle) - primero) / (CUADROS - 2));   // En décimas
+        cuadros_s[e] = FRECUENCIA * 10u / ((leer_csr(mcycle) - primero) / (CUADROS - 2));   // En décimas
         calculo[e] /= CUADROS; dibujo[e] /= CUADROS; marca[e] = huella();
     }
 

@@ -7,7 +7,7 @@
 // byte en `ultimo`. La cola guarda 16 bytes en orden y descarta los que lleguen con ella llena.
 // -----------------------------------------------------------------------------
 module tb_uart;
-    localparam BIT = 54;                      // 921600 baudios a 50 MHz
+    localparam BIT = 59;                      // 921600 baudios a 54 MHz
     reg        clk = 0, rst_n = 0;
     reg        enviar = 0, leido = 0, a_mano = 0, rx_mano = 1;
     reg  [7:0] dato_tx = 0;

@@ -1,7 +1,7 @@
 `timescale 1ns / 1ps
 
 // -----------------------------------------------------------------------------
-// tb_hdmi: la salida HDMI de 1920×1080 a 30 Hz.
+// tb_hdmi: la salida HDMI, de 1920×1080 a 30 Hz o de 1280×720 a 60 Hz.
 // - tmds solo, con bytes, sincronías y huecos al azar: cada símbolo se decodifica y da lo que
 //   entró, y la disparidad de lo transmitido (unos menos ceros) nunca pasa de 8.
 // - hdmi, con una pantalla de prueba que tiene todas las letras: desde que empieza una sincronía
@@ -10,6 +10,8 @@
 //   renglón de su letra en la fuente. Donde no hay punto de letra se ve el fondo, que aquí es un
 //   color distinto en cada punto, o negro si la terminal es opaca. Dos cuadros, con formatos y
 //   lugares distintos: letras de 8×16 y opaca, y de 32×64, saliéndose de la imagen. De la fuente se revisan la A, el espacio y el recuadro.
+//   Después, en el modo 1, un cuadro de 1650×750 con su imagen de 1280×720 y sus sincronías, y otra
+//   vez uno del modo 0. El modo pedido se pide a media línea, y solo cambia entre cuadros.
 // - serializador, leyendo las líneas como un monitor: el reloj de TMDS sale 1111100000, el bit 0
 //   de cada símbolo primero, y llega lo que entró. Los modelos de OSERDESE2 son lentos: por eso
 //   el cuadro se revisa antes de serializar, y aquí bastan 2,000 símbolos.
@@ -85,7 +87,8 @@ module tb_hdmi;
     endtask
 
     // ---- hdmi: un símbolo por canal y por ciclo de píxel
-    reg        clk_pixel = 0, clk_serial = 0, rst_video = 0, serie = 0;
+    reg        clk_pixel = 0, clk_serial = 0, rst_video = 0, serie = 0, modo_pedido = 0;
+    wire       modo;
     wire [9:0] azul, verde, rojo;
     always #20 clk_pixel = ~clk_pixel;
     // 5 veces clk_pixel, en fase. Solo corre en la prueba del serializador: los modelos de
@@ -113,7 +116,8 @@ module tb_hdmi;
     wire [10:0] py;
     reg  [23:0] fondo_1 = 0, fondo = 0;
     always @(posedge clk_pixel) begin fondo_1 <= color_de(px, py); fondo <= fondo_1; end
-    hdmi u_hdmi (.clk_pixel(clk_pixel), .rst_n(rst_video), .columnas(columnas), .renglones(renglones),
+    hdmi u_hdmi (.clk_pixel(clk_pixel), .rst_n(rst_video), .modo_pedido(modo_pedido), .modo(modo),
+                 .columnas(columnas), .renglones(renglones),
                  .tamano(tamano), .opaca(opaca), .x0(x0), .y0(y0), .renglon(renglon), .columna(columna),
                  .letra(letra), .x(px), .y(py), .fondo(fondo), .azul(azul), .verde(verde), .rojo(rojo));
 
@@ -134,15 +138,27 @@ module tb_hdmi;
         end
     endtask
 
-    task automatic probar_hdmi(int cols, int rens, int t, bit opa, int x, int y);
+    // El modo cambia solo al empezar un cuadro
+    reg modo_antes = 0;
+    always @(posedge clk_pixel) begin
+        if (rst_video && modo !== modo_antes) revisar(px == 0 && py == 0, $sformatf("el modo cambió en (%0d, %0d)", px, py));
+        modo_antes <= modo;
+    end
+
+    task automatic probar_hdmi(int cols, int rens, int t, bit opa, int x, int y, bit m = 0);
         bit       de[3], hs, vs, antes_vs = 1;        // Hasta que suba: puede empezar a media sincronía
         bit [1:0] c[3];
         bit [7:0] d[3];
         bit [9:0] canal[3];
+        // 1920×1080 en 2200×1125 o 1280×720 en 1650×750; sincronías desde 2008 y 1084 o 1390 y 725
+        int ancho = m ? 1280 : 1920, alto = m ? 720 : 1080, total_x = m ? 1650 : 2200, total_y = m ? 750 : 1125;
+        int hs0 = m ? 1390 : 2008, hs1 = m ? 1430 : 2052, vs0 = m ? 725 : 1084, vs1 = m ? 730 : 1089;
         columnas = cols; renglones = rens; tamano = t; opaca = opa; x0 = x; y0 = y;
-        repeat (5) @(negedge clk_pixel);
+        repeat (1000) @(negedge clk_pixel);            // A media línea
+        modo_pedido = m;
         rst_video = 1;
-        // Hasta que empiece una sincronía vertical: es la línea 1084, columna 0
+        while (modo !== m) @(negedge clk_pixel);
+        // Hasta que empiece una sincronía vertical: es la línea vs0, columna 0
         for (int k = 0; ; k++) begin
             @(negedge clk_pixel);
             decodificar(azul, de[0], c[0], d[0]);
@@ -151,9 +167,9 @@ module tb_hdmi;
             antes_vs = vs;
             if (k > 3000000) begin revisar(0, "no hay sincronía vertical"); return; end
         end
-        for (int n = 0; n < 2200 * 1125; n++) begin
-            int x = n % 2200, y = (n / 2200 + 1084) % 1125;
-            bit e_de = x < 1920 && y < 1080;
+        for (int n = 0; n < total_x * total_y; n++) begin
+            int x = n % total_x, y = (n / total_x + vs0) % total_y;
+            bit e_de = x < ancho && y < alto;
             if (n > 0) @(negedge clk_pixel);
             canal = '{azul, verde, rojo};
             for (int i = 0; i < 3; i++) decodificar(canal[i], de[i], c[i], d[i]);
@@ -164,13 +180,13 @@ module tb_hdmi;
                         $sformatf("(%0d, %0d): %h en vez de %h", x, y, {d[2], d[1], d[0]}, patron(x, y)));
             end else begin
                 hs = c[0][0]; vs = c[0][1];
-                revisar(hs == (x >= 2008 && x < 2052), $sformatf("(%0d, %0d): hsync en %b", x, y, hs));
-                revisar(vs == (y >= 1084 && y < 1089), $sformatf("(%0d, %0d): vsync en %b", x, y, vs));
+                revisar(hs == (x >= hs0 && x < hs1), $sformatf("(%0d, %0d): hsync en %b", x, y, hs));
+                revisar(vs == (y >= vs0 && y < vs1), $sformatf("(%0d, %0d): vsync en %b", x, y, vs));
                 revisar(c[1] == 0 && c[2] == 0, $sformatf("(%0d, %0d): control de verde y rojo en %b %b", x, y, c[1], c[2]));
             end
         end
-        $display("hdmi: un cuadro de 2200×1125 revisado, con %0d × %0d letras de %0d×%0d desde (%0d, %0d)%s",
-                 cols, rens, 8 << t, 16 << t, x, y, opa ? ", opaca" : "");
+        $display("hdmi: un cuadro de %0d×%0d revisado, con %0d × %0d letras de %0d×%0d desde (%0d, %0d)%s",
+                 total_x, total_y, cols, rens, 8 << t, 16 << t, x, y, opa ? ", opaca" : "");
     endtask
 
     // ---- serializador: dos, como en la placa, uno con el reloj de TMDS y otro con símbolos al
@@ -222,6 +238,9 @@ module tb_hdmi;
         probar_serializador();
         probar_hdmi(100, 40, 0, 1, 333, 101);
         probar_hdmi(50, 15, 2, 0, 1700, 900);           // Se sale por la derecha y por abajo
+        probar_hdmi(80, 2, 1, 0, 0, 656, 1);            // 720p60, con la terminal de dos renglones abajo
+        probar_hdmi(40, 10, 1, 1, 1200, 600, 1);        // Se sale de los 1280×720
+        probar_hdmi(100, 40, 0, 1, 333, 101);           // Y de vuelta a 1080p30
         if (malos == 0) $display("RESULTADO: OK");
         else            $display("RESULTADO: FALLA (%0d)", malos);
         $finish;

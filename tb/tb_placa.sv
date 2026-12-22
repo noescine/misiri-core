@@ -15,7 +15,7 @@
 // -----------------------------------------------------------------------------
 
 module tb_placa;
-    localparam BIT = 54;                      // 921600 baudios a 50 MHz
+    localparam BIT = 59;                      // 921600 baudios a 54 MHz
     reg        clk = 0, rst_n = 1, uart_rx = 1;
     wire       uart_tx;
     string     texto = "";                    // Lo que ha salido por la UART
@@ -26,10 +26,16 @@ module tb_placa;
     wire       tmds_clk_p, tmds_clk_n, hdmi_out_en;
     wire [2:0] tmds_p, tmds_n;
     int        malos = 0;
-    always #10 clk = ~clk;
+    always #9.2593 clk = ~clk;                // 54 MHz
     // El video lo prueba tb_hdmi. Aquí el MMCM se queda en reset, y el video también: los
     // modelos del MMCM y de OSERDESE2 hacían la simulación veinte veces más lenta
     initial force dut.u_mmcm.RST = 1'b1;
+    // El MMCM del núcleo también: su reloj de 54 MHz lo da el testbench, estable desde el principio
+    initial begin
+        force dut.u_reloj.RST = 1'b1;
+        force dut.clk = clk;
+        force dut.reloj_listo = 1'b1;
+    end
     // Lo mismo con el PLL de la DDR3: sus 200 MHz los da el testbench
     reg clk_200 = 0;
     always #2.5 clk_200 = ~clk_200;

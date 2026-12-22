@@ -10,6 +10,7 @@
 //    cabe en imem o si la suma no cuadra, termina sin tocar imem, y corre el programa del .bit.
 // 2. Segunda pasada: la lee otra vez y le da cada byte al cargador, que la escribe en imem.
 // Al terminar deja la flash sin seleccionar y entonces sube listo: hasta ahí, el núcleo no corre.
+// No empieza hasta que empieza vale 1: el reloj de la placa sale de un MMCM y antes de eso no es estable.
 // Sin flash, miso se lee en 1 (pull-up en el XDC): la marca no está.
 //
 // SPI modo 0, con sck a la mitad de clk y una sola orden 03h desde la dirección 0 por pasada.
@@ -19,6 +20,7 @@ module arranque #(
     parameter WORDS = 8192                   // Palabras de imem
 )(
     input  wire       clk,
+    input  wire       empieza,               // 1: el reloj ya es estable
     output reg        listo,                 // Terminó: los pines de la flash y el núcleo, libres
     output reg        llego,                 // Un byte para el cargador
     output reg  [7:0] dato,
@@ -48,7 +50,7 @@ module arranque #(
     wire [$clog2(8 * BYTES + 32):0] j = (b >> 3) - 4;   // Número de byte de la trama
     assign mosi = sale[31];
 
-    always @(posedge clk) begin
+    always @(posedge clk) if (empieza) begin
         llego <= 1'b0;
         case (estado)
             PAUSA: begin

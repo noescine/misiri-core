@@ -127,8 +127,9 @@ static class Compilador
         return r;
     }
 
-    public static uint[] LeerHex(string ruta)
+    public static uint[] LeerHex(string ruta) { return Palabras(File.ReadAllText(ruta)); }
+    public static uint[] Palabras(string hex)
     {
-        return File.ReadAllLines(ruta).Where(l => l.Trim() != "").Select(l => Convert.ToUInt32(l.Trim(), 16)).ToArray();
+        return hex.Split('\n').Where(l => l.Trim() != "").Select(l => Convert.ToUInt32(l.Trim(), 16)).ToArray();
     }
 }

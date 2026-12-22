@@ -8,12 +8,13 @@
 //   lugar de placa.hex;
 // - con la suma mal, con un tamaño que no cabe y vacía: imem no se toca y corre placa.hex.
 // En las cuatro, el núcleo sigue detenido hasta que la flash queda sin seleccionar, y el botón de
-// reset no repite el arranque.
+// reset no repite el arranque. El MMCM del núcleo tarda 200 ciclos en dar su reloj estable: antes,
+// ni el arranque toca la flash ni el núcleo corre.
 // -----------------------------------------------------------------------------
 
 // Una placa con su flash, y lo que sale por su UART
 module banco #(parameter int CASO = 0);
-    localparam BIT = 54;
+    localparam BIT = 59;
     reg        clk = 0, rst_n = 1;
     wire       uart_tx, cs_n, sck, mosi, miso, qspi_cs_n;
     wire [3:0] led_n;
@@ -22,7 +23,7 @@ module banco #(parameter int CASO = 0);
     wire [15:0] dq;                               // La DDR3 no se usa aquí: sus pines quedan sueltos
     wire [1:0] dqs_n, dqs_p;
     string     texto = "";
-    always #10 clk = ~clk;
+    always #9.2593 clk = ~clk;               // 54 MHz
 
     ax7035b_top #(.IMEM_FILE("../../sw/hex/placa.hex")) dut (
         .clk_50m(clk), .rst_n(rst_n), .led_n(led_n), .seg_n(seg_n), .sel_n(sel_n),
@@ -34,6 +35,15 @@ module banco #(parameter int CASO = 0);
         .ddr3_dm(), .ddr3_odt()
     );
     initial force dut.u_mmcm.RST = 1'b1;          // Sin video, como en tb_placa
+    initial begin                                  // y con el reloj del núcleo del testbench
+        force dut.u_reloj.RST = 1'b1;
+        force dut.clk = clk;
+        force dut.reloj_listo = 1'b0;
+        repeat (200) @(posedge clk);
+        force dut.reloj_listo = 1'b1;
+    end
+    int antes = 0;                                 // Ciclos en que algo corrió sin el reloj estable
+    always @(posedge clk) if (!dut.encendido && (cs_n !== 1 || dut.u_soc.rst_n)) antes++;
     pullup (miso);                                // Como en el XDC: sin flash se lee 0xFF
     w25q chip (.sck(sck), .cs_n(cs_n), .mosi(mosi), .miso(miso));
 
@@ -104,6 +114,8 @@ module tb_arranque;
 
         revisar(bien.malos + suma_mal.malos + grande.malos + vacia.malos == 0,
                 "el núcleo corrió con la flash seleccionada, o se tocó la QSPI de configuración");
+        revisar(bien.antes + suma_mal.antes + grande.antes + vacia.antes == 0,
+                "el arranque o el núcleo corrieron antes de que el reloj fuera estable");
         revisar(bien.chip.faltas + vacia.chip.faltas == 0, $sformatf("la flash vio faltas: %s", bien.chip.falta));
         if (malos == 0) $display("RESULTADO: OK");
         else            $display("RESULTADO: FALLA (%0d)", malos);

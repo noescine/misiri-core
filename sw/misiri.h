@@ -11,6 +11,9 @@ typedef short              s16;
 typedef int                s32;
 typedef long long          s64;
 
+// ---- El reloj del núcleo en la placa: ciclos por segundo
+#define FRECUENCIA 54000000
+
 // ---- Aparatos del bus externo. Los cuatro primeros los simula tb/tb_programas.sv
 #define CONSOLA (*(volatile u32 *)0x20000000)   // Escribir: imprime un carácter (en la placa, por la UART y en HDMI1)
 #define FIN     (*(volatile u32 *)0x20000004)   // Escribir: termina el programa; 0 = todo bien
@@ -21,7 +24,8 @@ typedef long long          s64;
 #define UART_ESTADO (*(volatile u32 *)0x20000018) // En la placa: bit 0, la UART o la terminal ocupadas; bit 1, hay bytes por leer
 #define UART_DATO   (*(volatile u32 *)0x2000001C) // En la placa: leer saca el más viejo de una cola de 16
 
-// ---- HDMI1 en la placa: 1920x1080 a 30 Hz. Atrás, una imagen en la DDR3; encima, la terminal de texto
+// ---- HDMI1 en la placa: 1920x1080 a 30 Hz o 1280x720 a 60. Atrás, una imagen en la DDR3; encima, la terminal de texto
+#define VIDEO_MODO       (*(volatile u32 *)0x20000038) // 0: 1920x1080 a 30 Hz; 1: 1280x720 a 60, con sw. Leído, el que ya se ve
 #define PANTALLA         (*(volatile u32 *)0x20000020) // Escribir pone un carácter solo en la terminal; bit 0, ocupada
 #define PANTALLA_CURSOR  (*(volatile u32 *)0x20000024) // fila << 8 | columna, con sw
 #define PANTALLA_FORMATO (*(volatile u32 *)0x20000030) // columnas | renglones << 8 | tamaño << 16 | opaca << 20; la borra
@@ -35,6 +39,7 @@ void pantalla_formato(u32 columnas, u32 renglones, u32 tamano, u32 opaca); // 1-
 void pantalla_lugar(u32 x, u32 y);
 void grafico_esperar(void);                           // Hasta que la DDR3 esté lista (al encender tarda unos ms)
 void grafico_ver(u32 pagina, u32 escala);             // Escoge la imagen y espera a que se vea
+void video_modo(u32 modo);                            // 0 o 1 (VIDEO_MODO), y espera a que se vea
 void grafico_renglon(u32 pagina, u32 y, const u8 *puntos, u32 n); // n puntos (múltiplo de 4) desde x = 0
 
 // ---- Temporizador: una interrupción en la línea 0 cada PERIODO ciclos; 0 lo detiene
@@ -68,7 +73,7 @@ char leer_car(void);                                  // Espera a que llegue un 
 void imprimir(const char *texto);
 void imprimir_num(u32 n);
 void imprimir_hex(u32 n);
-void imprimir_tiempo(u32 ciclos);                     // Lo que tardan a 50 MHz: 879006 da "17.58 ms"
+void imprimir_tiempo(u32 ciclos);                     // Lo que tardan en la placa: 879006 da "16.27 ms"
 u32  bcd(u32 n);                                      // n en decimal para DISPLAY: 1234 da 0x1234; seis cifras
 
 #endif
