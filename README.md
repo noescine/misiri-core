@@ -7,7 +7,7 @@ Ejecuta 78 instrucciones: enteros, multiplicación y división, punto flotante d
 | | |
 |---|---|
 | 🚀 **[MISIRI.exe](https://github.com/noescine/misiri-core/releases)** | Para escribir un programa, correrlo en la PC sin Vivado ni placa, y mandarlo a la placa |
-| 📘 **[Manual del programador](docs/MANUAL_DEL_PROGRAMADOR.pdf)** | Del primer programa a la placa, con recetas para copiar |
+| 📘 **[Manual del programador](docs/MANUAL_DEL_PROGRAMADOR.pdf)** | El kit para hacer programas, apps y juegos: la API con el costo en ciclos de cada función, cinco formas de organizar un programa, HDMI1 a 1080p y 720p, una app paso a paso y recetas |
 | 📄 **[Documento de arquitectura (PDF)](docs/arquitectura/arquitectura.pdf)** | Cada módulo por dentro, el recorrido de los datos paso a paso, las 78 instrucciones y el porqué del diseño |
 
 ---
