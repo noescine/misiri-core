@@ -115,6 +115,12 @@ class Ventana : Form
         }
         mEjemplos.DropDownItems.Add(new ToolStripSeparator());
         mEjemplos.DropDownItems.Add(mPruebas);
+        // Los programas del usuario, de su carpeta: no van dentro de MISIRI.exe ni al repositorio
+        var mMios = new ToolStripMenuItem("&Mis programas");
+        mMios.DropDownItems.Add("...");                  // Sin uno, el submenú no se abre
+        mMios.DropDownOpening += delegate { ListarMios(mMios); };
+        quietos.Add(mMios);
+        mEjemplos.DropDownItems.Add(mMios);
         Opcion(mAyuda, "&Manual del programador", Keys.F1, delegate { Web(MANUAL); });
         Opcion(mAyuda, "Descargar un &compilador", Keys.None, delegate { Web(Compilador.Descarga); });
 
@@ -203,6 +209,22 @@ class Ventana : Form
         if (!Soltar()) return;
         using (var d = new OpenFileDialog { Filter = "Programas (*.c;*.S)|*.c;*.s|Todos|*.*" })
             if (d.ShowDialog(this) == DialogResult.OK) Leer(d.FileName);
+    }
+    static readonly string MIOS = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments), "MISIRI");
+    void ListarMios(ToolStripMenuItem m)                 // Cada vez que se abre: así sale lo recién guardado
+    {
+        m.DropDownItems.Clear();
+        string[] mios = new string[0];
+        try { if (Directory.Exists(MIOS)) mios = Directory.GetFiles(MIOS).Where(f => { string x = Path.GetExtension(f).ToLower(); return x == ".c" || x == ".s"; }).OrderBy(f => f).ToArray(); }
+        catch (Exception e) { if (!(e is IOException || e is UnauthorizedAccessException)) throw; Error(e.Message); }
+        foreach (string f in mios) { string ruta = f; m.DropDownItems.Add(Path.GetFileName(f), null, delegate { if (Soltar()) Leer(ruta); }); }
+        if (mios.Length == 0) m.DropDownItems.Add(new ToolStripMenuItem("Guarda aquí tus programas .c y .S") { Enabled = false });
+        m.DropDownItems.Add(new ToolStripSeparator());
+        m.DropDownItems.Add("Abrir la carpeta " + MIOS, null, delegate
+        {
+            try { Directory.CreateDirectory(MIOS); Web(MIOS); }
+            catch (Exception e) { if (!(e is IOException || e is UnauthorizedAccessException)) throw; Error(e.Message); }
+        });
     }
     void Leer(string ruta)
     {
