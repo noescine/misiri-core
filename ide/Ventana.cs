@@ -105,7 +105,7 @@ class Ventana : Form
         Opcion(mPlaca, "Elegir &Vivado...", Keys.None, delegate { ElegirVivado(); });
 
         // Las pruebas revisan el núcleo con COMPROBAR; lo demás es para ver qué hace MISIRI
-        string[] pruebas = { "enteros", "flash", "flotantes", "funciones", "interrupciones", "memoria", "tiempos", "trampas" };
+        string[] pruebas = { "enteros", "flash", "flotantes", "funciones", "interrupciones", "mandelbrot", "memoria", "tiempos", "trampas" };
         var mPruebas = new ToolStripMenuItem("&Pruebas del núcleo");
         foreach (string n in Compilador.Ejemplos())
         {
@@ -125,7 +125,7 @@ class Ventana : Form
         quietos.Add(Boton(barra, "Cargar en la placa  F8", delegate { CargarPrograma(); }));
 
         consola.DoubleClick += delegate { IrAlError(); };
-        entrada.HandleCreated += delegate { SendMessage(entrada.Handle, 0x1501, (IntPtr)1, "Lo que escribas aquí le llega al programa simulado por la UART al dar Enter"); };
+        entrada.HandleCreated += delegate { SendMessage(entrada.Handle, 0x1501, (IntPtr)1, "Lo que escribas aquí le llega al programa simulado por la UART al dar Enter; con la pestaña Pantalla a la vista, cada tecla"); };
         entrada.KeyDown += (s, e) =>
         {
             if (e.KeyCode != Keys.Enter) return;
@@ -136,6 +136,15 @@ class Ventana : Form
         var pConsola = new Panel { Dock = DockStyle.Fill };
         pConsola.Controls.Add(consola); pConsola.Controls.Add(entrada);    // El primero llena lo que deja el otro
         Pestana("Consola", pConsola); Pestana("Pantalla", pantalla).BackColor = Color.Black;
+        pestanas.SelectedIndexChanged += delegate { MostrarPantalla(); };
+        // Con la pantalla a la vista, cada tecla le llega al programa simulado al momento: así se juega
+        KeyPreview = true;
+        KeyPress += (s, e) =>
+        {
+            if (!pantalla.Visible || hilo == null || !hilo.IsAlive) return;
+            maquina.Mandar(Encoding.GetEncoding(28591).GetBytes(e.KeyChar == '\r' ? "\r\n" : e.KeyChar.ToString()));
+            e.Handled = true;
+        };
         Pestana("Registros", registros); Pestana("Instrucciones", listado);
         pPlaca = Pestana("Placa", MonitorSerie());
 
@@ -230,22 +239,34 @@ class Ventana : Form
         var arriba = new FlowLayoutPanel { Dock = DockStyle.Top, AutoSize = true, WrapContents = false, Padding = new Padding(0, 0, 0, 4) };
         arriba.Controls.Add(new Label { Text = "Puerto serie:", AutoSize = true, Margin = new Padding(0, 7, 4, 0) });
         arriba.Controls.Add(puertos); arriba.Controls.Add(conectar);
-        arriba.Controls.Add(new Label { Text = "921600 8N1. Lo que escribas abajo se manda al dar Enter.", AutoSize = true,
-                                        ForeColor = Color.Gray, Margin = new Padding(8, 7, 0, 0) });
+        var alMomento = new CheckBox { Text = "Cada tecla al momento", AutoSize = true, Margin = new Padding(8, 5, 0, 0) };
+        arriba.Controls.Add(alMomento);
+        arriba.Controls.Add(new Label { Text = "921600 8N1. Lo que escribas abajo se manda al dar Enter, o cada tecla con la casilla (para juegos).",
+                                        AutoSize = true, ForeColor = Color.Gray, Margin = new Padding(8, 7, 0, 0) });
         puertos.DropDown += delegate { ListarPuertos(); };
         conectar.Click += delegate { if (serie == null) Conectar(); else Desconectar(); };
         enviar.KeyDown += (s, e) =>
         {
-            if (e.KeyCode != Keys.Enter) return;
+            if (e.KeyCode != Keys.Enter || alMomento.Checked) return;
             e.SuppressKeyPress = true;
-            if (cargando || (serie == null && !Conectar())) return;
-            try { serie.Write(enviar.Text + "\r\n"); enviar.Clear(); }
-            catch (Exception x) { if (!(x is IOException || x is InvalidOperationException || x is TimeoutException)) throw; Desconectar(); Error(x.Message); }
+            if (AlaPlaca(enviar.Text + "\r\n")) enviar.Clear();
+        };
+        enviar.KeyPress += (s, e) =>
+        {
+            if (!alMomento.Checked) return;
+            e.Handled = true;
+            AlaPlaca(e.KeyChar == '\r' ? "\r\n" : e.KeyChar.ToString());
         };
         ListarPuertos();
         var panel = new Panel { Dock = DockStyle.Fill };
         panel.Controls.Add(monitor); panel.Controls.Add(enviar); panel.Controls.Add(arriba);    // El primero llena lo que dejan los otros
         return panel;
+    }
+    bool AlaPlaca(string texto)
+    {
+        if (cargando || (serie == null && !Conectar())) return false;
+        try { serie.Write(texto); return true; }
+        catch (Exception x) { if (!(x is IOException || x is InvalidOperationException || x is TimeoutException)) throw; Desconectar(); Error(x.Message); return false; }
     }
     void ListarPuertos()
     {
@@ -498,7 +519,8 @@ class Ventana : Form
         Decir("SIMULACIÓN en la PC, no en la placa: cuenta los mismos ciclos que el circuito");
         inicio = consola.TextLength;
         detener = false;
-        hilo = new Thread(delegate() { while (!detener && !maquina.Termino) for (int k = 0; k < 10000 && !maquina.Termino; k++) maquina.Ciclo(); }) { IsBackground = true };
+        hilo = new Thread(delegate() { while (!detener && !maquina.Termino) for (int k = 0; k < 10000 && !maquina.Termino; k++) maquina.Ciclo(); })
+            { IsBackground = true, Priority = ThreadPriority.BelowNormal };   // La ventana primero, aunque la PC esté ocupada
         Corriendo(true);
         hilo.Start();
     }
@@ -533,20 +555,22 @@ class Ventana : Form
         estado.Text = (!acabo ? "Simulando: " : !maquina.Termino ? "Simulación detenida: " : maquina.Resultado == 0 ? "Simulación: terminó bien; " :
                        "Simulación: " + Final(maquina.Resultado) + "; ") + cuenta;
         luces.Text = maquina.Placa();
-        if (maquina.PantallaCambios != pantallaVista)
-        {
-            pantallaVista = maquina.PantallaCambios;
-            maquina.Componer(pixeles);
-            var b = (Bitmap)pantalla.Image;
-            var d = b.LockBits(new Rectangle(0, 0, 1920, 1080), System.Drawing.Imaging.ImageLockMode.WriteOnly, b.PixelFormat);
-            Marshal.Copy(pixeles, 0, d.Scan0, pixeles.Length);
-            b.UnlockBits(d);
-            pantalla.Invalidate();
-        }
+        MostrarPantalla();
         if (!acabo) return;
         Corriendo(false);
         Decir(estado.Text);
         MostrarRegistros();
+    }
+    void MostrarPantalla()
+    {
+        if (maquina.PantallaCambios == pantallaVista || !pantalla.Visible) return;   // Componer 1920 x 1080 cuesta: solo si se ve
+        pantallaVista = maquina.PantallaCambios;
+        maquina.Componer(pixeles);
+        var b = (Bitmap)pantalla.Image;
+        var d = b.LockBits(new Rectangle(0, 0, 1920, 1080), System.Drawing.Imaging.ImageLockMode.WriteOnly, b.PixelFormat);
+        Marshal.Copy(pixeles, 0, d.Scan0, pixeles.Length);
+        b.UnlockBits(d);
+        pantalla.Invalidate();
     }
     static string Tiempo(long ciclos)
     {
