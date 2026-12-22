@@ -16,7 +16,7 @@
 // Como en spi_flash, miso se toma al mandar bajar sck.
 // -----------------------------------------------------------------------------
 module arranque #(
-    parameter WORDS = 4096                   // Palabras de imem
+    parameter WORDS = 8192                   // Palabras de imem
 )(
     input  wire       clk,
     output reg        listo,                 // Terminó: los pines de la flash y el núcleo, libres

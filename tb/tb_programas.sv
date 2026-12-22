@@ -43,7 +43,7 @@ module tb_programas;
     w25q chip (.sck(sck), .cs_n(cs_n), .mosi(mosi), .miso(miso));
 
     nucleo     m = new();
-    bit [31:0] rom [0:4095], ram [0:32767];             // Las memorias del modelo
+    bit [31:0] rom [0:8191], ram [0:32767];             // Las memorias del modelo
     bit [31:0] instr;
 
     function automatic string contexto(); return $sformatf("pc=%08h instr=%08h", m.pc, instr); endfunction
@@ -100,13 +100,13 @@ module tb_programas;
                 i_tarda = !en_flash ? 0 : elegido ? 2 : ESPERA_I + (libre > ciclos + 1 ? libre - ciclos - 1 : 0);
             end
             i_listo = i_lleva >= i_tarda;
-            instr = en_flash ? en_chip(m.pc) : m.pc < 16384 ? rom[m.pc[13:2]] : 0;
+            instr = en_flash ? en_chip(m.pc) : m.pc < 32768 ? rom[m.pc[14:2]] : 0;
             dir   = m.direccion(instr);
             x_ready = dir[3:2] != 3 || $urandom_range(0, 2) == 0;
             @(negedge clk) #5;
             d_listo = 1;
             case (dir[31:28])
-                0: begin dato = rom[dir[13:2]]; dato_mal = dir[27:14] != 0 || instr[6:0] == 7'h23; end
+                0: begin dato = rom[dir[14:2]]; dato_mal = dir[27:15] != 0 || instr[6:0] == 7'h23; end
                 1: begin dato = ram[dir[16:2]]; dato_mal = dir[27:17] != 0; end
                 2: begin dato = x_rdata;        dato_mal = 0; d_listo = x_ready; end
                 3: begin
@@ -121,7 +121,7 @@ module tb_programas;
                 default: dato_mal = 1;
             endcase
             paso = m.paso;
-            m.ciclo(1, instr, (m.pc >= 16384 && !en_flash) || i_mal, dato, dato_mal, {lineas, t_irq}, i_listo, d_listo);
+            m.ciclo(1, instr, (m.pc >= 32768 && !en_flash) || i_mal, dato, dato_mal, {lineas, t_irq}, i_listo, d_listo);
             comparar_pines();
 
             // Lo que cambia en el flanco: las esperas, el SPI y el temporizador
