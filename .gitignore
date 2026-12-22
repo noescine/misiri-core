@@ -1,10 +1,11 @@
-# Generado por Vivado; del proyecto solo se versiona CORE.xpr
+# Generado por Vivado; del proyecto solo se versiona CORE.xpr (la MIG sale de scripts/vivado/ddr3.prj)
 *.cache/
 *.gen/
 *.hw/
 *.ip_user_files/
 *.runs/
 *.sim/
+*.srcs/
 .Xil/
 xsim.dir/
 *.jou

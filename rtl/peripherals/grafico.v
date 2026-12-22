@@ -1,0 +1,243 @@
+`timescale 1ns / 1ps
+// -----------------------------------------------------------------------------
+// grafico: la imagen que va detrás de la terminal en HDMI1. Está en la DDR3 y el núcleo solo la
+// escribe: lo que deja ahí ya no es asunto suyo. Este módulo la lleva a la memoria y la lee para
+// el video, cada parte con su reloj.
+// - Núcleo (clk): cada escritura entra a una cola de 512 y el núcleo sigue. Solo si la cola está
+//   llena, lleno le pide esperar. La ventana es de 128 MiB: la palabra p va al byte 4p de la DDR3,
+//   con sus bytes en el orden de siempre (el byte 0 de la palabra en 4p).
+// - Cada punto de la imagen es un byte: un color de la paleta. La imagen p empieza en p × 4 MiB y
+//   el punto (x, y) está en el byte y × 2048 + x: cada renglón ocupa 2048 bytes aunque use menos.
+// - escala: cada punto se ve de escala × escala pixeles, de 1 a 15; con 0 no hay imagen (negro).
+//   Con 1 la imagen es de 1920×1080; con 2, de 960×540; con 3, 640×360, y así. Cuando no cabe un
+//   punto entero, se ve cortado a la derecha o abajo.
+// - pagina es la imagen que se ve. escala y pagina se toman al empezar el borrado vertical: el
+//   cambio se ve en el siguiente cuadro completo, nunca a la mitad. mostrada dice cuál se ve.
+// - La paleta son 256 colores 0x00RRGGBB, que se escriben uno por uno. Al configurarse la FPGA es
+//   RGB 3-3-2: rojo en los bits 7 a 5 del punto, verde en 4 a 2 y azul en 1 y 0. Un reset no la
+//   cambia.
+// - DDR3 (ui_clk, la interfaz de usuario de la MIG, 100 MHz): antes de cada renglón que cambia de
+//   renglón de la imagen, el video pide los suyos y este lado los lee, de 16 en 16 bytes, a la
+//   mitad libre de un búfer de dos renglones. Leer va antes que escribir; cada escritura es de 16
+//   bytes con máscara, uno solo de sus cuatro grupos de 4.
+// - Video (clk_pixel): a cada punto (x, y) que dibuja hdmi le da su color dos ciclos después.
+// -----------------------------------------------------------------------------
+module grafico (
+    input  wire         clk,
+    input  wire         rst_n,
+    input  wire         escribir,           // Una palabra a la ventana
+    input  wire [24:0]  palabra,
+    input  wire [31:0]  dato,
+    input  wire [3:0]   bytes,              // Cuáles de sus cuatro bytes
+    output wire         lleno,
+    input  wire         poner_escala,       // dato[3:0]
+    input  wire         poner_pagina,       // dato[4:0]
+    input  wire         poner_color,        // dato[23:0] al color indice
+    input  wire [7:0]   indice,
+    output reg  [3:0]   escala,
+    output reg  [4:0]   mostrada,
+    output reg          lista,              // La DDR3 ya está calibrada
+
+    input  wire         ui_clk,
+    input  wire         ui_rst_n,
+    input  wire         calibrada,
+    output wire [27:0]  app_addr,
+    output wire [2:0]   app_cmd,
+    output wire         app_en,
+    input  wire         app_rdy,
+    output wire [127:0] app_wdf_data,
+    output wire         app_wdf_end,
+    output wire [15:0]  app_wdf_mask,
+    output wire         app_wdf_wren,
+    input  wire         app_wdf_rdy,
+    input  wire [127:0] app_rd_data,
+    input  wire         app_rd_data_valid,
+
+    input  wire         clk_pixel,
+    input  wire         rst_pixel_n,
+    input  wire [11:0]  x,
+    input  wire [10:0]  y,
+    output reg  [23:0]  color
+);
+    // =========================================================== Núcleo (clk)
+    reg [4:0] pagina;
+    (* ASYNC_REG = "TRUE" *) reg [4:0] mostrada_1;
+    (* ASYNC_REG = "TRUE" *) reg       lista_1;
+    reg [4:0] ver;                          // La que se ve, en el reloj del video
+    always @(posedge clk) begin
+        if (!rst_n) begin
+            escala <= 4'd0;
+            pagina <= 5'd0;
+        end else begin
+            if (poner_escala) escala <= dato[3:0];
+            if (poner_pagina) pagina <= dato[4:0];
+        end
+        mostrada_1 <= ver;
+        mostrada   <= mostrada_1;
+        lista_1    <= calibrada;
+        lista      <= lista_1;
+    end
+
+    // La paleta: RGB 3-3-2 al configurarse
+    reg [23:0] paleta [0:255];
+    integer i, rojo, verde, azul;
+    initial for (i = 0; i < 256; i = i + 1) begin
+        rojo  = (i >> 5) * 255 / 7;
+        verde = ((i >> 2) & 7) * 255 / 7;
+        azul  = (i & 3) * 85;
+        paleta[i] = {rojo[7:0], verde[7:0], azul[7:0]};
+    end
+    always @(posedge clk) if (poner_color) paleta[indice] <= dato[23:0];
+
+    // Las escrituras: {palabra, bytes, dato}
+    wire        vacia;
+    wire [60:0] escrita;
+    reg         sacar;
+    cola #(.ANCHO(61), .BITS(9)) u_cola (
+        .clk_a (clk),    .poner (escribir), .dato_a ({palabra, bytes, dato}), .llena (lleno),
+        .clk_b (ui_clk), .sacar (sacar),    .dato_b (escrita),                 .vacia (vacia)
+    );
+
+    // =========================================================== Video (clk_pixel)
+    // Palabras de 16 bytes que lee cada renglón: los puntos que caben, redondeados hacia arriba
+    function [6:0] palabras(input [3:0] e);
+        case (e)
+            4'd1: palabras = 7'd120;  4'd2: palabras = 7'd60;  4'd3: palabras = 7'd40;
+            4'd4: palabras = 7'd30;   4'd5: palabras = 7'd24;  4'd6: palabras = 7'd20;
+            4'd7: palabras = 7'd18;   4'd8: palabras = 7'd15;  4'd9: palabras = 7'd14;
+            4'd10: palabras = 7'd12;  4'd11: palabras = 7'd11; 4'd12: palabras = 7'd10;
+            4'd13: palabras = 7'd10;  4'd14: palabras = 7'd9;  4'd15: palabras = 7'd8;
+            default: palabras = 7'd0;
+        endcase
+    endfunction
+
+    (* ASYNC_REG = "TRUE" *) reg [3:0] escala_1;
+    (* ASYNC_REG = "TRUE" *) reg [4:0] pagina_1;
+    reg  [3:0]  e;                          // Escala de este cuadro
+    reg  [10:0] r_sig, r_act;               // Renglón de la imagen de la línea siguiente y de esta
+    reg  [3:0]  v_sig;                      // Cuántas líneas lleva r_sig
+    reg         pide;                       // Cambia con cada pedido
+    reg  [10:0] r_pedido;
+    reg  [10:0] px;                         // Punto de la imagen en x, y cuántos pixeles lleva
+    reg  [3:0]  h;
+    wire [10:0] linea = (y == 11'd1124) ? 11'd0 : y + 11'd1;   // La que empieza después de esta
+    always @(posedge clk_pixel) begin
+        escala_1 <= escala;
+        pagina_1 <= pagina;
+        if (!rst_pixel_n) begin
+            e     <= 4'd0;
+            ver   <= 5'd0;
+            pide  <= 1'b0;
+            r_pedido <= 11'd0;
+            r_sig <= 11'd0;
+            r_act <= 11'd0;
+            v_sig <= 4'd0;
+        end else begin
+            if (x == 12'd0 && y == 11'd1080) begin
+                e   <= escala_1;
+                ver <= pagina_1;
+            end
+            // Al final de cada línea se decide qué renglón de la imagen va en la que sigue, y se
+            // pide el de la otra si cambia
+            if (x == 12'd2199) begin
+                r_act <= r_sig;
+                if (linea == 11'd1124) begin                  // La que sigue a la siguiente es la 0
+                    r_sig <= 11'd0;
+                    v_sig <= 4'd0;
+                    pide  <= ~pide;
+                    r_pedido <= 11'd0;
+                end else if (linea < 11'd1079) begin
+                    if (v_sig + 4'd1 >= e) begin
+                        r_sig <= r_sig + 11'd1;
+                        v_sig <= 4'd0;
+                        pide  <= ~pide;
+                        r_pedido <= r_sig + 11'd1;
+                    end else begin
+                        v_sig <= v_sig + 4'd1;
+                    end
+                end
+            end
+        end
+        if (x == 12'd2199) begin
+            px <= 11'd0;
+            h  <= 4'd0;
+        end else if (h + 4'd1 >= e) begin
+            px <= px + 11'd1;
+            h  <= 4'd0;
+        end else begin
+            h  <= h + 4'd1;
+        end
+    end
+
+    // El búfer de dos renglones: 128 palabras de 16 bytes cada uno
+    reg [127:0] renglones [0:255];
+    reg [127:0] leida;
+    reg [3:0]   byte_1;
+    reg         con_imagen;
+    always @(posedge clk_pixel) begin
+        leida      <= renglones[{r_act[0], px[10:4]}];
+        byte_1     <= px[3:0];
+        con_imagen <= e != 4'd0;
+        color      <= con_imagen ? paleta[leida[8 * byte_1 +: 8]] : 24'd0;
+    end
+
+    // =========================================================== DDR3 (ui_clk)
+    (* ASYNC_REG = "TRUE" *) reg [2:0] pide_u;
+    reg  [10:0] r_leer;
+    reg  [4:0]  p_leer;
+    reg         mitad;
+    reg  [6:0]  pedir, k_pide, k_llega;     // Lecturas por pedir, siguiente que se pide y que llega
+    reg         orden_dada, dato_dado;      // De la escritura en curso
+    wire        leyendo = pedir != 7'd0 && !orden_dada && !dato_dado;
+    wire        escribiendo = !leyendo && !vacia && calibrada;
+    always @(posedge ui_clk) begin
+        pide_u <= {pide_u[1:0], pide};
+        if (app_rd_data_valid) renglones[{mitad, k_llega}] <= app_rd_data;
+        if (!ui_rst_n) begin
+            pedir <= 7'd0;
+            k_pide <= 7'd0;
+            k_llega <= 7'd0;
+            orden_dada <= 1'b0;
+            dato_dado <= 1'b0;
+            mitad <= 1'b0;
+            r_leer <= 11'd0;
+            p_leer <= 5'd0;
+        end else begin
+            if (pide_u[2] != pide_u[1]) begin
+                pedir   <= calibrada ? palabras(e) : 7'd0;
+                k_pide  <= 7'd0;
+                k_llega <= 7'd0;
+                r_leer  <= r_pedido;
+                p_leer  <= ver;
+                mitad   <= r_pedido[0];
+            end else begin
+                if (leyendo && app_rdy) begin
+                    pedir  <= pedir - 7'd1;
+                    k_pide <= k_pide + 7'd1;
+                end
+                if (app_rd_data_valid) k_llega <= k_llega + 7'd1;
+            end
+            if (escribiendo) begin
+                if (sacar) begin
+                    orden_dada <= 1'b0;
+                    dato_dado  <= 1'b0;
+                end else begin
+                    if (app_rdy)     orden_dada <= 1'b1;
+                    if (app_wdf_rdy) dato_dado  <= 1'b1;
+                end
+            end
+        end
+    end
+    always @(*) sacar = escribiendo && (orden_dada || app_rdy) && (dato_dado || app_wdf_rdy);
+
+    // escrita = {palabra[24:0], bytes[3:0], dato[31:0]}
+    wire [24:0] w_palabra = escrita[60:36];
+    wire [3:0]  w_bytes   = escrita[35:32];
+    assign app_en       = leyendo || (escribiendo && !orden_dada);
+    assign app_cmd      = leyendo ? 3'b001 : 3'b000;
+    assign app_addr     = leyendo ? {2'b00, p_leer, r_leer, k_pide, 3'b000} : {2'b00, w_palabra[24:2], 3'b000};
+    assign app_wdf_wren = escribiendo && !dato_dado;
+    assign app_wdf_end  = app_wdf_wren;
+    assign app_wdf_data = {4{escrita[31:0]}};
+    assign app_wdf_mask = ~({12'd0, w_bytes} << (4 * w_palabra[1:0]));
+endmodule

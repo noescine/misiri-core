@@ -15,8 +15,23 @@
 //   ocupada; 0x2000_0018 dice si está ocupada (bit 0) y si hay bytes en su cola de 16 (bit 1);
 //   leer 0x2000_001C da el más viejo y lo saca. Ocupada en 1 hace que la simulación, donde esa
 //   dirección da 0, nunca espere.
-// - HDMI1 da una imagen fija de 640×480 a 60 Hz (hdmi). Sus relojes, 25 MHz de píxel y 125 MHz
+// - HDMI1 da 1920×1080 a 30 Hz con una terminal de texto (pantalla y hdmi). CONSOLA también escribe en
+//   ella, y el bit 0 de 0x2000_0018 está en 1 si la UART o la pantalla están ocupadas: quien espera
+//   a la UART espera a las dos. 0x2000_0020 (PANTALLA) escribe solo en la pantalla; leído, su bit 0
+//   dice si está ocupada. 0x2000_0024 (PANTALLA_CURSOR), con una palabra completa, pone el cursor
+//   en fila << 8 | columna, y leído lo da. 0x2000_0030 (PANTALLA_FORMATO) y 0x2000_0034
+//   (PANTALLA_LUGAR), con palabras completas, cambian su tamaño y su lugar (ver pantalla), y leídos
+//   los dan. Los relojes del video, 74.22 MHz de píxel y 371.09 MHz
 //   para serializar, salen de un MMCM; el núcleo sigue con los 50 MHz de la entrada.
+// - Detrás de la terminal va una imagen que está en la DDR3 (grafico): el núcleo la escribe en la
+//   ventana de 0x2800_0000 a 0x2FFF_FFFF, que da a sus primeros 128 MiB, y no la lee (da 0). Solo
+//   espera si la cola de escrituras está llena. 0x2000_0028 (GRAFICO_ESCALA) es la escala, de 0
+//   (sin imagen) a 15; leído, su bit 8 dice si la DDR3 ya está lista. 0x2000_002C (GRAFICO_PAGINA)
+//   escoge la imagen que se ve, de 0 a 31, cada una de 4 MiB; leído da la que se ve. De
+//   0x2000_0400 a 0x2000_07FC, con palabras completas, los 256 colores de la paleta (0x00RRGGBB);
+//   leídos dan 0.
+// - La DDR3 la maneja la MIG de Xilinx (el IP ddr3, que genera build.tcl desde ddr3.prj) a 400 MHz,
+//   con 200 MHz de un PLL: su lado de usuario va a 100 MHz.
 // - El cargador escucha la UART: con la marca A5 5A C3 3C detiene el núcleo, recibe un programa,
 //   lo escribe en imem y lo arranca (protocolo en cargador.v). Mientras carga, la UART es suya y
 //   los LEDs y el display se apagan.
@@ -44,38 +59,101 @@ module ax7035b_top #(
     output wire       tmds_clk_n,
     output wire [2:0] tmds_p,
     output wire [2:0] tmds_n,
-    output wire       hdmi_out_en         // 1: da los 5 V del conector al monitor
+    output wire       hdmi_out_en,        // 1: da los 5 V del conector al monitor
+
+    inout  wire [15:0] ddr3_dq,           // DDR3 MT41J128M16 (U4), en el banco 34
+    inout  wire [1:0]  ddr3_dqs_n,
+    inout  wire [1:0]  ddr3_dqs_p,
+    output wire [13:0] ddr3_addr,
+    output wire [2:0]  ddr3_ba,
+    output wire        ddr3_ras_n,
+    output wire        ddr3_cas_n,
+    output wire        ddr3_we_n,
+    output wire        ddr3_reset_n,
+    output wire [0:0]  ddr3_ck_p,
+    output wire [0:0]  ddr3_ck_n,
+    output wire [0:0]  ddr3_cke,
+    output wire [0:0]  ddr3_cs_n,
+    output wire [1:0]  ddr3_dm,
+    output wire [0:0]  ddr3_odt
 );
     assign qspi_cs_n   = 1'b1;
     assign hdmi_out_en = 1'b1;
 
-    // ---- HDMI1: 50 MHz × 20 = 1 GHz en el MMCM, entre 8 da 125 MHz y entre 40, 25 MHz
-    wire mmcm_fb, mmcm_125, mmcm_25, mmcm_listo, clk_serial, clk_pixel;
+    // ---- HDMI1: 50 MHz / 4 × 59.375 = 742.1875 MHz en el MMCM; entre 2 da 371.09 MHz para
+    // serializar y entre 10, 74.22 MHz para el píxel. El estándar pide 74.25 MHz con 0.5 % de
+    // tolerancia: este queda 0.04 % abajo, y el MMCM no puede dar el exacto desde 50 MHz
+    wire mmcm_fb, mmcm_serial, mmcm_pixel, mmcm_listo, clk_serial, clk_pixel;
     wire sin_uso_fbb, sin_uso_0b, sin_uso_1b, sin_uso_2, sin_uso_2b, sin_uso_3, sin_uso_3b;
     wire sin_uso_4, sin_uso_5, sin_uso_6;
     MMCME2_BASE #(
-        .CLKIN1_PERIOD (20.0), .CLKFBOUT_MULT_F (20.0), .DIVCLK_DIVIDE (1),
-        .CLKOUT0_DIVIDE_F (8.0), .CLKOUT1_DIVIDE (40)
+        .CLKIN1_PERIOD (20.0), .CLKFBOUT_MULT_F (59.375), .DIVCLK_DIVIDE (4),
+        .CLKOUT0_DIVIDE_F (2.0), .CLKOUT1_DIVIDE (10)
     ) u_mmcm (
         .CLKIN1 (clk_50m), .CLKFBIN (mmcm_fb), .RST (1'b0), .PWRDWN (1'b0),
-        .CLKFBOUT (mmcm_fb), .CLKOUT0 (mmcm_125), .CLKOUT1 (mmcm_25), .LOCKED (mmcm_listo),
+        .CLKFBOUT (mmcm_fb), .CLKOUT0 (mmcm_serial), .CLKOUT1 (mmcm_pixel), .LOCKED (mmcm_listo),
         .CLKFBOUTB (sin_uso_fbb), .CLKOUT0B (sin_uso_0b), .CLKOUT1B (sin_uso_1b),
         .CLKOUT2 (sin_uso_2), .CLKOUT2B (sin_uso_2b), .CLKOUT3 (sin_uso_3), .CLKOUT3B (sin_uso_3b),
         .CLKOUT4 (sin_uso_4), .CLKOUT5 (sin_uso_5), .CLKOUT6 (sin_uso_6)
     );
-    BUFG b_serial (.I (mmcm_125), .O (clk_serial));
-    BUFG b_pixel  (.I (mmcm_25),  .O (clk_pixel));
+    BUFG b_serial (.I (mmcm_serial), .O (clk_serial));
+    BUFG b_pixel  (.I (mmcm_pixel),  .O (clk_pixel));
 
     // El video arranca cuando el MMCM tiene los relojes estables; LOCKED no va con ningún reloj
     reg [1:0] video_listo = 2'b00;
     always @(posedge clk_pixel) video_listo <= {video_listo[0], mmcm_listo};
 
-    wire [9:0] azul, verde, rojo;
-    hdmi u_hdmi (.clk_pixel(clk_pixel), .rst_n(video_listo[1]), .azul(azul), .verde(verde), .rojo(rojo));
+    wire [9:0]  azul, verde, rojo;
+    wire [6:0]  renglon, letra;
+    wire [7:0]  columna;
+    wire [31:0] formato, lugar;
+    wire [11:0] px;
+    wire [10:0] py;
+    wire [23:0] fondo;
+    hdmi u_hdmi (.clk_pixel(clk_pixel), .rst_n(video_listo[1]),
+                 .columnas(formato[7:0]), .renglones(formato[14:8]), .tamano(formato[17:16]), .opaca(formato[20]),
+                 .x0(lugar[10:0]), .y0(lugar[26:16]), .renglon(renglon), .columna(columna), .letra(letra),
+                 .x(px), .y(py), .fondo(fondo), .azul(azul), .verde(verde), .rojo(rojo));
     serializador s_reloj (.clk_pixel(clk_pixel), .clk_serial(clk_serial), .rst_n(video_listo[1]), .simbolo(10'b0000011111), .p(tmds_clk_p), .n(tmds_clk_n));
     serializador s_azul  (.clk_pixel(clk_pixel), .clk_serial(clk_serial), .rst_n(video_listo[1]), .simbolo(azul),  .p(tmds_p[0]), .n(tmds_n[0]));
     serializador s_verde (.clk_pixel(clk_pixel), .clk_serial(clk_serial), .rst_n(video_listo[1]), .simbolo(verde), .p(tmds_p[1]), .n(tmds_n[1]));
     serializador s_rojo  (.clk_pixel(clk_pixel), .clk_serial(clk_serial), .rst_n(video_listo[1]), .simbolo(rojo),  .p(tmds_p[2]), .n(tmds_n[2]));
+
+    // ---- DDR3: 50 MHz × 16 = 800 MHz en un PLL, entre 4 da los 200 MHz que pide la MIG
+    wire pll_fb, pll_200, pll_listo, clk_200;
+    wire sin_uso_p1, sin_uso_p2, sin_uso_p3, sin_uso_p4, sin_uso_p5;
+    PLLE2_BASE #(
+        .CLKIN1_PERIOD (20.0), .CLKFBOUT_MULT (16), .DIVCLK_DIVIDE (1), .CLKOUT0_DIVIDE (4)
+    ) u_pll (
+        .CLKIN1 (clk_50m), .CLKFBIN (pll_fb), .RST (1'b0), .PWRDWN (1'b0),
+        .CLKFBOUT (pll_fb), .CLKOUT0 (pll_200), .LOCKED (pll_listo),
+        .CLKOUT1 (sin_uso_p1), .CLKOUT2 (sin_uso_p2), .CLKOUT3 (sin_uso_p3), .CLKOUT4 (sin_uso_p4),
+        .CLKOUT5 (sin_uso_p5)
+    );
+    BUFG b_200 (.I (pll_200), .O (clk_200));
+
+    wire         ui_clk, ui_clk_sync_rst, calibrada, app_en, app_rdy, app_wdf_end, app_wdf_wren, app_wdf_rdy;
+    wire         app_rd_data_valid, sin_uso_fin, sin_uso_sr, sin_uso_ref, sin_uso_zq;
+    wire [27:0]  app_addr;
+    wire [2:0]   app_cmd;
+    wire [127:0] app_wdf_data, app_rd_data;
+    wire [15:0]  app_wdf_mask;
+    wire [11:0]  sin_uso_temp;
+    ddr3 u_ddr3 (
+        .ddr3_dq (ddr3_dq), .ddr3_dqs_n (ddr3_dqs_n), .ddr3_dqs_p (ddr3_dqs_p), .ddr3_addr (ddr3_addr),
+        .ddr3_ba (ddr3_ba), .ddr3_ras_n (ddr3_ras_n), .ddr3_cas_n (ddr3_cas_n), .ddr3_we_n (ddr3_we_n),
+        .ddr3_reset_n (ddr3_reset_n), .ddr3_ck_p (ddr3_ck_p), .ddr3_ck_n (ddr3_ck_n), .ddr3_cke (ddr3_cke),
+        .ddr3_cs_n (ddr3_cs_n), .ddr3_dm (ddr3_dm), .ddr3_odt (ddr3_odt),
+        .sys_clk_i (clk_200), .sys_rst (pll_listo),
+        .app_addr (app_addr), .app_cmd (app_cmd), .app_en (app_en), .app_rdy (app_rdy),
+        .app_wdf_data (app_wdf_data), .app_wdf_end (app_wdf_end), .app_wdf_mask (app_wdf_mask),
+        .app_wdf_wren (app_wdf_wren), .app_wdf_rdy (app_wdf_rdy),
+        .app_rd_data (app_rd_data), .app_rd_data_end (sin_uso_fin), .app_rd_data_valid (app_rd_data_valid),
+        .app_sr_req (1'b0), .app_ref_req (1'b0), .app_zq_req (1'b0),
+        .app_sr_active (sin_uso_sr), .app_ref_ack (sin_uso_ref), .app_zq_ack (sin_uso_zq),
+        .ui_clk (ui_clk), .ui_clk_sync_rst (ui_clk_sync_rst), .init_calib_complete (calibrada),
+        .device_temp (sin_uso_temp)
+    );
 
     // Un ciclo de reset al configurarse la FPGA, para la UART y el cargador, que trabajan desde
     // antes de que termine el arranque
@@ -115,6 +193,20 @@ module ax7035b_top #(
     wire        en_consola = x_req & (x_addr == 26'd0);
     wire        en_estado  = x_req & (x_addr == 26'd6);
     wire        en_dato    = x_req & (x_addr == 26'd7);
+    wire        en_pantalla = x_req & (x_addr == 26'd8);
+    wire        en_cursor   = x_req & (x_addr == 26'd9);
+    wire        en_formato  = x_req & (x_addr == 26'd12);
+    wire        en_lugar    = x_req & (x_addr == 26'd13);
+    wire        en_escala   = x_req & (x_addr == 26'd10);
+    wire        en_pagina   = x_req & (x_addr == 26'd11);
+    wire        en_color    = x_req & (x_addr[27:10] == 18'd1);     // 0x2000_0400 a 0x2000_07FC
+    wire        en_imagen   = x_req & x_addr[27];                   // 0x2800_0000 en adelante
+    wire        a_imagen    = en_imagen & (x_we != 4'd0);
+    wire        g_lleno, g_lista;
+    wire [3:0]  g_escala;
+    wire [4:0]  g_mostrada;
+    wire        p_ocupada;
+    wire [15:0] cursor;
     wire        ocupada, recibido, llego;
     wire [7:0]  dato_rx, ultimo;
     wire        cargando, carga_we, c_enviar;
@@ -138,6 +230,60 @@ module ax7035b_top #(
         .valor    (display),
         .seg_n    (seg_n),
         .sel_n    (sel_n)
+    );
+
+    pantalla u_pantalla (
+        .clk          (clk_50m),
+        .rst_n        (rst_n & corre),
+        .escribir     ((en_consola | en_pantalla) & x_we[0]),
+        .poner_cursor (en_cursor & (x_we == 4'b1111)),
+        .poner_formato (en_formato & (x_we == 4'b1111)),
+        .poner_lugar  (en_lugar & (x_we == 4'b1111)),
+        .dato         (x_wdata[26:0]),
+        .ocupada      (p_ocupada),
+        .cursor       (cursor),
+        .formato      (formato),
+        .lugar        (lugar),
+        .clk_pixel    (clk_pixel),
+        .renglon      (renglon),
+        .columna      (columna),
+        .letra        (letra)
+    );
+
+    grafico u_grafico (
+        .clk          (clk_50m),
+        .rst_n        (rst_n & corre),
+        .escribir     (a_imagen),
+        .palabra      (x_addr[26:2]),
+        .dato         (x_wdata),
+        .bytes        (x_we),
+        .lleno        (g_lleno),
+        .poner_escala (en_escala & x_we[0]),
+        .poner_pagina (en_pagina & x_we[0]),
+        .poner_color  (en_color & (x_we == 4'b1111)),
+        .indice       (x_addr[9:2]),
+        .escala       (g_escala),
+        .mostrada     (g_mostrada),
+        .lista        (g_lista),
+        .ui_clk       (ui_clk),
+        .ui_rst_n     (~ui_clk_sync_rst),
+        .calibrada    (calibrada),
+        .app_addr     (app_addr),
+        .app_cmd      (app_cmd),
+        .app_en       (app_en),
+        .app_rdy      (app_rdy),
+        .app_wdf_data (app_wdf_data),
+        .app_wdf_end  (app_wdf_end),
+        .app_wdf_mask (app_wdf_mask),
+        .app_wdf_wren (app_wdf_wren),
+        .app_wdf_rdy  (app_wdf_rdy),
+        .app_rd_data  (app_rd_data),
+        .app_rd_data_valid (app_rd_data_valid),
+        .clk_pixel    (clk_pixel),
+        .rst_pixel_n  (video_listo[1]),
+        .x            (px),
+        .y            (py),
+        .color        (fondo)
     );
 
     uart u_uart (
@@ -184,10 +330,16 @@ module ax7035b_top #(
         .x_req       (x_req),
         .x_rdata     (en_leds    ? {28'd0, leds}
                     : en_display ? {2'd0, display}
-                    : en_estado  ? {30'd0, recibido, ocupada}
+                    : en_estado  ? {30'd0, recibido, ocupada | p_ocupada}
                     : en_dato    ? {24'd0, dato_rx}
+                    : en_pantalla ? {31'd0, p_ocupada}
+                    : en_cursor  ? {16'd0, cursor}
+                    : en_formato ? formato
+                    : en_lugar   ? lugar
+                    : en_escala  ? {23'd0, g_lista, 4'd0, g_escala}
+                    : en_pagina  ? {27'd0, g_mostrada}
                     : 32'd0),
-        .x_ready     (1'b1),
+        .x_ready     (~(a_imagen & g_lleno)),
         .flash_sck   (s_sck),
         .flash_cs_n  (s_cs_n),
         .flash_mosi  (s_mosi),
