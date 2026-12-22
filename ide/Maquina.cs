@@ -9,7 +9,7 @@ using System.Text;
 class Maquina
 {
     // ---- Memorias
-    public readonly uint[] Rom = new uint[4096], Ram = new uint[32768];   // 16 KiB y 128 KiB
+    public readonly uint[] Rom = new uint[8192], Ram = new uint[32768];   // 32 KiB y 128 KiB
     public readonly Flash Chip = new Flash();
 
     // ---- Estado del núcleo
@@ -233,7 +233,7 @@ class Maquina
     void Nucleo(bool enFlash, bool iListo)
     {
         ulong siguiente = mcycle + 1;
-        bool iErr = iMal || (!enFlash && PC >= 0x4000);
+        bool iErr = iMal || (!enFlash && PC >= 0x8000);
         uint instr = !iListo || iErr ? 0 : enFlash ? Chip.Palabra(PC) : Rom[PC >> 2];
         int pend = mip & mie;
         bool wfi = iListo && !iErr && instr == 0x10500073;
@@ -509,7 +509,7 @@ class Maquina
         w = 0;
         switch (dir >> 28)
         {
-            case 0: if (dir >= 0x4000) return ERROR; w = Rom[dir >> 2]; return LISTO;
+            case 0: if (dir >= 0x8000) return ERROR; w = Rom[dir >> 2]; return LISTO;
             case 1: if (dir >= 0x10020000) return ERROR; w = Ram[dir >> 2 & 0x7FFF]; return LISTO;
             case 2:
                 switch ((dir & 0x0FFFFFFF) >> 2)                         // Las demás direcciones dan 0

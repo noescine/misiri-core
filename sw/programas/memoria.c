@@ -1,4 +1,5 @@
-// memoria: accesos de 1, 2 y 4 bytes, constantes en la memoria de programa y bus externo.
+// memoria: accesos de 1, 2 y 4 bytes, constantes en la memoria de programa, más de 16 KiB de
+// programa y bus externo.
 #include "misiri.h"
 
 static const u32 TABLA[4] = {0x03020100, 0x07060504, 0x8B8A8988, 0x8F8E8D8C};   // Se queda en imem
@@ -7,6 +8,9 @@ static volatile u32 sin_valor[3];                                               
 static char texto[] = "MISIRI";
 
 int main(void) {
+    // 16.4 KiB de instrucciones: lo que sigue, y la tabla, quedan en la segunda mitad de imem
+    __asm__ volatile (".rept 4100\n nop\n .endr");
+
     // Lo que preparó arranque.S
     COMPROBAR(con_valor[0] == 10 && con_valor[1] == 20 && con_valor[2] == 30);
     COMPROBAR(sin_valor[0] == 0 && sin_valor[1] == 0 && sin_valor[2] == 0);

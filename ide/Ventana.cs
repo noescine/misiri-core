@@ -489,7 +489,7 @@ class Ventana : Form
             Decir(Regex.Replace(l.TrimEnd(), @"[^\s""]*~misiri\.[cS]", nombre));
             if (Regex.IsMatch(l, @"\berror:")) errores++; else if (Regex.IsMatch(l, @"\b(warning|aviso):")) avisos++;
         }
-        if (c.Bien && c.Palabras.Length > 4096) { c.Bien = false; Decir("No cabe: el programa ocupa " + c.Palabras.Length * 4 + " bytes y hay 16,384"); }
+        if (c.Bien && c.Palabras.Length > 8192) { c.Bien = false; Decir("No cabe: el programa ocupa " + c.Palabras.Length * 4 + " bytes y hay 32,768"); }
         string cuenta = avisos == 0 ? "sin avisos" : avisos + (avisos == 1 ? " aviso" : " avisos");
         if (!c.Bien)
         {
@@ -500,7 +500,7 @@ class Ventana : Form
         }
         compilado = c;
         listado.Text = c.Listado.Replace("\r", "").Replace("\n", "\r\n");
-        estado.Text = string.Format("Compilado: ROM {0:N0} de 16,384 bytes, RAM {1:N0} de 131,072 más la pila, {2}",
+        estado.Text = string.Format("Compilado: ROM {0:N0} de 32,768 bytes, RAM {1:N0} de 131,072 más la pila, {2}",
                                     c.Palabras.Length * 4, c.Ram, cuenta);
         Decir(estado.Text + (avisos == 0 ? "" : ". Doble clic en un aviso lleva a su renglón."));
         Preparar();

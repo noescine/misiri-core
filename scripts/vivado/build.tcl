@@ -274,7 +274,7 @@ proc measure {} {
     # Un programa que llena la memoria: con uno corto, la herramienta podría recortar el circuito
     set hex [file join $dir lleno.hex]
     set fh [open $hex w]
-    for {set i 1} {$i <= 16384} {incr i} { puts $fh [format %08x [expr {$i * 2654435769 & 0xffffffff}]] }
+    for {set i 1} {$i <= 8192} {incr i} { puts $fh [format %08x [expr {$i * 2654435769 & 0xffffffff}]] }
     close $fh
     # Un periodo que no se alcanza: la herramienta deja de mejorar en cuanto cumple
     set T 16.0

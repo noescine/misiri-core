@@ -21,7 +21,7 @@
 // Cualquier otra dirección es un error, que el núcleo convierte en una trampa.
 // -----------------------------------------------------------------------------
 module memory_controller #(
-    parameter IMEM_WORDS = 4096,       // Potencias de 2
+    parameter IMEM_WORDS = 8192,       // Potencias de 2
     parameter DMEM_WORDS = 32768,
     parameter IMEM_FILE  = ""
 )(
