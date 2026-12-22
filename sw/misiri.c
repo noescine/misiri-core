@@ -50,11 +50,12 @@ void imprimir_num(u32 n) {
 }
 
 void imprimir_tiempo(u32 ciclos) {                       // En centésimas de segundo, de milisegundo o de microsegundo
-    u32 c = ciclos >= 50000000 ? ciclos / 500000 : ciclos >= 50000 ? ciclos / 500 : ciclos * 2;
+    u32 c = ciclos >= FRECUENCIA ? ciclos / (FRECUENCIA / 100)
+          : ciclos >= FRECUENCIA / 1000 ? ciclos / (FRECUENCIA / 100000) : ciclos * 100 / (FRECUENCIA / 1000000);
     char cifra[10]; int k = 0;
     do { cifra[k++] = '0' + c % 10; c /= 10; } while (c || k < 3);
     while (k) { imprimir_car(cifra[--k]); if (k == 2) imprimir_car('.'); }
-    imprimir(ciclos >= 50000000 ? " s" : ciclos >= 50000 ? " ms" : " us");
+    imprimir(ciclos >= FRECUENCIA ? " s" : ciclos >= FRECUENCIA / 1000 ? " ms" : " us");
 }
 
 void imprimir_hex(u32 n) {

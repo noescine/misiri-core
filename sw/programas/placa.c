@@ -13,8 +13,8 @@ int main(void) {
     imprimir("\r\n");
     u32 t = leer_csr(mcycle);
     for (u32 n = 2;;) {
-        if (leer_csr(mcycle) - t >= 25000000) {        // Medio segundo a 50 MHz
-            t += 25000000;
+        if (leer_csr(mcycle) - t >= FRECUENCIA / 2) {  // Medio segundo
+            t += FRECUENCIA / 2;
             LEDS = n++;
         }
         if (UART_ESTADO & 2) imprimir_car(UART_DATO);

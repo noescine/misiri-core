@@ -136,7 +136,7 @@ int main(void) {
         imprimir("\fSemilla "); imprimir_num(semilla); imprimir(", generacion "); imprimir_num(g);
         imprimir(": "); imprimir_num(vivas); imprimir(" vivas de "); imprimir_num(ANCHO * ALTO);
         imprimir("\nCalculo (CPU): "); imprimir_num(c); imprimir(" ciclos | dibujo: "); imprimir_num(d); imprimir(" ciclos");
-        if (g) { imprimir(" | "); imprimir_num(50000000 / vuelta); imprimir(" generaciones por segundo"); }
+        if (g) { imprimir(" | "); imprimir_num(FRECUENCIA / vuelta); imprimir(" generaciones por segundo"); }
         if (vivas == 0) break;
         // shortcut: dos tableros con el mismo resumen se toman por iguales; para estar seguros, compararlos completos.
         // Y solo se ven periodos de hasta ANILLO - 1; uno más largo llega a MAXIMO

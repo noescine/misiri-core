@@ -11,6 +11,9 @@ typedef short              s16;
 typedef int                s32;
 typedef long long          s64;
 
+// ---- El reloj del núcleo en la placa: ciclos por segundo
+#define FRECUENCIA 54000000
+
 // ---- Aparatos del bus externo. Los cuatro primeros los simula tb/tb_programas.sv
 #define CONSOLA (*(volatile u32 *)0x20000000)   // Escribir: imprime un carácter (en la placa, por la UART y en HDMI1)
 #define FIN     (*(volatile u32 *)0x20000004)   // Escribir: termina el programa; 0 = todo bien
@@ -68,7 +71,7 @@ char leer_car(void);                                  // Espera a que llegue un 
 void imprimir(const char *texto);
 void imprimir_num(u32 n);
 void imprimir_hex(u32 n);
-void imprimir_tiempo(u32 ciclos);                     // Lo que tardan a 50 MHz: 879006 da "17.58 ms"
+void imprimir_tiempo(u32 ciclos);                     // Lo que tardan en la placa: 879006 da "16.27 ms"
 u32  bcd(u32 n);                                      // n en decimal para DISPLAY: 1234 da 0x1234; seis cifras
 
 #endif

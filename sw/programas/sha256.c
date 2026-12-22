@@ -68,7 +68,7 @@ int main(void) {
     imprimir_hash(h);
     imprimir_num(n + 1); imprimir(" hashes en "); imprimir_num(ciclos); imprimir(" ciclos ("); imprimir_tiempo(ciclos); imprimir("): ");
     imprimir_num(ciclos / (n + 1)); imprimir(" por hash, ");
-    imprimir_num(50000000 / (ciclos / (n + 1))); imprimir(" por segundo\n");
+    imprimir_num(FRECUENCIA / (ciclos / (n + 1))); imprimir(" por segundo\n");
     COMPROBAR(n == 13 && h[0] == 0x000882d7 && h[7] == 0x0a479eb2);
     return 0;
 }

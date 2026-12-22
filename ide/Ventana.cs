@@ -617,7 +617,7 @@ class Ventana : Form
     }
     static string Tiempo(long ciclos)
     {
-        double s = ciclos / 50e6;
+        double s = ciclos / 54e6;                        // El reloj del núcleo en la placa
         return s >= 1 ? s.ToString("0.00") + " s" : s >= 1e-3 ? (s * 1e3).ToString("0.00") + " ms" : (s * 1e6).ToString("0.00") + " µs";
     }
     static string Final(uint r)

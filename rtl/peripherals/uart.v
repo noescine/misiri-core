@@ -11,7 +11,7 @@
 // - Un inicio que no dura medio bit, o un byte sin bit de parada, se descartan.
 // -----------------------------------------------------------------------------
 module uart #(
-    parameter CICLOS_BIT = 54                // 50 MHz / 921600 baudios: 925,926, lo más que da el CP2102 de la placa
+    parameter CICLOS_BIT = 59                // 54 MHz / 921600 baudios: 915,254, el 0.7 % abajo
 )(
     input  wire       clk,
     input  wire       rst_n,

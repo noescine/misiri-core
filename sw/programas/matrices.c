@@ -54,7 +54,7 @@ static void columna(u32 n, u32 ancho, int decimal) {    // Alineado a la derecha
 }
 
 int main(void) {
-    // Cada multiplicación va con su suma: dos operaciones. MOPS y MFLOPS son millones de ellas por segundo a 50 MHz
+    // Cada multiplicación va con su suma: dos operaciones. MOPS y MFLOPS son millones de ellas por segundo en la placa
     imprimir("     N   ciclos enteros  por mult.   MOPS   ciclos float  por mult.  MFLOPS\n");
     for (int n = 4; n <= MAXIMO; n *= 2) {
         u32 mults = n * n * n;
@@ -79,8 +79,8 @@ int main(void) {
         por_vector_f(n, m.f[2], xf, yf);
         for (int k = 0; k < n; k++) COMPROBAR(yf[k] == zf[k] && zf[k] == z[k]);   // Y da lo mismo que con enteros
 
-        columna(n, 6, 0); columna(enteros, 17, 0); columna(enteros * 10 / mults, 11, 1); columna(mults * 1000 / enteros, 7, 1);
-        columna(flotantes, 15, 0); columna(flotantes * 10 / mults, 11, 1); columna(mults * 1000 / flotantes, 8, 1);
+        columna(n, 6, 0); columna(enteros, 17, 0); columna(enteros * 10 / mults, 11, 1); columna(mults * (FRECUENCIA / 50000) / enteros, 7, 1);
+        columna(flotantes, 15, 0); columna(flotantes * 10 / mults, 11, 1); columna(mults * (FRECUENCIA / 50000) / flotantes, 8, 1);
         imprimir_car('\n');
     }
     return 0;

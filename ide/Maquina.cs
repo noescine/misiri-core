@@ -49,7 +49,7 @@ class Maquina
     readonly byte[] cola = new byte[16];                // Como en la placa: con la cola llena, lo que llega se pierde
     int pone, saca;                                      // Con un bit de más: iguales es vacía
     long otroByte;                                       // Ciclo en que puede llegar el siguiente
-    const int BYTE_UART = 540;                           // 10 bits de 54 ciclos: 921600 baudios a 50 MHz
+    const int BYTE_UART = 590;                           // 10 bits de 59 ciclos: 921600 baudios a 54 MHz
 
     // ---- La terminal de HDMI1, como pantalla.v: la letra (f, c) está en Pantalla[f * Columnas + c]
     public readonly byte[] Pantalla = new byte[67 * 240];
@@ -62,7 +62,7 @@ class Maquina
     // ---- La imagen de atrás, como grafico.v: 32 imágenes de 4 MiB, que se crean al escribirlas
     public int Escala, Pagina;                           // Pagina: la que se ve
     int pedida, hastaCuadro;                             // La que pidió el programa: se ve al empezar el cuadro
-    const int CUADRO = 1667368;                          // Ciclos de 50 MHz en un cuadro de 2200 x 1125 a 74.21875 MHz
+    const int CUADRO = 1800758;                          // Ciclos de 54 MHz en un cuadro de 2200 x 1125 a 74.21875 MHz
     public readonly uint[] Paleta = new uint[256];
     public readonly byte[][] Imagen = new byte[32][];
 
@@ -609,11 +609,11 @@ class Maquina
     }
 }
 
-// La memoria W25Q128: 16 MiB. Los tiempos son los típicos de su hoja de datos, con el reloj a 50 MHz
+// La memoria W25Q128: 16 MiB. Los tiempos son los típicos de su hoja de datos, con el reloj a 54 MHz
 class Flash
 {
     public readonly byte[] Datos = new byte[1 << 24];
-    public long Grabar = 20000, Borrar = 2250000;        // 0.4 ms y 45 ms, en ciclos
+    public long Grabar = 21600, Borrar = 2430000;        // 0.4 ms y 45 ms, en ciclos
     readonly byte[] pagina = new byte[256];
     readonly bool[] tocado = new bool[256];
     bool activa, permiso;

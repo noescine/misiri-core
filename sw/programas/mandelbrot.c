@@ -26,8 +26,8 @@ int main(void) {
     u32 ciclos = leer_csr(mcycle) - inicio;
     for (int fila = 0; fila < FILAS; fila++) imprimir(dibujo[fila]);
     imprimir_num(vueltas); imprimir(" vueltas en "); imprimir_num(ciclos); imprimir(" ciclos ("); imprimir_tiempo(ciclos);
-    u32 mflops = vueltas * 8 * 500 / ciclos;            // En décimos
-    imprimir(" a 50 MHz): "); imprimir_num(mflops / 10); imprimir_car('.'); imprimir_car('0' + mflops % 10); imprimir(" MFLOPS\n");
+    u32 mflops = vueltas * 8 * (FRECUENCIA / 100000) / ciclos;   // En décimos
+    imprimir(" a "); imprimir_num(FRECUENCIA / 1000000); imprimir(" MHz): "); imprimir_num(mflops / 10); imprimir_car('.'); imprimir_car('0' + mflops % 10); imprimir(" MFLOPS\n");
     // La mitad de abajo es el reflejo de la de arriba
     for (int fila = 0; fila < FILAS; fila++)
         for (int col = 0; col < COLUMNAS; col++)
