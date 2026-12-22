@@ -6,7 +6,7 @@ Ejecuta 78 instrucciones: enteros, multiplicación y división, punto flotante d
 
 | | |
 |---|---|
-| 🚀 **[MISIRI.exe](https://github.com/noescine/misiri-core/releases)** | Para escribir un programa, correrlo en la PC sin Vivado ni placa, y mandarlo a la placa |
+| 🚀 **[MISIRI.exe](https://github.com/noescine/misiri-core/releases)** | Para escribir un programa, correrlo en la PC sin Vivado ni placa, medir cuánto tarda y mandarlo a la placa |
 | 📘 **[Manual del programador](docs/MANUAL_DEL_PROGRAMADOR.pdf)** | El kit para hacer programas, apps y juegos: la API con el costo en ciclos de cada función, cinco formas de organizar un programa, HDMI1 a 1080p y 720p, una app paso a paso y recetas |
 | 📄 **[Documento de arquitectura (PDF)](docs/arquitectura/arquitectura.pdf)** | Cada módulo por dentro, el recorrido de los datos paso a paso, las 78 instrucciones y el porqué del diseño |
 
@@ -14,11 +14,11 @@ Ejecuta 78 instrucciones: enteros, multiplicación y división, punto flotante d
 
 ## 🚀 Pruébalo
 
-![La aplicación con un programa ya simulado](docs/img/aplicacion.png)
+![La aplicación con fractal ya simulado: el código arriba y, en la pestaña Pantalla, el Mandelbrot a color que dibujó en HDMI1](docs/img/aplicacion.png)
 
 1. Descarga `MISIRI.exe` de la [página de versiones](https://github.com/noescine/misiri-core/releases). Es para Windows y no se instala.
 2. Descarga un GCC para RISC-V: el menú *Ayuda* lleva a uno gratuito.
-3. Elige un programa en *Ejemplos*, o escribe el tuyo, y presiona **F5**: la aplicación lo compila y lo **simula** en la PC, y la consola dice qué avisó el compilador, qué imprimió el programa y cuántos ciclos tardaría en la placa. Lo que escribas bajo la consola le llega por la UART, y abajo se ven los LEDs y el display, como en la placa. Lo que dibuja en HDMI1 sale en la pestaña *Pantalla*, y con ella a la vista cada tecla le llega al programa al momento: `atrapa` es un juego mínimo para empezar el tuyo. Lo que guardes en `Documentos\MISIRI` sale en *Ejemplos › Mis programas*.
+3. Elige un programa en *Ejemplos*, o escribe el tuyo, y presiona **F5**: la aplicación lo compila y lo **simula** en la PC, y la consola dice qué avisó el compilador, qué imprimió el programa y cuántos ciclos tardaría en la placa. Lo que escribas bajo la consola le llega por la UART, y abajo se ven los LEDs y el display, como en la placa. Lo que dibuja en HDMI1 sale en la pestaña *Pantalla*, y con ella a la vista cada tecla le llega al programa al momento: `atrapa` es un juego mínimo para empezar el tuyo. Lo que guardes en `Documentos\MISIRI` sale en *Ejemplos › Mis programas*. El menú *Rendimiento* trae los siete programas que más le exigen al núcleo, y *Medir todo* los corre uno tras otro y da una tabla con sus ciclos y lo que tardarían en la placa.
 4. Con la placa, **F8** le manda el programa por el USB de la UART en un par de segundos, y la pestaña *Placa* muestra lo que imprime. El menú *Placa* también pone el circuito (`.bit`) en la FPGA o en su flash, con el Vivado que tengas instalado; eso se hace una vez.
 
 ```c
@@ -48,7 +48,7 @@ La aplicación cuenta los mismos ciclos que el circuito. ¿Hiciste algo con MISI
 | Reloj | 54 MHz en la placa; 56.2 MHz como máximo, 56.7 sin punto flotante |
 | Tamaño | 4,945 LUT, el 24 % de la FPGA; 2,469 sin punto flotante |
 | Punto flotante | 33 veces más rápido que calcularlo con instrucciones de enteros, en la prueba `mandelbrot` |
-| Cálculo, a 54 MHz | 1,000 dígitos de π en 1.44 s y 3,000 en 12.8 s; una matriz de 64 × 64 por otra en 35 ms, a 7.1 ciclos por multiplicación con enteros o con flotantes (15 MFLOPS); un hash SHA-256 cada 5,206 ciclos; una generación del juego de la vida de 240 × 127 células en 24.0 ms, animada en HDMI1 a 29 por segundo; un plasma de 320 × 169 en 14 ms por cuadro, a 30 cuadros por segundo; un Mandelbrot de 960 × 540 a color en 2.30 s y un raytracer de tres esferas con sombras y reflejos en 7.4 s, que se dibujan en HDMI1 en 24 ms más. Son los ejemplos `pi`, `matrices`, `sha256`, `vida`, `video`, `fractal` y `raytracer` |
+| Cálculo, a 54 MHz | 1,000 dígitos de π en 1.44 s y 3,000 en 12.8 s; una matriz de 64 × 64 por otra en 35 ms, a 7.1 ciclos por multiplicación con enteros o con flotantes (15 MFLOPS); un hash SHA-256 cada 5,206 ciclos; una generación del juego de la vida de 240 × 127 células en 24.0 ms, animada en HDMI1 a 29 por segundo; un plasma de 320 × 169 en 14 ms por cuadro, a 30 cuadros por segundo; un Mandelbrot de 960 × 540 a color en 2.30 s y un raytracer de tres esferas con sombras y reflejos en 7.4 s, que se dibujan en HDMI1 en 24 ms más. Son los programas del menú *Rendimiento* de `MISIRI.exe`: `pi`, `matrices`, `sha256`, `vida`, `video`, `fractal` y `raytracer`, que *Medir todo* (o `MISIRI.exe --rendimiento`) corre de una vez |
 | Comprobado | En simulación, también con las pruebas que publica la organización de RISC-V, y en la placa AX7035B: arranca desde su flash, cuenta en los LEDs, escribe en el display, habla por la UART y recibe programas por ella; los ejemplos dan ahí los mismos ciclos que en `MISIRI.exe`, y `atrapa` se juega con las teclas que manda su pestaña *Placa*. En el monitor, por HDMI1, se vieron la terminal y las imágenes de `fractal` y `raytracer`. El arranque desde la flash de J10, por ahora solo en simulación |
 
 El reloj máximo y el tamaño son los que da Vivado, después del ruteo, para la FPGA de la placa Alinx AX7035B: una Artix-7 35T. En la placa, a 54 MHz, sobran 0.28 ns por ciclo.
