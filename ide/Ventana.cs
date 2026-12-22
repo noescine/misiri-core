@@ -263,12 +263,13 @@ class Ventana : Form
         arriba.Controls.Add(puertos); arriba.Controls.Add(conectar);
         var alMomento = new CheckBox { Text = "Cada tecla al momento", AutoSize = true, Margin = new Padding(8, 5, 0, 0) };
         arriba.Controls.Add(alMomento);
-        arriba.Controls.Add(new Label { Text = "921600 8N1. Lo que escribas abajo se manda al dar Enter, o cada tecla con la casilla (para juegos).",
+        arriba.Controls.Add(new Label { Text = "921600 8N1. Lo que escribas abajo se manda al dar Enter, o cada tecla, flechas incluidas, con la casilla (para juegos).",
                                         AutoSize = true, ForeColor = Color.Gray, Margin = new Padding(8, 7, 0, 0) });
         puertos.DropDown += delegate { ListarPuertos(); };
         conectar.Click += delegate { if (serie == null) Conectar(); else Desconectar(); };
         enviar.KeyDown += (s, e) =>
         {
+            if (alMomento.Checked && Flecha(e.KeyData) != null) { e.SuppressKeyPress = true; AlaPlaca(Flecha(e.KeyData)); return; }
             if (e.KeyCode != Keys.Enter || alMomento.Checked) return;
             e.SuppressKeyPress = true;
             if (AlaPlaca(enviar.Text + "\r\n")) enviar.Clear();
@@ -283,6 +284,26 @@ class Ventana : Form
         var panel = new Panel { Dock = DockStyle.Fill };
         panel.Controls.Add(monitor); panel.Controls.Add(enviar); panel.Controls.Add(arriba);    // El primero llena lo que dejan los otros
         return panel;
+    }
+    // Las flechas no escriben una letra: van como en una terminal, ESC [ A a D. Con Shift o Ctrl, no
+    static string Flecha(Keys k)
+    {
+        switch (k)
+        {
+            case Keys.Up:    return "\x1b[A";
+            case Keys.Down:  return "\x1b[B";
+            case Keys.Right: return "\x1b[C";
+            case Keys.Left:  return "\x1b[D";
+            default:         return null;
+        }
+    }
+    // Las flechas no llegan a KeyPress, y el TabControl las usaría para cambiar de pestaña: se toman antes
+    protected override bool ProcessCmdKey(ref Message msg, Keys keyData)
+    {
+        string f = Flecha(keyData);
+        if (f == null || !pantalla.Visible || hilo == null || !hilo.IsAlive) return base.ProcessCmdKey(ref msg, keyData);
+        maquina.Mandar(Encoding.ASCII.GetBytes(f));
+        return true;
     }
     bool AlaPlaca(string texto)
     {
