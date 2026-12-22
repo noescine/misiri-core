@@ -1,6 +1,35 @@
 // misiri.c: salida de texto por la consola del bus externo y manejo de la flash.
 #include "misiri.h"
 
+void pantalla_car(char c) {
+    while (PANTALLA & 1) {}
+    PANTALLA = (u8)c;
+}
+
+void pantalla_cursor(u32 fila, u32 columna) { PANTALLA_CURSOR = fila << 8 | columna; }
+
+void pantalla_formato(u32 columnas, u32 renglones, u32 tamano, u32 opaca) {
+    PANTALLA_FORMATO = columnas | renglones << 8 | tamano << 16 | opaca << 20;
+}
+
+void pantalla_lugar(u32 x, u32 y) { PANTALLA_LUGAR = x | y << 16; }
+
+void grafico_esperar(void) {
+    while (!(GRAFICO_ESCALA & 0x100)) {}
+}
+
+void grafico_ver(u32 pagina, u32 escala) {
+    GRAFICO_ESCALA = escala;
+    GRAFICO_PAGINA = pagina;
+    while (GRAFICO_PAGINA != pagina) {}
+}
+
+void grafico_renglon(u32 pagina, u32 y, const u8 *puntos, u32 n) {
+    volatile u32 *d = (volatile u32 *)(GRAFICO_IMAGEN(pagina) + y * GRAFICO_RENGLON);
+    const u32 *s = (const u32 *)puntos;
+    for (u32 k = 0; k < n / 4; k++) d[k] = s[k];
+}
+
 void imprimir_car(char c) {
     while (UART_ESTADO & 1) {}
     CONSOLA = (u8)c;

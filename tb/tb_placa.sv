@@ -1,12 +1,17 @@
 `timescale 1ns / 1ps
 `include "w25q.svh"
+`include "ddr3.svh"
 
 // -----------------------------------------------------------------------------
 // tb_placa: ax7035b_top con sw/hex/placa.hex y una flash W25Q vacía en J10. Comprueba que el
 // programa identifica la flash, la muestra en el display y la escribe por la UART, prende el primer
 // LED, devuelve por la UART lo que le llega, que el botón de reset apaga los LEDs y que la flash de
-// configuración nunca se selecciona. Lo que hace el arranque con un programa guardado: tb_arranque. Al final carga otro programa por la
-// UART (cargador): con la suma bien corre, con la suma mal contesta ERR y deja el núcleo detenido.
+// configuración nunca se selecciona y que el saludo también queda en la pantalla de HDMI1. Lo que
+// hace el arranque con un programa guardado: tb_arranque. Después carga otro programa por la UART
+// (cargador): con la suma bien corre, con la suma mal contesta ERR y deja el núcleo detenido.
+// Al final carga uno que escribe en la ventana de la DDR3 (con ddr3.svh en lugar de la MIG)
+// mientras la MIG no acepta nada: la cola se llena, el núcleo espera y, cuando la MIG vuelve, todo
+// llega a su lugar.
 // -----------------------------------------------------------------------------
 
 module tb_placa;
@@ -25,12 +30,29 @@ module tb_placa;
     // El video lo prueba tb_hdmi. Aquí el MMCM se queda en reset, y el video también: los
     // modelos del MMCM y de OSERDESE2 hacían la simulación veinte veces más lenta
     initial force dut.u_mmcm.RST = 1'b1;
+    // Lo mismo con el PLL de la DDR3: sus 200 MHz los da el testbench
+    reg clk_200 = 0;
+    always #2.5 clk_200 = ~clk_200;
+    initial begin
+        force dut.u_pll.RST = 1'b1;
+        force dut.clk_200 = clk_200;
+        force dut.pll_listo = 1'b1;
+    end
+    wire [15:0] ddr3_dq;
+    wire [1:0]  ddr3_dqs_n, ddr3_dqs_p, ddr3_dm;
+    wire [13:0] ddr3_addr;
+    wire [2:0]  ddr3_ba;
+    wire        ddr3_ras_n, ddr3_cas_n, ddr3_we_n, ddr3_reset_n, ddr3_ck_p, ddr3_ck_n, ddr3_cke, ddr3_cs_n, ddr3_odt;
 
     ax7035b_top #(.IMEM_FILE("../../sw/hex/placa.hex"), .SILENCIO(100 * BIT)) dut (
         .clk_50m(clk), .rst_n(rst_n), .led_n(led_n), .seg_n(seg_n), .sel_n(sel_n),
         .uart_rx(uart_rx), .uart_tx(uart_tx), .flash_cs_n(cs_n), .flash_sck(sck), .flash_mosi(mosi),
         .flash_miso(miso), .qspi_cs_n(qspi_cs_n), .tmds_clk_p(tmds_clk_p), .tmds_clk_n(tmds_clk_n),
-        .tmds_p(tmds_p), .tmds_n(tmds_n), .hdmi_out_en(hdmi_out_en)
+        .tmds_p(tmds_p), .tmds_n(tmds_n), .hdmi_out_en(hdmi_out_en),
+        .ddr3_dq(ddr3_dq), .ddr3_dqs_n(ddr3_dqs_n), .ddr3_dqs_p(ddr3_dqs_p), .ddr3_addr(ddr3_addr),
+        .ddr3_ba(ddr3_ba), .ddr3_ras_n(ddr3_ras_n), .ddr3_cas_n(ddr3_cas_n), .ddr3_we_n(ddr3_we_n),
+        .ddr3_reset_n(ddr3_reset_n), .ddr3_ck_p(ddr3_ck_p), .ddr3_ck_n(ddr3_ck_n), .ddr3_cke(ddr3_cke),
+        .ddr3_cs_n(ddr3_cs_n), .ddr3_dm(ddr3_dm), .ddr3_odt(ddr3_odt)
     );
     pullup (miso);
     w25q chip (.sck(sck), .cs_n(cs_n), .mosi(mosi), .miso(miso));
@@ -76,15 +98,38 @@ module tb_placa;
                           32'h45630313,           // addi t1, t1, 0x456
                           32'h0062AA23,           // sw   t1, 0x14(t0)
                           32'h0000006F};          // j    .
+    // Otro: espera a que la DDR3 esté lista, pone escala 3 y la imagen 1, escribe 600 palabras en
+    // ella, de 600 a 1, y pone en el display lo que lee de GRAFICO_ESCALA
+    bit [31:0] dibuja[] = '{32'h200002B7,          // lui  t0, 0x20000
+                           32'h0282A303,           // 1: lw t1, 0x28(t0)
+                           32'h10037313,           // andi t1, t1, 0x100
+                           32'hFE030CE3,           // beqz t1, 1b
+                           32'h00300313,           // li   t1, 3
+                           32'h0262A423,           // sw   t1, 0x28(t0)
+                           32'h00100313,           // li   t1, 1
+                           32'h0262A623,           // sw   t1, 0x2C(t0)
+                           32'h284003B7,           // lui  t2, 0x28400
+                           32'h25800E13,           // li   t3, 600
+                           32'h01C3A023,           // 2: sw t3, 0(t2)
+                           32'h00438393,           // addi t2, t2, 4
+                           32'hFFFE0E13,           // addi t3, t3, -1
+                           32'hFE0E1AE3,           // bnez t3, 2b
+                           32'h0282A303,           // lw   t1, 0x28(t0)
+                           32'h0062AA23,           // sw   t1, 0x14(t0)
+                           32'h0000006F};          // j    .
+    bit [31:0] programa[];
 
     task automatic cargar(bit [31:0] suma);
-        foreach (nuevo[i]) suma += nuevo[i];
+        foreach (programa[i]) suma += programa[i];
         mandar_palabra(32'h3CC35AA5);             // La marca: A5 5A C3 3C
         esperar_final("STRT\015\n", 80 * BIT);   // La PC espera la respuesta antes de seguir
-        mandar_palabra(nuevo.size());
-        foreach (nuevo[i]) mandar_palabra(nuevo[i]);
+        mandar_palabra(programa.size());
+        foreach (programa[i]) mandar_palabra(programa[i]);
         mandar_palabra(suma);
     endtask
+
+    int esperas = 0;                              // Ciclos que el núcleo esperó a la cola de la imagen
+    always @(posedge clk) if (dut.a_imagen && dut.g_lleno) esperas++;
 
     // Para el cargador: lo que sale termina con `que` (antes pueden venir los ecos del programa)
     task automatic esperar_final(string que, int ciclos);
@@ -99,6 +144,15 @@ module tb_placa;
         int k = 0;
         while (texto != que && k < ciclos) begin @(posedge clk); k++; end
         revisar(texto == que, $sformatf("por la UART salió \"%s\", no \"%s\"", texto, que));
+    endtask
+
+    // La terminal de HDMI1: aquí el MMCM no corre, así que se lee su memoria. Con la pantalla recién
+    // borrada, el renglón 0 de la pantalla es el de la memoria
+    task automatic revisar_pantalla(string que, bit [15:0] cursor, string falla);
+        string hay = "";
+        for (int k = 0; k < que.len(); k++) hay = {hay, string'(byte'(dut.u_pantalla.letras[k]))};
+        revisar(hay == que && dut.u_pantalla.cursor == cursor,
+                $sformatf("%s: dice \"%s\" y el cursor está en %h", falla, hay, dut.u_pantalla.cursor));
     endtask
 
     // Lo que debe prender cada carácter, según el manual de la placa: seg_n[0] es A ... seg_n[6] es G
@@ -134,6 +188,7 @@ module tb_placa;
         esperar_leds(4'b0001, 2000, "al arrancar no se prendió el primer LED");
         revisar_display("EF4018", "el display no muestra la identificación de la flash");
         esperar_texto("MISIRI 00ef4018\015\n", 0);
+        revisar_pantalla("MISIRI 00ef4018", 16'h0100, "el saludo no quedó en la pantalla");
         mandar_uart("z");
         esperar_texto("MISIRI 00ef4018\015\nz", 12 * BIT);
         rst_n = 0;
@@ -147,6 +202,7 @@ module tb_placa;
         // Cargador: un programa nuevo por la UART
         repeat (200 * BIT) @(negedge clk);       // Que termine el saludo del arranque después del reset
         texto = "";
+        programa = nuevo;
         cargar(0);
         esperar_final("STRT\015\nRDY\015\n", 80 * BIT);
         revisar_display("123456", "el programa cargado no escribió en el display");
@@ -171,6 +227,25 @@ module tb_placa;
         rst_n = 1;
         repeat (100) @(negedge clk);              // Lo que tarda en escribir el display
         revisar_display("123456", "después de ERR y del botón de reset no corrió lo que quedó en imem");
+
+        // La imagen de la DDR3, con la MIG detenida mientras el programa escribe
+        force dut.u_ddr3.app_rdy = 1'b0;
+        texto = "";
+        programa = dibuja;
+        cargar(0);
+        esperar_final("STRT\015\nRDY\015\n", 80 * BIT);
+        repeat (20000) @(negedge clk);
+        revisar(esperas > 10000 && dut.display != 30'h103, $sformatf("con la cola llena el núcleo no esperó: %0d ciclos", esperas));
+        release dut.u_ddr3.app_rdy;
+        for (int k = 0; k < 2000 && dut.display != 30'h103; k++) @(negedge clk);
+        revisar(dut.display == 30'h103, $sformatf("GRAFICO_ESCALA se leyó %h y no 103", dut.display));
+        repeat (2000) @(negedge clk);
+        for (int k = 0; k < 600; k++) begin
+            automatic int b = 4194304 + 4 * k;
+            automatic logic [127:0] w = dut.u_ddr3.mem.exists(b >> 4) ? dut.u_ddr3.mem[b >> 4] : 'x;
+            revisar(w[32 * ((b >> 2) % 4) +: 32] === 600 - k, $sformatf("la palabra %0d de la imagen 1 es %h", k, w[32 * ((b >> 2) % 4) +: 32]));
+        end
+        revisar(dut.u_ddr3.faltas == 0, $sformatf("la MIG vio: %s", dut.u_ddr3.falta));
         $display("Ordenes 9F a la flash: %0d", chip.ordenes[8'h9F]);
         if (malos == 0) $display("RESULTADO: OK");
         else            $display("RESULTADO: FALLA (%0d)", malos);

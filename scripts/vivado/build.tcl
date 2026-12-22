@@ -76,6 +76,7 @@ proc tb_files     {} { return [find_files [file join $::repo tb] *.sv] }
 proc sync_fileset {fileset files} {
     set current {}
     foreach f [get_files -quiet -of_objects [get_filesets $fileset]] {
+        if {[file extension $f] eq ".xci"} { continue }   ;# Los IP los pone ip_ddr3
         set path [file normalize $f]
         if {$path in $files} { lappend current $path } else { remove_files -fileset $fileset $f }
     }
@@ -84,14 +85,57 @@ proc sync_fileset {fileset files} {
     }
 }
 
+# La MIG (el IP ddr3), generada desde scripts/vivado/ddr3.prj. Si el .prj cambió, se genera otra vez.
+proc ip_ddr3 {} {
+    set prj [file join $::repo scripts vivado ddr3.prj]
+    set fh [open $prj r]; set nuevo [read $fh]; close $fh
+    set ip [get_ips -quiet ddr3]
+    if {[llength $ip] > 0} {
+        set copia [file join [get_property IP_DIR $ip] origen.prj]
+        set viejo ""
+        if {[file exists $copia]} { set fh [open $copia r]; set viejo [read $fh]; close $fh }
+        if {$viejo eq $nuevo} { return }
+        set dir [get_property IP_DIR $ip]
+        # La MIG vive en su propio fileset, ddr3; si su .xci ya no está, se quita el fileset
+        set xci [get_files -quiet -all *ddr3.xci]
+        if {[llength $xci] > 0} { remove_files $xci } else { delete_fileset [get_filesets ddr3] }
+        file delete -force $dir
+    }
+    create_ip -name mig_7series -vendor xilinx.com -library ip -module_name ddr3
+    set ip [get_ips ddr3]
+    # La MIG reescribe ddr3.prj a su modo: para saber si cambió se guarda también como llegó
+    file copy -force $prj [file join [get_property IP_DIR $ip] ddr3.prj]
+    file copy -force $prj [file join [get_property IP_DIR $ip] origen.prj]
+    set_property -dict [list CONFIG.XML_INPUT_FILE ddr3.prj CONFIG.RESET_BOARD_INTERFACE Custom \
+                             CONFIG.MIG_DONT_TOUCH_PARAM Custom CONFIG.BOARD_MIG_PARAM Custom] $ip
+    generate_target {instantiation_template synthesis} $ip
+}
+
+# La MIG se genera en CORE.srcs, que no se versiona: en una copia nueva del repo, CORE.xpr la nombra
+# pero su .xci no existe, y Vivado no abre el proyecto. Se quita del .xpr y ip_ddr3 la vuelve a crear.
+proc sin_mig_perdida {} {
+    if {[file exists [file join [file dirname $::xpr] CORE.srcs sources_1 ip ddr3 ddr3.xci]]} { return }
+    set fh [open $::xpr r]; set lineas [split [read $fh] "\n"]; close $fh
+    set quedan {}
+    set fuera 0
+    foreach l $lineas {
+        if {[regexp {<FileSet Name="ddr3"|<Run Id="ddr3_} $l]} { set fuera 1 }
+        if {!$fuera} { lappend quedan $l }
+        if {$fuera && [regexp {</FileSet>|</Run>} $l]} { set fuera 0 }
+    }
+    set fh [open $::xpr w]; puts -nonewline $fh [join $quedan "\n"]; close $fh
+}
+
 # Abre el proyecto con los archivos que hay en el repo.
 proc open_synced_project {} {
+    sin_mig_perdida
     open_project $::xpr
     set_property -name xsim.simulate.runtime -value -all -objects [get_filesets sim_1]
     sync_fileset sources_1 [rtl_files]
     sync_fileset constrs_1 [constr_files]
     sync_fileset sim_1     [tb_files]
     sync_fileset utils_1   {}
+    ip_ddr3
     set_property top $::TOP_PLACA [get_filesets sources_1]
     set_property top $::TOP_SIM [get_filesets sim_1]
     set_property generic "IMEM_FILE=$::PROGRAMA" [get_filesets sources_1]
@@ -193,7 +237,8 @@ proc simulate {} {
 # entrada que el módulo no usa (lo dice un aviso), una salida que nadie lee o una que no cambia.
 # Tampoco acepta un reset asíncrono: si llega en pleno flanco, puede dañar lo que guarda una memoria.
 proc check {} {
-    read_verilog [rtl_files]
+    # La MIG, solo con sus puertos: su RTL es de Xilinx y no tiene por qué pasar estas reglas
+    read_verilog [concat [rtl_files] [list [file join $::repo scripts vivado ddr3_caja.v]]]
     # Primero el top de la placa, que falla con cualquier aviso menos este, que es a propósito:
     # qspi_cs_n deja siempre sin seleccionar la flash de configuración y hdmi_out_en siempre da los 5 V
     set_msg_config -id {Synth 8-3917} -string {qspi_cs_n} -new_severity INFO

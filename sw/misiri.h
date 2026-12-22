@@ -12,14 +12,30 @@ typedef int                s32;
 typedef long long          s64;
 
 // ---- Aparatos del bus externo. Los cuatro primeros los simula tb/tb_programas.sv
-#define CONSOLA (*(volatile u32 *)0x20000000)   // Escribir: imprime un carácter (en la placa, por la UART)
+#define CONSOLA (*(volatile u32 *)0x20000000)   // Escribir: imprime un carácter (en la placa, por la UART y en HDMI1)
 #define FIN     (*(volatile u32 *)0x20000004)   // Escribir: termina el programa; 0 = todo bien
 #define LINEAS  (*(volatile u32 *)0x20000008)   // Escribir: sube esas líneas de interrupción, 1 a 7
 #define AZAR    (*(volatile u32 *)0x2000000C)   // Leer: un número al azar
 #define LEDS    (*(volatile u32 *)0x20000010)   // En la placa AX7035B: bit k en 1 prende el LED k+1
 #define DISPLAY (*(volatile u32 *)0x20000014)   // En la placa: seis dígitos hex (bits 23:0) y sus puntos (29:24)
-#define UART_ESTADO (*(volatile u32 *)0x20000018) // En la placa: bit 0, la UART está mandando; bit 1, hay bytes por leer
+#define UART_ESTADO (*(volatile u32 *)0x20000018) // En la placa: bit 0, la UART o la terminal ocupadas; bit 1, hay bytes por leer
 #define UART_DATO   (*(volatile u32 *)0x2000001C) // En la placa: leer saca el más viejo de una cola de 16
+
+// ---- HDMI1 en la placa: 1920x1080 a 30 Hz. Atrás, una imagen en la DDR3; encima, la terminal de texto
+#define PANTALLA         (*(volatile u32 *)0x20000020) // Escribir pone un carácter solo en la terminal; bit 0, ocupada
+#define PANTALLA_CURSOR  (*(volatile u32 *)0x20000024) // fila << 8 | columna, con sw
+#define PANTALLA_FORMATO (*(volatile u32 *)0x20000030) // columnas | renglones << 8 | tamaño << 16 | opaca << 20; la borra
+#define PANTALLA_LUGAR   (*(volatile u32 *)0x20000034) // x | y << 16: su esquina de arriba a la izquierda, en pixeles
+#define GRAFICO_ESCALA   (*(volatile u32 *)0x20000028) // 0: sin imagen; 1 a 15: pixeles por punto de la imagen. Leído, bit 8: DDR3 lista
+#define GRAFICO_PAGINA   (*(volatile u32 *)0x2000002C) // La imagen que se ve, de 0 a 31; leído, la que ya se ve
+#define GRAFICO_PALETA   ((volatile u32 *)0x20000400)  // 256 colores 0x00RRGGBB, con sw; no se leen
+#define GRAFICO_IMAGEN(p) ((volatile u8 *)(0x28000000 + (p) * 0x400000)) // Solo se escribe: el punto (x, y) es [y * 2048 + x]
+#define GRAFICO_RENGLON  2048                           // Bytes de un renglón de la imagen, use los que use
+void pantalla_formato(u32 columnas, u32 renglones, u32 tamano, u32 opaca); // 1-240, 1-67, 0-2 (letras de 8x16 << tamaño)
+void pantalla_lugar(u32 x, u32 y);
+void grafico_esperar(void);                           // Hasta que la DDR3 esté lista (al encender tarda unos ms)
+void grafico_ver(u32 pagina, u32 escala);             // Escoge la imagen y espera a que se vea
+void grafico_renglon(u32 pagina, u32 y, const u8 *puntos, u32 n); // n puntos (múltiplo de 4) desde x = 0
 
 // ---- Temporizador: una interrupción en la línea 0 cada PERIODO ciclos; 0 lo detiene
 #define TIMER_PERIODO (*(volatile u32 *)0x40000000)
@@ -45,7 +61,9 @@ void flash_grabar(u32 dir, const void *datos, u32 n); // n bytes, ya borrados, d
 void fin(u32 resultado) __attribute__((noreturn));
 #define COMPROBAR(bien) do { if (!(bien)) fin(__LINE__); } while (0)
 
-void imprimir_car(char c);                            // En la placa, espera a que la UART esté libre
+void imprimir_car(char c);                            // En la placa, espera a que la UART y la pantalla estén libres
+void pantalla_car(char c);                            // Solo en la terminal de HDMI1, sin esperar a la UART
+void pantalla_cursor(u32 fila, u32 columna);
 char leer_car(void);                                  // Espera a que llegue un byte por la UART
 void imprimir(const char *texto);
 void imprimir_num(u32 n);

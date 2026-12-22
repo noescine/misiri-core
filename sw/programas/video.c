@@ -150,7 +150,7 @@ int main(void) {
     for (u32 y = 0; y < 16; y++)
         for (u32 x = 0; x < 16; x++) { s32 dx = 2 * x - 15, dy = 2 * y - 15; mono[y][x] = dx * dx + dy * dy < 200 ? 1 + (x ^ y) % 7 : 0; }
 
-    imprimir("escena                               bytes  ciclos/cuadro  cuadros/s  % de 60 Hz    huella\n");
+    imprimir("escena                            ciclos/cuadro  cuadros/s  % 60 Hz    huella\n");
     u32 todo = 0;
     for (u32 e = 0; e < ESCENAS; e++) {
         DISPLAY = bcd(e + 1);
@@ -162,8 +162,8 @@ int main(void) {
         todo += ciclos * CUADROS;
         const u8 *dibujo = e < 2 ? &texto[0][0] : ancho == 0 ? &p.uno[0][0] : escenas[e].dibujar == copiar ? &p.ocho[ancho * alto] : p.ocho;
         u32 bytes = e < 2 ? sizeof texto : ancho == 0 ? sizeof p.uno : ancho * alto;
-        imprimir(escenas[e].nombre); columna(bytes, 6, 0); columna(ciclos, 15, 0);
-        columna(500000000u / ciclos, 11, 1); columna(ciclos * 12 / 10000, 12, 1);
+        imprimir(escenas[e].nombre); columna(ciclos, 14, 0);
+        columna(500000000u / ciclos, 11, 1); columna(ciclos * 12 / 10000, 9, 1);
         imprimir("  "); imprimir_hex(huella(dibujo, bytes)); imprimir_car('\n');
         if (escenas[e].dibujar == copiar)                // El cuadro copiado es igual al original
             for (u32 k = 0; k < bytes / 4; k++) COMPROBAR(p.w[k] == p.w[k + bytes / 4]);

@@ -19,6 +19,8 @@ module banco #(parameter int CASO = 0);
     wire [3:0] led_n;
     wire [7:0] seg_n;
     wire [5:0] sel_n;
+    wire [15:0] dq;                               // La DDR3 no se usa aquí: sus pines quedan sueltos
+    wire [1:0] dqs_n, dqs_p;
     string     texto = "";
     always #10 clk = ~clk;
 
@@ -26,7 +28,10 @@ module banco #(parameter int CASO = 0);
         .clk_50m(clk), .rst_n(rst_n), .led_n(led_n), .seg_n(seg_n), .sel_n(sel_n),
         .uart_rx(1'b1), .uart_tx(uart_tx), .flash_cs_n(cs_n), .flash_sck(sck), .flash_mosi(mosi),
         .flash_miso(miso), .qspi_cs_n(qspi_cs_n),
-        .tmds_clk_p(), .tmds_clk_n(), .tmds_p(), .tmds_n(), .hdmi_out_en()
+        .tmds_clk_p(), .tmds_clk_n(), .tmds_p(), .tmds_n(), .hdmi_out_en(),
+        .ddr3_dq(dq), .ddr3_dqs_n(dqs_n), .ddr3_dqs_p(dqs_p), .ddr3_addr(), .ddr3_ba(), .ddr3_ras_n(),
+        .ddr3_cas_n(), .ddr3_we_n(), .ddr3_reset_n(), .ddr3_ck_p(), .ddr3_ck_n(), .ddr3_cke(), .ddr3_cs_n(),
+        .ddr3_dm(), .ddr3_odt()
     );
     initial force dut.u_mmcm.RST = 1'b1;          // Sin video, como en tb_placa
     pullup (miso);                                // Como en el XDC: sin flash se lee 0xFF

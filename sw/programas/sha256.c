@@ -45,7 +45,7 @@ static void imprimir_hash(const u32 h[8]) {
 int main(void) {
     u32 h[8];
     sha256("abc", 3, h);                                 // El ejemplo del estándar (FIPS 180-4)
-    imprimir("SHA-256(\"abc\") = ");
+    imprimir("SHA-256\n\"abc\" = ");
     imprimir_hash(h);
     COMPROBAR(h[0] == 0xba7816bf && h[7] == 0xf20015ad);
 
@@ -64,11 +64,11 @@ int main(void) {
         if (h[0] < 0x00100000) break;
     }
     u32 ciclos = leer_csr(mcycle) - inicio;
-    imprimir("SHA-256(\""); imprimir(texto); imprimir("\") = ");
+    imprimir("\""); imprimir(texto); imprimir("\" = ");
     imprimir_hash(h);
     imprimir_num(n + 1); imprimir(" hashes en "); imprimir_num(ciclos); imprimir(" ciclos ("); imprimir_tiempo(ciclos); imprimir("): ");
     imprimir_num(ciclos / (n + 1)); imprimir(" por hash, ");
-    imprimir_num(50000000 / (ciclos / (n + 1))); imprimir(" hashes por segundo a 50 MHz\n");
+    imprimir_num(50000000 / (ciclos / (n + 1))); imprimir(" por segundo\n");
     COMPROBAR(n == 13 && h[0] == 0x000882d7 && h[7] == 0x0a479eb2);
     return 0;
 }

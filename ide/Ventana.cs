@@ -28,6 +28,10 @@ class Ventana : Form
     readonly Editor editor = new Editor();
     readonly TabControl pestanas = new TabControl { Dock = DockStyle.Fill };
     readonly TextBox registros = Texto(), listado = Texto();
+    readonly PictureBox pantalla = new PictureBox { Dock = DockStyle.Fill, SizeMode = PictureBoxSizeMode.Zoom, BackColor = Color.Black,
+                                                    Image = new Bitmap(1920, 1080, System.Drawing.Imaging.PixelFormat.Format32bppRgb) };    // HDMI1
+    readonly int[] pixeles = new int[1920 * 1080];
+    int pantallaVista = -1;                              // Hasta qué cambio de la pantalla se ve
     readonly RichTextBox consola = new RichTextBox { Dock = DockStyle.Fill, ReadOnly = true, WordWrap = false, ScrollBars = RichTextBoxScrollBars.Both,
                                                      BorderStyle = BorderStyle.None, BackColor = Color.White, Font = new Font("Consolas", 10), DetectUrls = false };
     readonly ToolStripStatusLabel estado = new ToolStripStatusLabel("Listo") { Spring = true, TextAlign = ContentAlignment.MiddleLeft };
@@ -131,7 +135,8 @@ class Ventana : Form
         };
         var pConsola = new Panel { Dock = DockStyle.Fill };
         pConsola.Controls.Add(consola); pConsola.Controls.Add(entrada);    // El primero llena lo que deja el otro
-        Pestana("Consola", pConsola); Pestana("Registros", registros); Pestana("Instrucciones", listado);
+        Pestana("Consola", pConsola); Pestana("Pantalla", pantalla).BackColor = Color.Black;
+        Pestana("Registros", registros); Pestana("Instrucciones", listado);
         pPlaca = Pestana("Placa", MonitorSerie());
 
         var division = new SplitContainer { Dock = DockStyle.Fill, Orientation = Orientation.Horizontal, SplitterWidth = 6, Size = ClientSize };
@@ -528,6 +533,16 @@ class Ventana : Form
         estado.Text = (!acabo ? "Simulando: " : !maquina.Termino ? "Simulación detenida: " : maquina.Resultado == 0 ? "Simulación: terminó bien; " :
                        "Simulación: " + Final(maquina.Resultado) + "; ") + cuenta;
         luces.Text = maquina.Placa();
+        if (maquina.PantallaCambios != pantallaVista)
+        {
+            pantallaVista = maquina.PantallaCambios;
+            maquina.Componer(pixeles);
+            var b = (Bitmap)pantalla.Image;
+            var d = b.LockBits(new Rectangle(0, 0, 1920, 1080), System.Drawing.Imaging.ImageLockMode.WriteOnly, b.PixelFormat);
+            Marshal.Copy(pixeles, 0, d.Scan0, pixeles.Length);
+            b.UnlockBits(d);
+            pantalla.Invalidate();
+        }
         if (!acabo) return;
         Corriendo(false);
         Decir(estado.Text);
