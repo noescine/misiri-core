@@ -136,6 +136,7 @@ class Ventana : Form
         var pConsola = new Panel { Dock = DockStyle.Fill };
         pConsola.Controls.Add(consola); pConsola.Controls.Add(entrada);    // El primero llena lo que deja el otro
         Pestana("Consola", pConsola); Pestana("Pantalla", pantalla).BackColor = Color.Black;
+        pestanas.SelectedIndexChanged += delegate { MostrarPantalla(); };
         Pestana("Registros", registros); Pestana("Instrucciones", listado);
         pPlaca = Pestana("Placa", MonitorSerie());
 
@@ -498,7 +499,8 @@ class Ventana : Form
         Decir("SIMULACIÓN en la PC, no en la placa: cuenta los mismos ciclos que el circuito");
         inicio = consola.TextLength;
         detener = false;
-        hilo = new Thread(delegate() { while (!detener && !maquina.Termino) for (int k = 0; k < 10000 && !maquina.Termino; k++) maquina.Ciclo(); }) { IsBackground = true };
+        hilo = new Thread(delegate() { while (!detener && !maquina.Termino) for (int k = 0; k < 10000 && !maquina.Termino; k++) maquina.Ciclo(); })
+            { IsBackground = true, Priority = ThreadPriority.BelowNormal };   // La ventana primero, aunque la PC esté ocupada
         Corriendo(true);
         hilo.Start();
     }
@@ -533,20 +535,22 @@ class Ventana : Form
         estado.Text = (!acabo ? "Simulando: " : !maquina.Termino ? "Simulación detenida: " : maquina.Resultado == 0 ? "Simulación: terminó bien; " :
                        "Simulación: " + Final(maquina.Resultado) + "; ") + cuenta;
         luces.Text = maquina.Placa();
-        if (maquina.PantallaCambios != pantallaVista)
-        {
-            pantallaVista = maquina.PantallaCambios;
-            maquina.Componer(pixeles);
-            var b = (Bitmap)pantalla.Image;
-            var d = b.LockBits(new Rectangle(0, 0, 1920, 1080), System.Drawing.Imaging.ImageLockMode.WriteOnly, b.PixelFormat);
-            Marshal.Copy(pixeles, 0, d.Scan0, pixeles.Length);
-            b.UnlockBits(d);
-            pantalla.Invalidate();
-        }
+        MostrarPantalla();
         if (!acabo) return;
         Corriendo(false);
         Decir(estado.Text);
         MostrarRegistros();
+    }
+    void MostrarPantalla()
+    {
+        if (maquina.PantallaCambios == pantallaVista || !pantalla.Visible) return;   // Componer 1920 x 1080 cuesta: solo si se ve
+        pantallaVista = maquina.PantallaCambios;
+        maquina.Componer(pixeles);
+        var b = (Bitmap)pantalla.Image;
+        var d = b.LockBits(new Rectangle(0, 0, 1920, 1080), System.Drawing.Imaging.ImageLockMode.WriteOnly, b.PixelFormat);
+        Marshal.Copy(pixeles, 0, d.Scan0, pixeles.Length);
+        b.UnlockBits(d);
+        pantalla.Invalidate();
     }
     static string Tiempo(long ciclos)
     {

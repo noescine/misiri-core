@@ -111,7 +111,7 @@ int main(void) {
     for (u32 k = 0; k < ANCHO / 4; k++) renglon[k] = 0;
     for (u32 y = 0; y < ALTO; y++) grafico_renglon(0, y, (const u8 *)renglon, ANCHO);
     u32 borrar = leer_csr(mcycle) - t0;
-    grafico_ver(0, 2);
+    grafico_ver(0, 1920 / ANCHO);                    // Llena la pantalla: con ANCHO de 1920, 960, 640 o 480 y ALTO = ANCHO * 9 / 16
     imprimir("Raytracer 960x540 a color: 3 esferas, sombras y reflejos\n");
 
     static const u8 BAYER[16] = { 0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5 };

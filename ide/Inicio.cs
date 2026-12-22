@@ -4,8 +4,8 @@
 //                                        entre con < archivo le llega por la UART. Con imagen.png deja
 //                                        ahí lo que se ve al final en HDMI1
 //   MISIRI.exe --probar   carpeta        corre sw/hex y build/oficiales de una copia del repo
-//   MISIRI.exe --cargar   COM3 programa.hex   lo manda a la placa por el puerto serie, lo arranca y
-//                                             muestra lo que imprime hasta que se calla 15 s
+//   MISIRI.exe --cargar   COM3 programa.hex [< archivo]   lo manda a la placa por el puerto serie, lo
+//                                             arranca, le manda el archivo y muestra lo que imprime hasta que se calla 15 s
 //   MISIRI.exe --jtag     circuito.bit   pone el circuito en la FPGA (necesita Vivado)
 //   MISIRI.exe --flash    circuito.bit   lo graba en la flash de la placa, para que arranque solo
 using System;
@@ -84,6 +84,12 @@ static class Inicio
                         if (p != null) error = Placa.Cargar(p, programa, null);
                         if (error != null) { Console.WriteLine(error); return 1; }
                         Console.WriteLine("Cargado: corre en la placa. Lo que imprime:");
+                        if (Console.IsInputRedirected)                    // Lo de "< archivo" le llega por la UART, como en --correr
+                        {
+                            byte[] entra = new byte[1 << 16];
+                            int n = Console.OpenStandardInput().Read(entra, 0, entra.Length);
+                            if (n > 0) p.Write(entra, 0, n);
+                        }
                         // shortcut: un programa que nunca se calla sigue hasta Ctrl+C
                         p.ReadTimeout = 15000;  // fractal y raytracer calculan segundos sin imprimir
                         try { while (true) Console.Write((char)p.ReadByte()); } catch (TimeoutException) { }
