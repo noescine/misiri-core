@@ -28,6 +28,10 @@ class Ventana : Form
     readonly Editor editor = new Editor();
     readonly TabControl pestanas = new TabControl { Dock = DockStyle.Fill };
     readonly TextBox registros = Texto(), listado = Texto();
+    readonly PictureBox pantalla = new PictureBox { Dock = DockStyle.Fill, SizeMode = PictureBoxSizeMode.Zoom, BackColor = Color.Black,
+                                                    Image = new Bitmap(1920, 1080, System.Drawing.Imaging.PixelFormat.Format32bppRgb) };    // HDMI1
+    readonly int[] pixeles = new int[1920 * 1080];
+    int pantallaVista = -1;                              // Hasta qué cambio de la pantalla se ve
     readonly RichTextBox consola = new RichTextBox { Dock = DockStyle.Fill, ReadOnly = true, WordWrap = false, ScrollBars = RichTextBoxScrollBars.Both,
                                                      BorderStyle = BorderStyle.None, BackColor = Color.White, Font = new Font("Consolas", 10), DetectUrls = false };
     readonly ToolStripStatusLabel estado = new ToolStripStatusLabel("Listo") { Spring = true, TextAlign = ContentAlignment.MiddleLeft };
@@ -101,7 +105,7 @@ class Ventana : Form
         Opcion(mPlaca, "Elegir &Vivado...", Keys.None, delegate { ElegirVivado(); });
 
         // Las pruebas revisan el núcleo con COMPROBAR; lo demás es para ver qué hace MISIRI
-        string[] pruebas = { "enteros", "flash", "flotantes", "funciones", "interrupciones", "memoria", "tiempos", "trampas" };
+        string[] pruebas = { "enteros", "flash", "flotantes", "funciones", "interrupciones", "mandelbrot", "memoria", "tiempos", "trampas" };
         var mPruebas = new ToolStripMenuItem("&Pruebas del núcleo");
         foreach (string n in Compilador.Ejemplos())
         {
@@ -111,6 +115,12 @@ class Ventana : Form
         }
         mEjemplos.DropDownItems.Add(new ToolStripSeparator());
         mEjemplos.DropDownItems.Add(mPruebas);
+        // Los programas del usuario, de su carpeta: no van dentro de MISIRI.exe ni al repositorio
+        var mMios = new ToolStripMenuItem("&Mis programas");
+        mMios.DropDownItems.Add("...");                  // Sin uno, el submenú no se abre
+        mMios.DropDownOpening += delegate { ListarMios(mMios); };
+        quietos.Add(mMios);
+        mEjemplos.DropDownItems.Add(mMios);
         Opcion(mAyuda, "&Manual del programador", Keys.F1, delegate { Web(MANUAL); });
         Opcion(mAyuda, "Descargar un &compilador", Keys.None, delegate { Web(Compilador.Descarga); });
 
@@ -121,7 +131,7 @@ class Ventana : Form
         quietos.Add(Boton(barra, "Cargar en la placa  F8", delegate { CargarPrograma(); }));
 
         consola.DoubleClick += delegate { IrAlError(); };
-        entrada.HandleCreated += delegate { SendMessage(entrada.Handle, 0x1501, (IntPtr)1, "Lo que escribas aquí le llega al programa simulado por la UART al dar Enter"); };
+        entrada.HandleCreated += delegate { SendMessage(entrada.Handle, 0x1501, (IntPtr)1, "Lo que escribas aquí le llega al programa simulado por la UART al dar Enter; con la pestaña Pantalla a la vista, cada tecla"); };
         entrada.KeyDown += (s, e) =>
         {
             if (e.KeyCode != Keys.Enter) return;
@@ -131,7 +141,17 @@ class Ventana : Form
         };
         var pConsola = new Panel { Dock = DockStyle.Fill };
         pConsola.Controls.Add(consola); pConsola.Controls.Add(entrada);    // El primero llena lo que deja el otro
-        Pestana("Consola", pConsola); Pestana("Registros", registros); Pestana("Instrucciones", listado);
+        Pestana("Consola", pConsola); Pestana("Pantalla", pantalla).BackColor = Color.Black;
+        pestanas.SelectedIndexChanged += delegate { MostrarPantalla(); };
+        // Con la pantalla a la vista, cada tecla le llega al programa simulado al momento: así se juega
+        KeyPreview = true;
+        KeyPress += (s, e) =>
+        {
+            if (!pantalla.Visible || hilo == null || !hilo.IsAlive) return;
+            maquina.Mandar(Encoding.GetEncoding(28591).GetBytes(e.KeyChar == '\r' ? "\r\n" : e.KeyChar.ToString()));
+            e.Handled = true;
+        };
+        Pestana("Registros", registros); Pestana("Instrucciones", listado);
         pPlaca = Pestana("Placa", MonitorSerie());
 
         var division = new SplitContainer { Dock = DockStyle.Fill, Orientation = Orientation.Horizontal, SplitterWidth = 6, Size = ClientSize };
@@ -190,6 +210,22 @@ class Ventana : Form
         using (var d = new OpenFileDialog { Filter = "Programas (*.c;*.S)|*.c;*.s|Todos|*.*" })
             if (d.ShowDialog(this) == DialogResult.OK) Leer(d.FileName);
     }
+    static readonly string MIOS = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments), "MISIRI");
+    void ListarMios(ToolStripMenuItem m)                 // Cada vez que se abre: así sale lo recién guardado
+    {
+        m.DropDownItems.Clear();
+        string[] mios = new string[0];
+        try { if (Directory.Exists(MIOS)) mios = Directory.GetFiles(MIOS).Where(f => { string x = Path.GetExtension(f).ToLower(); return x == ".c" || x == ".s"; }).OrderBy(f => f).ToArray(); }
+        catch (Exception e) { if (!(e is IOException || e is UnauthorizedAccessException)) throw; Error(e.Message); }
+        foreach (string f in mios) { string ruta = f; m.DropDownItems.Add(Path.GetFileName(f), null, delegate { if (Soltar()) Leer(ruta); }); }
+        if (mios.Length == 0) m.DropDownItems.Add(new ToolStripMenuItem("Guarda aquí tus programas .c y .S") { Enabled = false });
+        m.DropDownItems.Add(new ToolStripSeparator());
+        m.DropDownItems.Add("Abrir la carpeta " + MIOS, null, delegate
+        {
+            try { Directory.CreateDirectory(MIOS); Web(MIOS); }
+            catch (Exception e) { if (!(e is IOException || e is UnauthorizedAccessException)) throw; Error(e.Message); }
+        });
+    }
     void Leer(string ruta)
     {
         try { Poner(File.ReadAllText(ruta).Replace("\r\n", "\n"), ruta, Path.GetExtension(ruta).ToLower() == ".s"); }
@@ -225,22 +261,34 @@ class Ventana : Form
         var arriba = new FlowLayoutPanel { Dock = DockStyle.Top, AutoSize = true, WrapContents = false, Padding = new Padding(0, 0, 0, 4) };
         arriba.Controls.Add(new Label { Text = "Puerto serie:", AutoSize = true, Margin = new Padding(0, 7, 4, 0) });
         arriba.Controls.Add(puertos); arriba.Controls.Add(conectar);
-        arriba.Controls.Add(new Label { Text = "921600 8N1. Lo que escribas abajo se manda al dar Enter.", AutoSize = true,
-                                        ForeColor = Color.Gray, Margin = new Padding(8, 7, 0, 0) });
+        var alMomento = new CheckBox { Text = "Cada tecla al momento", AutoSize = true, Margin = new Padding(8, 5, 0, 0) };
+        arriba.Controls.Add(alMomento);
+        arriba.Controls.Add(new Label { Text = "921600 8N1. Lo que escribas abajo se manda al dar Enter, o cada tecla con la casilla (para juegos).",
+                                        AutoSize = true, ForeColor = Color.Gray, Margin = new Padding(8, 7, 0, 0) });
         puertos.DropDown += delegate { ListarPuertos(); };
         conectar.Click += delegate { if (serie == null) Conectar(); else Desconectar(); };
         enviar.KeyDown += (s, e) =>
         {
-            if (e.KeyCode != Keys.Enter) return;
+            if (e.KeyCode != Keys.Enter || alMomento.Checked) return;
             e.SuppressKeyPress = true;
-            if (cargando || (serie == null && !Conectar())) return;
-            try { serie.Write(enviar.Text + "\r\n"); enviar.Clear(); }
-            catch (Exception x) { if (!(x is IOException || x is InvalidOperationException || x is TimeoutException)) throw; Desconectar(); Error(x.Message); }
+            if (AlaPlaca(enviar.Text + "\r\n")) enviar.Clear();
+        };
+        enviar.KeyPress += (s, e) =>
+        {
+            if (!alMomento.Checked) return;
+            e.Handled = true;
+            AlaPlaca(e.KeyChar == '\r' ? "\r\n" : e.KeyChar.ToString());
         };
         ListarPuertos();
         var panel = new Panel { Dock = DockStyle.Fill };
         panel.Controls.Add(monitor); panel.Controls.Add(enviar); panel.Controls.Add(arriba);    // El primero llena lo que dejan los otros
         return panel;
+    }
+    bool AlaPlaca(string texto)
+    {
+        if (cargando || (serie == null && !Conectar())) return false;
+        try { serie.Write(texto); return true; }
+        catch (Exception x) { if (!(x is IOException || x is InvalidOperationException || x is TimeoutException)) throw; Desconectar(); Error(x.Message); return false; }
     }
     void ListarPuertos()
     {
@@ -493,7 +541,8 @@ class Ventana : Form
         Decir("SIMULACIÓN en la PC, no en la placa: cuenta los mismos ciclos que el circuito");
         inicio = consola.TextLength;
         detener = false;
-        hilo = new Thread(delegate() { while (!detener && !maquina.Termino) for (int k = 0; k < 10000 && !maquina.Termino; k++) maquina.Ciclo(); }) { IsBackground = true };
+        hilo = new Thread(delegate() { while (!detener && !maquina.Termino) for (int k = 0; k < 10000 && !maquina.Termino; k++) maquina.Ciclo(); })
+            { IsBackground = true, Priority = ThreadPriority.BelowNormal };   // La ventana primero, aunque la PC esté ocupada
         Corriendo(true);
         hilo.Start();
     }
@@ -528,10 +577,22 @@ class Ventana : Form
         estado.Text = (!acabo ? "Simulando: " : !maquina.Termino ? "Simulación detenida: " : maquina.Resultado == 0 ? "Simulación: terminó bien; " :
                        "Simulación: " + Final(maquina.Resultado) + "; ") + cuenta;
         luces.Text = maquina.Placa();
+        MostrarPantalla();
         if (!acabo) return;
         Corriendo(false);
         Decir(estado.Text);
         MostrarRegistros();
+    }
+    void MostrarPantalla()
+    {
+        if (maquina.PantallaCambios == pantallaVista || !pantalla.Visible) return;   // Componer 1920 x 1080 cuesta: solo si se ve
+        pantallaVista = maquina.PantallaCambios;
+        maquina.Componer(pixeles);
+        var b = (Bitmap)pantalla.Image;
+        var d = b.LockBits(new Rectangle(0, 0, 1920, 1080), System.Drawing.Imaging.ImageLockMode.WriteOnly, b.PixelFormat);
+        Marshal.Copy(pixeles, 0, d.Scan0, pixeles.Length);
+        b.UnlockBits(d);
+        pantalla.Invalidate();
     }
     static string Tiempo(long ciclos)
     {

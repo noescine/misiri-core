@@ -1,15 +1,18 @@
 // Inicio: abre la ventana o, con argumentos, trabaja sin ella.
 //   MISIRI.exe --compilar programa.c     deja programa.hex junto al archivo
-//   MISIRI.exe --correr   programa.hex   lo simula e imprime lo que escribe; lo que entre con
-//                                        < archivo le llega por la UART
+//   MISIRI.exe --correr   programa.hex [imagen.png]   lo simula e imprime lo que escribe; lo que
+//                                        entre con < archivo le llega por la UART. Con imagen.png deja
+//                                        ahí lo que se ve al final en HDMI1
 //   MISIRI.exe --probar   carpeta        corre sw/hex y build/oficiales de una copia del repo
-//   MISIRI.exe --cargar   COM3 programa.hex   lo manda a la placa por el puerto serie, lo arranca y
-//                                             muestra lo que imprime hasta que se calla 2 s
+//   MISIRI.exe --cargar   COM3 programa.hex [< archivo]   lo manda a la placa por el puerto serie, lo
+//                                             arranca, le manda el archivo y muestra lo que imprime hasta que se calla 15 s
 //   MISIRI.exe --jtag     circuito.bit   pone el circuito en la FPGA (necesita Vivado)
 //   MISIRI.exe --flash    circuito.bit   lo graba en la flash de la placa, para que arranque solo
 using System;
+using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using System.Text;
 using System.Threading;
 using System.Windows.Forms;
 
@@ -54,6 +57,16 @@ static class Inicio
                         lector.Join(500);                    // Un archivo entra completo antes de empezar: la cuenta de ciclos no cambia
                     }
                     Correr(m, 2000000000);
+                    if (args.Length > 2)
+                        using (var b = new System.Drawing.Bitmap(1920, 1080, System.Drawing.Imaging.PixelFormat.Format32bppRgb))
+                        {
+                            var pixeles = new int[1920 * 1080];
+                            m.Componer(pixeles);
+                            var d = b.LockBits(new System.Drawing.Rectangle(0, 0, 1920, 1080), System.Drawing.Imaging.ImageLockMode.WriteOnly, b.PixelFormat);
+                            System.Runtime.InteropServices.Marshal.Copy(pixeles, 0, d.Scan0, pixeles.Length);
+                            b.UnlockBits(d);
+                            b.Save(args[2], System.Drawing.Imaging.ImageFormat.Png);
+                        }
                     Console.Write(m.Consola);
                     if (m.Placa() != "") Console.WriteLine(m.Placa());
                     Console.WriteLine("{0}; {1:N0} ciclos, {2:N0} instrucciones", !m.Termino ? "No terminó" :
@@ -71,7 +84,14 @@ static class Inicio
                         if (p != null) error = Placa.Cargar(p, programa, null);
                         if (error != null) { Console.WriteLine(error); return 1; }
                         Console.WriteLine("Cargado: corre en la placa. Lo que imprime:");
+                        if (Console.IsInputRedirected)                    // Lo de "< archivo" le llega por la UART, como en --correr
+                        {
+                            byte[] entra = new byte[1 << 16];
+                            int n = Console.OpenStandardInput().Read(entra, 0, entra.Length);
+                            if (n > 0) p.Write(entra, 0, n);
+                        }
                         // shortcut: un programa que nunca se calla sigue hasta Ctrl+C
+                        p.ReadTimeout = 15000;  // fractal y raytracer calculan segundos sin imprimir
                         try { while (true) Console.Write((char)p.ReadByte()); } catch (TimeoutException) { }
                         return 0;
                     }
@@ -137,6 +157,42 @@ static class Inicio
             }
             Console.WriteLine("riscv-tests: pasan {0} de {1}", pasan, total);
         }
+        malos += ProbarPantalla();
         return malos;
+    }
+
+    // La pantalla de HDMI1 con casos escogidos, como tb/tb_pantalla.sv
+    static int ProbarPantalla()
+    {
+        var m = new Maquina();
+        m.Reiniciar();
+        Action<string> poner = s => { foreach (char c in s) m.ALaPantalla((byte)c); };
+        Func<int, string> fila = r => Encoding.GetEncoding(28591).GetString(m.Pantalla, m.Columnas * r, m.Columnas).TrimEnd();
+        var fallas = new List<string>();
+        Action<bool, string> revisar = (bien, que) => { if (!bien) fallas.Add(que); };
+        revisar(m.Columnas == 120 && m.Renglones == 33 && m.Tamano == 1 && m.Y0 == 12, "el formato al reiniciar");
+        m.Formato(300 & 0xFF | 0x7F << 8 | 3 << 16);
+        revisar(m.Columnas == 44 && m.Renglones == 67 && m.Tamano == 2, "recortar el formato");
+        m.Formato(0 | 0 << 8);
+        revisar(m.Columnas == 1 && m.Renglones == 1, "formato en 0");
+        // Una letra a la vista: "!" (0x18 en su renglón 4) en (16, 1) de 8x16, desde el lugar (100, 50)
+        m.Formato(80 | 30 << 8 | 1 << 20); m.X0 = 100; m.Y0 = 50;
+        m.ALaPantalla((byte)'\n'); m.ALaPantalla((byte)'!');
+        var p = new int[1920 * 1080];
+        m.Componer(p);
+        revisar(p[(50 + 16 + 4) * 1920 + 100 + 3] == 0xFFFFFF && p[(50 + 16 + 4) * 1920 + 100 + 2] == 0 && p[49 * 1920 + 100] == 0,
+                "dibujar una letra");
+        m.Formato(80 | 30 << 8);
+        poner(new string('a', 80) + "\nsegunda\rS\b\bX\u0080\u0001\t");
+        revisar(fila(0) == new string('a', 80) && fila(1) == "X\u007Fgunda" && fila(2) == "",
+                "una línea justa y \\n, \\r, \\b y el recuadro");
+        poner(new string('\n', 29) + new string('b', 80) + "c");
+        revisar(fila(0) == "" && fila(27) == "" && fila(28) == new string('b', 80) && fila(29) == "c",
+                "subir con \\n y con una letra: " + fila(0) + "|" + fila(28) + "|" + fila(29));
+        poner("\f");
+        revisar(Enumerable.Range(0, 30).All(r => fila(r) == ""), "\\f no borró todo");
+        foreach (string f in fallas) Console.WriteLine("FALLA pantalla: " + f);
+        Console.WriteLine("pantalla: {0}", fallas.Count == 0 ? "ok" : "FALLA");
+        return fallas.Count;
     }
 }

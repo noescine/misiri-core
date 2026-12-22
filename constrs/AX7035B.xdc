@@ -68,7 +68,10 @@ set_false_path -to [get_ports {flash_cs_n flash_sck flash_mosi}]
 set_false_path -from [get_ports flash_miso]
 
 ## HDMI1, en el banco 35 (3.3 V): reloj y canales 0 (azul), 1 (verde) y 2 (rojo) de TMDS. Los relojes
-## de 25 y 125 MHz los deriva la herramienta del MMCM
+## de 74.22 y 371.09 MHz los deriva la herramienta del MMCM. De clk al píxel cruzan arriba, el
+## formato y el lugar de pantalla, que cambian pocas veces (si se leen a medio cambio, se ve mal
+## un cuadro), y la escala y la página de grafico, que se toman entre cuadros
+set_max_delay -datapath_only -from [get_clocks clk] -to [get_clocks -of_objects [get_pins u_mmcm/CLKOUT1]] 13.0
 set_property -dict {PACKAGE_PIN E1 IOSTANDARD TMDS_33} [get_ports tmds_clk_p]
 set_property -dict {PACKAGE_PIN D1 IOSTANDARD TMDS_33} [get_ports tmds_clk_n]
 set_property -dict {PACKAGE_PIN G1 IOSTANDARD TMDS_33} [get_ports {tmds_p[0]}]
@@ -80,3 +83,14 @@ set_property -dict {PACKAGE_PIN J1 IOSTANDARD TMDS_33} [get_ports {tmds_n[2]}]
 ## Siempre en 1: los 5 V del conector para el monitor
 set_property -dict {PACKAGE_PIN M6 IOSTANDARD LVCMOS33} [get_ports hdmi_out_en]
 set_false_path -to [get_ports hdmi_out_en]
+
+## DDR3 (banco 34, 1.5 V): sus pines y tiempos los pone la MIG, desde scripts/vivado/ddr3.prj.
+## grafico cruza el núcleo (clk), la MIG (ui_clk, 100 MHz) y el píxel con colas de punteros Gray y
+## con registros que cambian a lo más una vez por renglón: basta que lleguen en un periodo del
+## reloj que los recibe
+set ui    [get_clocks -of_objects [get_pins u_ddr3/ui_clk]]
+set pixel [get_clocks -of_objects [get_pins u_mmcm/CLKOUT1]]
+set_max_delay -datapath_only -from [get_clocks clk] -to $ui 10.0
+set_max_delay -datapath_only -from $ui -to [get_clocks clk] 20.0
+set_max_delay -datapath_only -from $pixel -to $ui 10.0
+set_max_delay -datapath_only -from $pixel -to [get_clocks clk] 20.0

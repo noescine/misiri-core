@@ -1,6 +1,7 @@
 // Maquina: simulador de misiri_soc, exacto en ciclos. Avanza de uno en uno, igual que el circuito.
 // En el bus externo tiene lo de las pruebas (consola, fin, líneas, azar) y lo de la placa (LEDs,
-// display y la UART, que aquí manda al instante).
+// display, la UART, que aquí manda al instante, y HDMI1: la terminal, que nunca está ocupada, y la
+// imagen de la DDR3, siempre lista).
 using System;
 using System.Collections.Generic;
 using System.Text;
@@ -50,6 +51,21 @@ class Maquina
     long otroByte;                                       // Ciclo en que puede llegar el siguiente
     const int BYTE_UART = 540;                           // 10 bits de 54 ciclos: 921600 baudios a 50 MHz
 
+    // ---- La terminal de HDMI1, como pantalla.v: la letra (f, c) está en Pantalla[f * Columnas + c]
+    public readonly byte[] Pantalla = new byte[67 * 240];
+    public int Columnas, Renglones, Tamano, X0, Y0;
+    public bool Opaca;
+    public int PantallaCambios;                          // Crece con cada cambio: la ventana redibuja si cambió
+    int fila, columna;
+    bool pendiente;                                      // Se escribió en la última columna: lo siguiente va abajo
+
+    // ---- La imagen de atrás, como grafico.v: 32 imágenes de 4 MiB, que se crean al escribirlas
+    public int Escala, Pagina;                           // Pagina: la que se ve
+    int pedida, hastaCuadro;                             // La que pidió el programa: se ve al empezar el cuadro
+    const int CUADRO = 1667368;                          // Ciclos de 50 MHz en un cuadro de 2200 x 1125 a 74.21875 MHz
+    public readonly uint[] Paleta = new uint[256];
+    public readonly byte[][] Imagen = new byte[32][];
+
     // ---- Lo que pasó en el ciclo
     bool iReq, espera;
     byte ack;
@@ -64,6 +80,85 @@ class Maquina
         lock (Consola) Consola.Clear();
         leds = display = 0; escrito = false; pone = saca = 0; Array.Clear(cola, 0, 16); otroByte = 0;
         lock (entrada) entrada.Clear();
+        Columnas = 120; Renglones = 33; Tamano = 1; Opaca = false; X0 = 0; Y0 = 12;
+        BorrarPantalla();
+        // Como al configurar la FPGA: la paleta RGB 3-3-2 y la DDR3 en ceros
+        Escala = Pagina = pedida = 0; hastaCuadro = CUADRO;
+        for (int i = 0; i < 256; i++) Paleta[i] = (uint)((i >> 5) * 255 / 7 << 16 | ((i >> 2) & 7) * 255 / 7 << 8 | (i & 3) * 85);
+        Array.Clear(Imagen, 0, Imagen.Length);
+    }
+
+    void BorrarPantalla()
+    {
+        lock (Pantalla) for (int k = 0; k < Pantalla.Length; k++) Pantalla[k] = 0x20;
+        fila = columna = 0; pendiente = false; PantallaCambios++;
+    }
+
+    // Lo mismo que pantalla.v, sin el tiempo de borrar
+    public void ALaPantalla(byte b)
+    {
+        lock (Pantalla)
+        {
+            if (b >= 0x20)
+            {
+                if (pendiente)
+                {
+                    pendiente = false; columna = 0;
+                    if (fila < Renglones - 1) fila++; else Subir();
+                }
+                Pantalla[fila * Columnas + columna] = b >= 0x7F ? (byte)0x7F : b;
+                if (columna == Columnas - 1) pendiente = true; else columna++;
+            }
+            else if (b == '\r') { columna = 0; pendiente = false; }
+            else if (b == '\n') { columna = 0; pendiente = false; if (fila < Renglones - 1) fila++; else Subir(); }
+            else if (b == '\b') { if (pendiente) pendiente = false; else if (columna > 0) columna--; }
+            else if (b == '\f') { BorrarPantalla(); return; }
+            else return;                                 // Los demás de control no hacen nada
+            PantallaCambios++;
+        }
+    }
+    void Subir()
+    {
+        int c = Columnas, n = (Renglones - 1) * c;
+        Array.Copy(Pantalla, c, Pantalla, 0, n);
+        for (int k = n; k < n + c; k++) Pantalla[k] = 0x20;
+    }
+
+    // El formato como lo recorta pantalla.v: de 1 a 240 columnas, de 1 a 67 renglones, tamaño hasta 2
+    public void Formato(uint d)
+    {
+        int c = (int)(d & 0xFF), r = (int)(d >> 8 & 0x7F);
+        Columnas = c == 0 ? 1 : Math.Min(c, 240); Renglones = r == 0 ? 1 : Math.Min(r, 67);
+        Tamano = (d & 0x20000) != 0 ? 2 : (int)(d >> 16 & 1); Opaca = (d & 0x100000) != 0;
+        BorrarPantalla();
+    }
+
+    // Lo que se ve en HDMI1, 1920 × 1080 en 0xRRGGBB: la imagen y encima la terminal, como hdmi.v
+    public void Componer(int[] pixeles)
+    {
+        // La simulación sigue en otro hilo: cada valor se lee una vez, para que no cambie a la mitad
+        int escala = Escala, x0 = X0, y0 = Y0;
+        byte[] img = escala == 0 ? null : Imagen[Pagina];
+        var columna = new int[1920];
+        for (int x = 0; x < 1920; x++) columna[x] = escala == 0 ? 0 : x / escala;
+        for (int y = 0; y < 1080; y++)
+        {
+            int renglon = escala == 0 ? 0 : y / escala * 2048, k = y * 1920;
+            for (int x = 0; x < 1920; x++)
+                pixeles[k + x] = escala == 0 ? 0 : (int)Paleta[img == null ? 0 : img[renglon + columna[x]]];
+        }
+        lock (Pantalla)
+        {
+            int t = Tamano, columnas = Columnas, ancho = columnas << (3 + t), alto = Renglones << (4 + t);
+            bool opaca = Opaca;
+            for (int y = Math.Max(0, y0); y < Math.Min(1080, y0 + alto); y++)
+                for (int x = Math.Max(0, x0); x < Math.Min(1920, x0 + ancho); x++)
+                {
+                    int tx = (x - x0) >> t, ty = (y - y0) >> t, letra = Pantalla[(ty >> 4) * columnas + (tx >> 3)];
+                    if ((Fuente.Puntos[letra * 16 + (ty & 15)] >> (7 - (tx & 7)) & 1) != 0) pixeles[y * 1920 + x] = 0xFFFFFF;
+                    else if (opaca) pixeles[y * 1920 + x] = 0;
+                }
+        }
     }
 
     // Lo que la persona manda por la UART. Llega de a un byte, al ritmo de la placa
@@ -122,6 +217,7 @@ class Maquina
                     if (((pone - saca) & 31) < 16) { cola[pone & 15] = b; pone = (pone + 1) & 31; }
                 }
         }
+        if (--hastaCuadro == 0) { hastaCuadro = CUADRO; if (Pagina != pedida) { Pagina = pedida; PantallaCambios++; } }
         Ciclos++;
     }
     bool escribePeriodo;
@@ -424,6 +520,11 @@ class Maquina
                     case 5: w = display; break;
                     case 6: w = pone != saca ? 2u : 0; break;            // El bit 0 queda en 0: aquí la UART manda al instante
                     case 7: w = cola[saca & 15]; if (pone != saca) saca = (saca + 1) & 31; break;
+                    case 9: w = (uint)(fila << 8 | columna); break;     // 8: la pantalla nunca está ocupada
+                    case 10: w = 0x100u | (uint)Escala; break;           // La DDR3 siempre está lista
+                    case 11: w = (uint)Pagina; break;
+                    case 12: w = (uint)(Opaca ? 1 << 20 : 0) | (uint)(Tamano << 16 | Renglones << 8 | Columnas); break;
+                    case 13: w = (uint)(Y0 << 16 | X0); break;
                 }
                 return LISTO;
             case 3:
@@ -462,11 +563,31 @@ class Maquina
             case 2:
                 switch ((dir & 0x0FFFFFFF) >> 2)                         // Las demás direcciones no guardan nada
                 {
-                    case 0: lock (Consola) Consola.Append((char)(dato & 0xFF)); break;
+                    case 0: lock (Consola) Consola.Append((char)(dato & 0xFF)); ALaPantalla((byte)dato); break;
                     case 1: Termino = true; Resultado = dato; break;
                     case 2: lineas |= (byte)(dato & 0xFE); break;
                     case 4: if ((dir & 3) == 0) leds = dato & 0xF; break;              // Como en la placa: con el byte 0
                     case 5: if (tam == 2) { display = dato & 0x3FFFFFFF; escrito = true; } break;   // Y solo con sw
+                    case 8: ALaPantalla((byte)dato); break;
+                    case 9:
+                        if (tam == 2) lock (Pantalla)
+                        {
+                            fila = (int)Math.Min(dato >> 8 & 0xFF, (uint)Renglones - 1); columna = (int)Math.Min(dato & 0xFF, (uint)Columnas - 1);
+                            pendiente = false; PantallaCambios++;
+                        }
+                        break;
+                    case 10: if ((dir & 3) == 0) { Escala = (int)(dato & 15); PantallaCambios++; } break;
+                    case 11: if ((dir & 3) == 0) pedida = (int)(dato & 31); break;
+                    case 12: if (tam == 2) lock (Pantalla) Formato(dato); break;
+                    case 13: if (tam == 2) { X0 = (int)(dato & 0x7FF); Y0 = (int)(dato >> 16 & 0x7FF); PantallaCambios++; } break;
+                }
+                if ((dir & 0x0FFFFC00) == 0x400 && tam == 2) { Paleta[dir >> 2 & 255] = dato & 0xFFFFFF; PantallaCambios++; }
+                if ((dir & 0x08000000) != 0)                                    // La ventana de la imagen: 128 MiB
+                {
+                    uint b = dir & 0x07FFFFFF;
+                    byte[] img = Imagen[b >> 22] ?? (Imagen[b >> 22] = new byte[1 << 22]);
+                    for (int k = 0; k < (1 << tam); k++) img[(b & 0x3FFFFF) + k] = (byte)(dato >> 8 * k);
+                    PantallaCambios++;
                 }
                 return LISTO;
             case 4:
