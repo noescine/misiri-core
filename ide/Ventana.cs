@@ -608,10 +608,17 @@ class Ventana : Form
     {
         if (maquina.PantallaCambios == pantallaVista || !pantalla.Visible) return;   // Componer 1920 x 1080 cuesta: solo si se ve
         pantallaVista = maquina.PantallaCambios;
-        maquina.Componer(pixeles);
+        int ancho, alto;
+        maquina.Componer(pixeles, out ancho, out alto);
         var b = (Bitmap)pantalla.Image;
-        var d = b.LockBits(new Rectangle(0, 0, 1920, 1080), System.Drawing.Imaging.ImageLockMode.WriteOnly, b.PixelFormat);
-        Marshal.Copy(pixeles, 0, d.Scan0, pixeles.Length);
+        if (b.Width != ancho)                            // Cambió VIDEO_MODO
+        {
+            pantalla.Image = new Bitmap(ancho, alto, System.Drawing.Imaging.PixelFormat.Format32bppRgb);
+            b.Dispose();
+            b = (Bitmap)pantalla.Image;
+        }
+        var d = b.LockBits(new Rectangle(0, 0, ancho, alto), System.Drawing.Imaging.ImageLockMode.WriteOnly, b.PixelFormat);
+        Marshal.Copy(pixeles, 0, d.Scan0, ancho * alto);
         b.UnlockBits(d);
         pantalla.Invalidate();
     }

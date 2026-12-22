@@ -10,6 +10,9 @@
 // - Escala 7 (no divide a 1920 ni a 1080: el último punto se ve cortado), escala 1 con escrituras
 //   regadas por toda la imagen, escala 3 y escala 0, sin imagen. La paleta al configurarse es RGB
 //   3-3-2; escala y página cambian solo entre cuadros, y mostrada lo dice.
+// - En el modo 1 (1280×720 en cuadros de 1650×750), escalas 1 y 3. En cada cuadro revisado, cada
+//   renglón lee de la DDR3 solo las palabras de 16 bytes que se ven: 80 con escala 1 en el modo 1, y
+//   120 en el modo 0.
 // -----------------------------------------------------------------------------
 module tb_grafico;
     int malos = 0;
@@ -59,15 +62,19 @@ module tb_grafico;
         .init_calib_complete(calibrada), .device_temp(temperatura), .sys_rst(sys_rst)
     );
 
-    // Las líneas y columnas que recorre hdmi
+    // Las líneas y columnas que recorre hdmi; el modo cambia al empezar un cuadro
     reg [11:0] x = 0;
     reg [10:0] y = 0;
+    reg        modo = 0, modo_pedido = 0;
     always @(posedge clk_pixel) begin
-        if (x == 12'd2199) begin
+        if (x == (modo ? 1649 : 2199)) begin
             x <= 0;
-            y <= (y == 11'd1124) ? 11'd0 : y + 11'd1;
+            if (y == (modo ? 749 : 1124)) begin y <= 0; modo <= modo_pedido; end
+            else y <= y + 11'd1;
         end else x <= x + 1;
     end
+    int lecturas = 0;                       // Las más que pidió un renglón
+    always @(posedge ui_clk) if (u.k_pide > lecturas) lecturas = u.k_pide;
     wire [23:0] color;
     grafico u (
         .clk(clk), .rst_n(rst_n), .escribir(escribir), .palabra(palabra), .dato(dato), .bytes(bytes),
@@ -77,7 +84,7 @@ module tb_grafico;
         .app_cmd(app_cmd), .app_en(app_en), .app_rdy(app_rdy), .app_wdf_data(app_wdf_data),
         .app_wdf_end(app_wdf_end), .app_wdf_mask(app_wdf_mask), .app_wdf_wren(app_wdf_wren),
         .app_wdf_rdy(app_wdf_rdy), .app_rd_data(app_rd_data), .app_rd_data_valid(app_rd_data_valid),
-        .clk_pixel(clk_pixel), .rst_pixel_n(rst_pixel_n), .x(x), .y(y), .color(color)
+        .clk_pixel(clk_pixel), .rst_pixel_n(rst_pixel_n), .modo(modo), .x(x), .y(y), .color(color)
     );
 
     // ---- Lo que debería haber
@@ -109,30 +116,34 @@ module tb_grafico;
         return paleta[imagen.exists(k) ? imagen[k] : 0];
     endfunction
 
-    // Revisa un cuadro completo con escala e y página p, desde que se ve
-    task automatic revisar_cuadro(int e, int p);
-        int vistos = 0;
+    // Revisa un cuadro completo con escala e y página p, en el modo m, desde que se ve
+    task automatic revisar_cuadro(int e, int p, bit m = 0);
+        int vistos = 0, ancho = m ? 1280 : 1920, alto = m ? 720 : 1080;
+        int palabras = e == 0 ? 0 : ((ancho + e - 1) / e + 15) / 16;
         bit [11:0] x1, x2;
         bit [10:0] y1, y2;
         bit        valido1 = 0, valido2 = 0;
+        modo_pedido = m;
         // Que ya esté tomada, y desde la línea 0
-        while (!(u.e == e && u.ver == p)) @(posedge clk_pixel);
+        while (!(u.e == e && u.ver == p && modo == m)) @(posedge clk_pixel);
         @(posedge clk_pixel iff (x == 0 && y == 0));
+        lecturas = 0;
         forever begin
             @(posedge clk_pixel);
             // color ahora es el del punto de hace dos ciclos
-            if (valido2 && x2 < 1920 && y2 < 1080) begin
+            if (valido2 && x2 < ancho && y2 < alto) begin
                 bit [23:0] c = esperado(x2, y2, e, p);
                 revisar(color == c, $sformatf("escala %0d, (%0d, %0d): %h en vez de %h", e, x2, y2, color, c));
                 vistos++;
             end
             x2 = x1; y2 = y1; valido2 = valido1;
             x1 = x;  y1 = y;  valido1 = 1;
-            if (x2 == 1919 && y2 == 1079) break;
+            if (x2 == ancho - 1 && y2 == alto - 1) break;
         end
+        revisar(lecturas == palabras, $sformatf("modo %0d, escala %0d: un renglón pidió %0d palabras, no %0d", m, e, lecturas, palabras));
         revisar(mostrada == p, $sformatf("mostrada es %0d y no %0d", mostrada, p));
         revisar(escala == e, $sformatf("escala se lee %0d y no %0d", escala, e));
-        $display("escala %0d, imagen %0d: %0d puntos revisados", e, p, vistos);
+        $display("modo %0d, escala %0d, imagen %0d: %0d puntos revisados, %0d palabras por renglón", m, e, p, vistos, lecturas);
     endtask
 
     initial begin
@@ -163,6 +174,11 @@ module tb_grafico;
         // ---- Escala 3, otra vez la imagen 1; y sin imagen
         registro(0, 3); registro(1, 1);
         revisar_cuadro(3, 1);
+        // ---- En 1280×720: escala 1 con la imagen 2 y escala 3 con la 1
+        registro(0, 1); registro(1, 2);
+        revisar_cuadro(1, 2, 1);
+        registro(0, 3); registro(1, 1);
+        revisar_cuadro(3, 1, 1);
         registro(0, 0);
         revisar_cuadro(0, 1);
 

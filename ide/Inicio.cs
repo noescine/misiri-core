@@ -58,15 +58,18 @@ static class Inicio
                     }
                     Correr(m, 2000000000);
                     if (args.Length > 2)
-                        using (var b = new System.Drawing.Bitmap(1920, 1080, System.Drawing.Imaging.PixelFormat.Format32bppRgb))
+                    {
+                        var pixeles = new int[1920 * 1080];
+                        int ancho, alto;
+                        m.Componer(pixeles, out ancho, out alto);
+                        using (var b = new System.Drawing.Bitmap(ancho, alto, System.Drawing.Imaging.PixelFormat.Format32bppRgb))
                         {
-                            var pixeles = new int[1920 * 1080];
-                            m.Componer(pixeles);
-                            var d = b.LockBits(new System.Drawing.Rectangle(0, 0, 1920, 1080), System.Drawing.Imaging.ImageLockMode.WriteOnly, b.PixelFormat);
-                            System.Runtime.InteropServices.Marshal.Copy(pixeles, 0, d.Scan0, pixeles.Length);
+                            var d = b.LockBits(new System.Drawing.Rectangle(0, 0, ancho, alto), System.Drawing.Imaging.ImageLockMode.WriteOnly, b.PixelFormat);
+                            System.Runtime.InteropServices.Marshal.Copy(pixeles, 0, d.Scan0, ancho * alto);
                             b.UnlockBits(d);
                             b.Save(args[2], System.Drawing.Imaging.ImageFormat.Png);
                         }
+                    }
                     Console.Write(m.Consola);
                     if (m.Placa() != "") Console.WriteLine(m.Placa());
                     Console.WriteLine("{0}; {1:N0} ciclos, {2:N0} instrucciones", !m.Termino ? "No terminó" :
@@ -179,9 +182,10 @@ static class Inicio
         m.Formato(80 | 30 << 8 | 1 << 20); m.X0 = 100; m.Y0 = 50;
         m.ALaPantalla((byte)'\n'); m.ALaPantalla((byte)'!');
         var p = new int[1920 * 1080];
-        m.Componer(p);
-        revisar(p[(50 + 16 + 4) * 1920 + 100 + 3] == 0xFFFFFF && p[(50 + 16 + 4) * 1920 + 100 + 2] == 0 && p[49 * 1920 + 100] == 0,
-                "dibujar una letra");
+        int ancho, alto;
+        m.Componer(p, out ancho, out alto);
+        revisar(ancho == 1920 && alto == 1080 && p[(50 + 16 + 4) * 1920 + 100 + 3] == 0xFFFFFF && p[(50 + 16 + 4) * 1920 + 100 + 2] == 0
+                && p[49 * 1920 + 100] == 0, "dibujar una letra");
         m.Formato(80 | 30 << 8);
         poner(new string('a', 80) + "\nsegunda\rS\b\bX\u0080\u0001\t");
         revisar(fila(0) == new string('a', 80) && fila(1) == "X\u007Fgunda" && fila(2) == "",
@@ -191,6 +195,23 @@ static class Inicio
                 "subir con \\n y con una letra: " + fila(0) + "|" + fila(28) + "|" + fila(29));
         poner("\f");
         revisar(Enumerable.Range(0, 30).All(r => fila(r) == ""), "\\f no borró todo");
+        // VIDEO_MODO: el programa pide 1280x720, espera verlo, pide 1920x1080 y termina. Cada cambio se
+        // ve al terminar el cuadro: el primero de 1920x1080 y después uno de 1280x720
+        uint[] modo = { 0x200002B7, 0x00100313, 0x0262AC23,         // lui t0, 0x20000; li t1, 1; sw t1, 0x38(t0)
+                        0x0382A383, 0xFE038EE3, 0x0202AC23,         // 1: lw t2, 0x38(t0); beqz t2, 1b; sw x0, 0x38(t0)
+                        0x0382A383, 0xFE039EE3, 0x0002A223, 0x0000006F };  // 2: lw; bnez t2, 2b; sw x0, 4(t0); j .
+        Array.Clear(m.Rom, 0, m.Rom.Length); Array.Copy(modo, m.Rom, modo.Length); m.Reiniciar();
+        m.Formato(80 | 30 << 8 | 1 << 20); m.X0 = 100; m.Y0 = 50;
+        m.ALaPantalla((byte)'\n'); m.ALaPantalla((byte)'!');
+        while (m.Ciclos < 1800757) m.Ciclo();
+        revisar(m.Modo == 0, "el modo cambió antes de terminar el cuadro");
+        m.Ciclo();
+        m.Componer(p, out ancho, out alto);
+        revisar(m.Modo == 1 && ancho == 1280 && alto == 720 && p[(50 + 16 + 4) * 1280 + 100 + 3] == 0xFFFFFF,
+                "el modo 1 al terminar el cuadro, en 1280x720");
+        Correr(m, 3000000);
+        revisar(m.Termino && m.Resultado == 0 && m.Modo == 0 && m.Ciclos > 1800758 + 900379 && m.Ciclos < 1800758 + 900379 + 40,
+                "volver al modo 0 tras un cuadro de 1280x720: " + m.Ciclos);
         foreach (string f in fallas) Console.WriteLine("FALLA pantalla: " + f);
         Console.WriteLine("pantalla: {0}", fallas.Count == 0 ? "ok" : "FALLA");
         return fallas.Count;

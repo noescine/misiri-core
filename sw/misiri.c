@@ -24,6 +24,11 @@ void grafico_ver(u32 pagina, u32 escala) {
     while (GRAFICO_PAGINA != pagina) {}
 }
 
+void video_modo(u32 modo) {
+    VIDEO_MODO = modo & 1;
+    while (VIDEO_MODO != (modo & 1)) {}
+}
+
 void grafico_renglon(u32 pagina, u32 y, const u8 *puntos, u32 n) {
     volatile u32 *d = (volatile u32 *)(GRAFICO_IMAGEN(pagina) + y * GRAFICO_RENGLON);
     const u32 *s = (const u32 *)puntos;

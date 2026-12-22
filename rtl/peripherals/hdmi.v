@@ -1,6 +1,6 @@
 `timescale 1ns / 1ps
 // -----------------------------------------------------------------------------
-// hdmi: la imagen de HDMI1 (señal DVI, sin audio): 1920×1080 a 30 Hz. Atrás, la imagen de
+// hdmi: la imagen de HDMI1 (señal DVI, sin audio): 1920×1080 a 30 Hz o 1280×720 a 60. Atrás, la imagen de
 // grafico; encima, la terminal de texto de letras blancas que guarda pantalla, con el tamaño, el
 // lugar y las letras que ella diga. Donde una letra no tiene punto se ve la imagen, o negro si la
 // terminal es opaca.
@@ -8,10 +8,13 @@
 // - La fuente es unscii-16, de dominio público (viznut.fi/unscii): sus letras 0x20 a 0x7E y, en
 //   0x7F, su cuadro blanco (U+25A1). Cada letra son 16 renglones de 8 puntos, el primero arriba;
 //   en cada renglón, el bit 7 es el punto de la izquierda.
-// - Cada línea son 2200 píxeles: 1920 de imagen, 88 de pórtico, 44 de sincronía y 148 de pórtico.
-//   Cada cuadro, 1125 líneas: 1080, 4, 5 y 36. Las dos sincronías son positivas (CEA-861, formato 34).
-// - El estándar pide clk_pixel de 74.25 MHz, para 30 cuadros por segundo; en la placa es 0.04 %
-//   más lento.
+// - modo 0: cada línea son 2200 píxeles: 1920 de imagen, 88 de pórtico, 44 de sincronía y 148 de
+//   pórtico. Cada cuadro, 1125 líneas: 1080, 4, 5 y 36 (CEA-861, formato 34).
+// - modo 1: cada línea son 1650 píxeles: 1280, 110, 40 y 220. Cada cuadro, 750 líneas: 720, 5, 5 y
+//   20 (CEA-861, formato 4). En los dos modos las sincronías son positivas.
+// - modo_pedido llega de otro reloj; modo lo toma al terminar un cuadro, y con el reset vuelve a 0.
+// - El estándar pide clk_pixel de 74.25 MHz, para 30 o 60 cuadros por segundo; en la placa es
+//   0.04 % más lento.
 // - Cada punto tarda tres ciclos: pedir su letra a pantalla (dos) y leer su renglón en la fuente.
 //   grafico da su color en dos y aquí espera uno más; las sincronías esperan lo mismo, para salir
 //   juntas.
@@ -21,6 +24,8 @@
 module hdmi (
     input  wire       clk_pixel,          // 74.25 MHz
     input  wire       rst_n,
+    input  wire       modo_pedido,        // 0: 1920×1080 a 30 Hz; 1: 1280×720 a 60
+    output reg        modo,               // El de este cuadro
     input  wire [7:0] columnas,           // La terminal: su tamaño y su lugar
     input  wire [6:0] renglones,
     input  wire [1:0] tamano,
@@ -37,21 +42,29 @@ module hdmi (
     output wire [9:0] verde,              // Canal 1
     output wire [9:0] rojo                // Canal 2
 );
+    (* ASYNC_REG = "TRUE" *) reg [1:0] pedido;
+    wire x_fin = x == (modo ? 12'd1649 : 12'd2199);
+    wire y_fin = y == (modo ? 11'd749 : 11'd1124);
     always @(posedge clk_pixel) begin
+        pedido <= {pedido[0], modo_pedido};
         if (!rst_n) begin
             x <= 12'd0;
             y <= 11'd0;
-        end else if (x == 12'd2199) begin
+            modo <= 1'b0;
+        end else if (x_fin) begin
             x <= 12'd0;
-            y <= (y == 11'd1124) ? 11'd0 : y + 11'd1;
+            if (y_fin) begin
+                y <= 11'd0;
+                modo <= pedido[1];
+            end else y <= y + 11'd1;
         end else begin
             x <= x + 12'd1;
         end
     end
 
-    wire de    = x < 12'd1920 && y < 11'd1080;
-    wire hsync = x >= 12'd2008 && x < 12'd2052;
-    wire vsync = y >= 11'd1084 && y < 11'd1089;
+    wire de    = modo ? x < 12'd1280 && y < 11'd720 : x < 12'd1920 && y < 11'd1080;
+    wire hsync = modo ? x >= 12'd1390 && x < 12'd1430 : x >= 12'd2008 && x < 12'd2052;
+    wire vsync = modo ? y >= 11'd725 && y < 11'd730 : y >= 11'd1084 && y < 11'd1089;
     // La terminal. Su formato cruza de clk: si cambia a medio cuadro, ese cuadro puede verse mal
     wire [12:0] tx = {1'b0, x} - {2'b0, x0};
     wire [12:0] ty = {2'b0, y} - {2'b0, y0};

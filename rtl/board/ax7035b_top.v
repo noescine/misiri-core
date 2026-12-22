@@ -21,8 +21,9 @@
 //   dice si está ocupada. 0x2000_0024 (PANTALLA_CURSOR), con una palabra completa, pone el cursor
 //   en fila << 8 | columna, y leído lo da. 0x2000_0030 (PANTALLA_FORMATO) y 0x2000_0034
 //   (PANTALLA_LUGAR), con palabras completas, cambian su tamaño y su lugar (ver pantalla), y leídos
-//   los dan. Los relojes del video, 74.22 MHz de píxel y 371.09 MHz
-//   para serializar, salen de un MMCM.
+//   los dan. 0x2000_0038 (VIDEO_MODO), con una palabra completa, escoge 1920×1080 a 30 Hz (0) o
+//   1280×720 a 60 Hz (1) desde el cuadro siguiente; leído da el que se ve, y el reset vuelve al 0.
+//   Los relojes del video, 74.22 MHz de píxel y 371.09 MHz para serializar, salen de un MMCM.
 // - El núcleo y lo que habla con él van a 54 MHz, de otro MMCM: 50 × 27 / 25, exactos. Nada corre
 //   hasta que ese MMCM da su reloj estable.
 // - Detrás de la terminal va una imagen que está en la DDR3 (grafico): el núcleo la escribe en la
@@ -128,7 +129,9 @@ module ax7035b_top #(
     wire [11:0] px;
     wire [10:0] py;
     wire [23:0] fondo;
-    hdmi u_hdmi (.clk_pixel(clk_pixel), .rst_n(video_listo[1]),
+    reg         modo_pedido;                 // VIDEO_MODO, en clk
+    wire        modo_activo;                 // El que se ve, en clk_pixel
+    hdmi u_hdmi (.clk_pixel(clk_pixel), .rst_n(video_listo[1]), .modo_pedido(modo_pedido), .modo(modo_activo),
                  .columnas(formato[7:0]), .renglones(formato[14:8]), .tamano(formato[17:16]), .opaca(formato[20]),
                  .x0(lugar[10:0]), .y0(lugar[26:16]), .renglon(renglon), .columna(columna), .letra(letra),
                  .x(px), .y(py), .fondo(fondo), .azul(azul), .verde(verde), .rojo(rojo));
@@ -219,6 +222,7 @@ module ax7035b_top #(
     wire        en_lugar    = x_req & (x_addr == 26'd13);
     wire        en_escala   = x_req & (x_addr == 26'd10);
     wire        en_pagina   = x_req & (x_addr == 26'd11);
+    wire        en_modo     = x_req & (x_addr == 26'd14);
     wire        en_color    = x_req & (x_addr[27:10] == 18'd1);     // 0x2000_0400 a 0x2000_07FC
     wire        en_imagen   = x_req & x_addr[27];                   // 0x2800_0000 en adelante
     wire        a_imagen    = en_imagen & (x_we != 4'd0);
@@ -239,6 +243,12 @@ module ax7035b_top #(
     always @(posedge clk) begin
         if (!corre || !rst_n) leds <= 4'd0;
         else if (en_leds & x_we[0]) leds <= x_wdata[3:0];
+    end
+    (* ASYNC_REG = "TRUE" *) reg [1:0] modo_visto;
+    always @(posedge clk) begin
+        if (!corre || !rst_n) modo_pedido <= 1'b0;
+        else if (en_modo & (x_we == 4'b1111)) modo_pedido <= x_wdata[0];
+        modo_visto <= {modo_visto[0], modo_activo};
     end
     assign led_n = ~leds;
 
@@ -301,6 +311,7 @@ module ax7035b_top #(
         .app_rd_data_valid (app_rd_data_valid),
         .clk_pixel    (clk_pixel),
         .rst_pixel_n  (video_listo[1]),
+        .modo         (modo_activo),
         .x            (px),
         .y            (py),
         .color        (fondo)
@@ -358,6 +369,7 @@ module ax7035b_top #(
                     : en_lugar   ? lugar
                     : en_escala  ? {23'd0, g_lista, 4'd0, g_escala}
                     : en_pagina  ? {27'd0, g_mostrada}
+                    : en_modo    ? {31'd0, modo_visto[1]}
                     : 32'd0),
         .x_ready     (~(a_imagen & g_lleno)),
         .flash_sck   (s_sck),
