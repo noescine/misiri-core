@@ -21,8 +21,9 @@ typedef long long          s64;
 #define AZAR    (*(volatile u32 *)0x2000000C)   // Leer: un número al azar
 #define LEDS    (*(volatile u32 *)0x20000010)   // En la placa AX7035B: bit k en 1 prende el LED k+1
 #define DISPLAY (*(volatile u32 *)0x20000014)   // En la placa: seis dígitos hex (bits 23:0) y sus puntos (29:24)
-#define UART_ESTADO (*(volatile u32 *)0x20000018) // En la placa: bit 0, la UART o la terminal ocupadas; bit 1, hay bytes por leer
-#define UART_DATO   (*(volatile u32 *)0x2000001C) // En la placa: leer saca el más viejo de una cola de 16
+#define UART_ESTADO (*(volatile u32 *)0x20000018) // En la placa: bit 0, la terminal o la salida escogida ocupadas; bit 1, hay bytes por leer
+#define UART_DATO   (*(volatile u32 *)0x2000001C) // En la placa: leer saca el más viejo de una cola de 16 (primero la de la UART, luego la del USB)
+#define SALIDA      (*(volatile u32 *)0x2000003C) // En la placa: por dónde sale CONSOLA. Bit 0, la UART; bit 1, el USB 2.0. Al empezar, 1
 
 // ---- HDMI1 en la placa: 1920x1080 a 30 Hz o 1280x720 a 60. Atrás, una imagen en la DDR3; encima, la terminal de texto
 #define VIDEO_MODO       (*(volatile u32 *)0x20000038) // 0: 1920x1080 a 30 Hz; 1: 1280x720 a 60, con sw. Leído, el que ya se ve
@@ -66,10 +67,10 @@ void flash_grabar(u32 dir, const void *datos, u32 n); // n bytes, ya borrados, d
 void fin(u32 resultado) __attribute__((noreturn));
 #define COMPROBAR(bien) do { if (!(bien)) fin(__LINE__); } while (0)
 
-void imprimir_car(char c);                            // En la placa, espera a que la UART y la pantalla estén libres
+void imprimir_car(char c);                            // En la placa, espera a que la pantalla y la salida escogida estén libres
 void pantalla_car(char c);                            // Solo en la terminal de HDMI1, sin esperar a la UART
 void pantalla_cursor(u32 fila, u32 columna);
-char leer_car(void);                                  // Espera a que llegue un byte por la UART
+char leer_car(void);                                  // Espera a que llegue un byte por la UART o por el USB
 void imprimir(const char *texto);
 void imprimir_num(u32 n);
 void imprimir_hex(u32 n);
