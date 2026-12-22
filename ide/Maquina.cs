@@ -64,6 +64,11 @@ class Maquina
     int pedida, hastaCuadro;                             // La que pidió el programa: se ve al empezar el cuadro
     public int Modo;                                     // VIDEO_MODO que se ve: 0, 1920 x 1080 a 30 Hz; 1, 1280 x 720 a 60
     int modoPedido;                                      // Como pedida: se ve al empezar el cuadro
+    public static string Tiempo(long ciclos)            // Lo que tardan en la placa, con su reloj de 54 MHz
+    {
+        double s = ciclos / 54e6;
+        return s >= 1 ? s.ToString("0.00") + " s" : s >= 1e-3 ? (s * 1e3).ToString("0.00") + " ms" : (s * 1e6).ToString("0.00") + " µs";
+    }
     const int CUADRO = 1800758, CUADRO_720 = 900379;     // Ciclos de 54 MHz en un cuadro de 2200 x 1125 o de 1650 x 750 a 74.21875 MHz
     public readonly uint[] Paleta = new uint[256];
     public readonly byte[][] Imagen = new byte[32][];

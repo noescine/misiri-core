@@ -4,6 +4,7 @@
 //                                        entre con < archivo le llega por la UART. Con imagen.png deja
 //                                        ahí lo que se ve al final en HDMI1
 //   MISIRI.exe --probar   carpeta        corre sw/hex y build/oficiales de una copia del repo
+//   MISIRI.exe --rendimiento             corre los programas de rendimiento y da sus ciclos
 //   MISIRI.exe --cargar   COM3 programa.hex [< archivo]   lo manda a la placa por el puerto serie, lo
 //                                             arranca, le manda el archivo y muestra lo que imprime hasta que se calla 15 s
 //   MISIRI.exe --jtag     circuito.bit   pone el circuito en la FPGA (necesita Vivado)
@@ -21,6 +22,7 @@ static class Inicio
     [STAThread]
     static int Main(string[] args)
     {
+        if (args.Length == 1 && args[0] == "--rendimiento") return Medir();
         if (args.Length < 2)
         {
             Application.EnableVisualStyles();
@@ -113,7 +115,7 @@ static class Inicio
             if (!(e is IOException || e is UnauthorizedAccessException)) throw;
             Console.WriteLine(e.Message); return 1;
         }
-        Console.WriteLine("Uso: MISIRI.exe [--compilar archivo | --correr archivo.hex | --probar carpeta | --cargar COMx archivo.hex | --jtag archivo.bit | --flash archivo.bit]");
+        Console.WriteLine("Uso: MISIRI.exe [--compilar archivo | --correr archivo.hex | --probar carpeta | --rendimiento | --cargar COMx archivo.hex | --jtag archivo.bit | --flash archivo.bit]");
         return 1;
     }
 
@@ -124,6 +126,20 @@ static class Inicio
         Array.Copy(w, m.Rom, Math.Min(w.Length, m.Rom.Length));
         m.Reiniciar();
         return m;
+    }
+    static int Medir()
+    {
+        Console.WriteLine(Rendimiento.TITULO);
+        int malos = 0;
+        var m = new Maquina();
+        foreach (string[] p in Rendimiento.Programas)
+        {
+            Rendimiento.Medida r = Rendimiento.Medir(m, p, () => false);
+            if (!r.Bien) malos++;
+            Console.WriteLine(Rendimiento.Fila(r));
+            Console.Write(Rendimiento.Dicho(r));
+        }
+        return malos;
     }
     static void Correr(Maquina m, long limite) { while (!m.Termino && m.Ciclos < limite) m.Ciclo(); }
 
