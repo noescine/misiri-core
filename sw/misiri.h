@@ -57,8 +57,22 @@ void grafico_renglon(u32 pagina, u32 y, const u8 *puntos, u32 n); // n puntos (m
 #define GPU_V       (*(volatile u32 *)0x20001024)
 #define GPU_DU      (*(volatile u32 *)0x20001028)     // Lo que avanza por cada punto, en 16.16, o por cada f en perspectiva
 #define GPU_DV      (*(volatile u32 *)0x2000102C)
-#define GPU_DL      (*(volatile u32 *)0x20001030)     // Lo que sube el nivel de luz, en 1/65536, de 0 a 65535
+#define GPU_DL      (*(volatile u32 *)0x20001030)     // Lo que cambia el nivel de luz, en 16.16 con signo
 #define GPU_TRAMO   (*(volatile u32 *)0x20001034)     // Pinta tantos puntos como el ancho, con las opciones de abajo
+// Medio triángulo: usa también U, V, DU, DV y DL. gpu_triangulo los llena; al terminar quedan listos para la otra mitad
+#define GPU_L         (*(volatile u32 *)0x20001038)   // Nivel de luz en el primer renglón, en 16.16 con signo
+#define GPU_DLY       (*(volatile u32 *)0x2000103C)   // Lo que cambia por renglón la luz
+#define GPU_XI        (*(volatile u32 *)0x20001040)   // Lado izquierdo, en 16.16 desde el destino, nunca negativo: el primer punto
+#define GPU_DXI       (*(volatile u32 *)0x20001044)   // Lo que cambia por renglón
+#define GPU_XD        (*(volatile u32 *)0x20001048)   // Lado derecho: el primer punto que ya no se pinta
+#define GPU_DXD       (*(volatile u32 *)0x2000104C)
+#define GPU_DUY       (*(volatile u32 *)0x20001050)   // Lo que cambian por renglón u y v
+#define GPU_DVY       (*(volatile u32 *)0x20001054)
+#define GPU_Z         (*(volatile u32 *)0x20001058)   // Z en 16.16: de 0 a 65535, menor es más cerca
+#define GPU_DZ        (*(volatile u32 *)0x2000105C)   // Por punto
+#define GPU_DZY       (*(volatile u32 *)0x20001060)   // Por renglón
+#define GPU_IMAGEN_Z  (*(volatile u32 *)0x20001064)   // La imagen, de 0 a 31, que guarda la Z: 2 bytes por punto; se borra llenándola con 255
+#define GPU_TRIANGULO (*(volatile u32 *)0x20001068)   // Pinta tantos renglones como el alto: medio triángulo
 #define GPU_LUGAR(p, x, y)  ((p) * 0x400000 + (y) * 2048 + (x))   // El punto (x, y) de la imagen p
 #define GPU_TRANSPARENTE(c) (0x100 | (c))             // Opciones de copiar: el color c del origen no se pinta
 #define GPU_ESPEJO_X        0x200                     // De izquierda a derecha
@@ -70,7 +84,11 @@ void grafico_renglon(u32 pagina, u32 y, const u8 *puntos, u32 n); // n puntos (m
 #define GPU_TEXTURA(n, lado) ((n) << 12 | (lado) >> 5 << 17)      // Empieza en el byte n * 256, múltiplo de su tamaño; lado: 16, 32 o 64
 #define GPU_LUZ(l)          (((l) & 15) << 19)        // Nivel de luz donde empieza, de -8 a 7; se recorta de 0 a 7
 #define GPU_LUCES           8192                      // Para GPU_CARGAR: las texturas, del byte 0 al 8191; desde aquí, 8 niveles de 256 colores
+#define GPU_CON_Z           (1 << 19)                 // Opción de un triángulo, además de GPU_TEXTURA y GPU_TRANSPARENTE: solo lo que no tape otro
+typedef struct { float x, y, z, u, v, luz; } gpu_vertice;  // x, y: puntos de la imagen; z: de 0 a 32767; u, v: puntos de la textura; luz: de 0 a 7
 void gpu_cargar(u32 origen, u32 interno, u32 ancho, u32 alto);
+// El triángulo a, b, c, si va en el sentido del reloj (si no, está de espaldas). Tiene que caber en la imagen
+void gpu_triangulo(u32 imagen, const gpu_vertice *a, const gpu_vertice *b, const gpu_vertice *c, u32 opciones);
 void gpu_llenar(u32 destino, u32 ancho, u32 alto, u32 color);
 void gpu_copiar(u32 origen, u32 destino, u32 ancho, u32 alto, u32 opciones);  // El tamaño es el del origen
 void gpu_esperar(void);                               // Hasta que no quede nada: antes de escribir encima de lo que dibuja

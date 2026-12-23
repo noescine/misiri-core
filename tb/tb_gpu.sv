@@ -90,7 +90,7 @@ module tb_gpu;
     );
 
     reg         g_escribir = 0, ack = 0;
-    reg  [3:0]  cual = 0;
+    reg  [4:0]  cual = 0;
     wire        llena, ocupada, irq;
     wire [6:0]  libres;
     gpu u (
@@ -119,7 +119,7 @@ module tb_gpu;
     endtask
 
     int esperas = 0;                        // Ciclos con la cola de órdenes llena
-    task automatic mandar(bit [3:0] c, bit [31:0] d);
+    task automatic mandar(bit [4:0] c, bit [31:0] d);
         @(negedge clk);
         g_escribir = 1; cual = c; dato = d;
         while (llena) begin esperas++; @(negedge clk); end
@@ -160,8 +160,37 @@ module tb_gpu;
             int x = int'((longint'(u) + f * du) >>> 16) & (lado - 1), y = int'((longint'(v) + f * dv) >>> 16) & (lado - 1);
             longint l = longint'($signed(op[22:19])) + (f * dl >>> 16);
             byte unsigned c = interna[base + lado * y + x];
-            if (l < 0) l = 0; else if (l > 7) l = 7;
+            l = l < 0 ? 0 : l > 7 ? 7 : l;
             if (!(op[8] && c == op[7:0])) imagen[d + (op[9] ? 2048 : 1) * k] = interna[8192 + 256 * l + c];
+        end
+    endtask
+    int pasan = 0, tapados = 0;             // Puntos que la Z dejó pasar y los que no
+    // Medio triángulo. t queda como lo deja gpu, para la otra mitad: {u, v, l, z, xi, xd}
+    typedef struct { int u, v, l, z, xi, xd, du, dv, dl, dz, duy, dvy, dly, dzy, dxi, dxd; } medio;
+    // Con seguido, solo manda la orden: los registros están como los dejó la anterior
+    task automatic triangulo(int d, int al, int pz, ref medio t, input bit [31:0] op, input bit seguido = 0);
+        int lado = 16 << op[18:17], base = 256 * (op[16:12] & ~((1 << 2 * op[18:17]) - 1));
+        if (!seguido) begin
+        mandar(1, d); mandar(3, al << 16); mandar(8, t.u); mandar(9, t.v); mandar(10, t.du); mandar(11, t.dv); mandar(12, t.dl);
+        mandar(14, t.l); mandar(15, t.dly); mandar(16, t.xi); mandar(17, t.dxi); mandar(18, t.xd); mandar(19, t.dxd); mandar(20, t.duy);
+        mandar(21, t.dvy); mandar(22, t.z); mandar(23, t.dz); mandar(24, t.dzy); mandar(25, pz);
+        end
+        mandar(26, op);
+        for (int j = 0; j < al; j++) begin
+            if (t.xi < 0 || t.xd < 0) revisar(0, "la prueba pide un triángulo con un lado negativo");
+            for (int k = t.xi >> 16; k < t.xd >> 16; k++) begin
+                int x = int'((longint'(t.u) + longint'(k) * t.du) >>> 16) & (lado - 1), y = int'((longint'(t.v) + longint'(k) * t.dv) >>> 16) & (lado - 1);
+                longint l = (longint'(t.l) + longint'(k) * t.dl) >>> 16;
+                int z = int'((longint'(t.z) + longint'(k) * (t.dz & ~127)) >> 16) & 'hFFFF, dd = d + 2048 * j + k;
+                int zd = pz * M + (dd % M / 2048) * 2048 + 2 * (dd % 2048);
+                byte unsigned c = interna[base + lado * y + x];
+                l = l < 0 ? 0 : l > 7 ? 7 : l;
+                if (!(op[8] && c == op[7:0]) && (!op[19] || z < {hay(zd + 1), hay(zd)})) begin
+                    imagen[dd] = interna[8192 + 256 * l + c];
+                    if (op[19]) begin imagen[zd] = z; imagen[zd + 1] = z >> 8; pasan++; end
+                end else if (op[19]) tapados++;
+            end
+            t.u += t.duy; t.v += t.dvy; t.l += t.dly; t.z += t.dzy; t.xi += t.dxi; t.xd += t.dxd;
         end
     endtask
     task automatic comparar(int d, int an, int al, string que);
@@ -199,7 +228,7 @@ module tb_gpu;
         revisar(!irq, {que, ": el aviso no bajó con ack"});
     endtask
 
-    initial begin #12ms; $display("RESULTADO: FALLA (no terminó)"); $finish; end
+    initial begin #20ms; $display("RESULTADO: FALLA (no terminó)"); $finish; end
     initial begin
         automatic int copias = 0;
         repeat (4) @(negedge clk);
@@ -275,6 +304,30 @@ module tb_gpu;
         tramo(14 * M + 2048 * 100, 0, 0, 0, 0, 0, 0, 0);                          // Nada
         comparar(14 * M, 320, 104, "tramos");
         $display("%0t: tramos bien", $time);
+
+        // ---- Triángulos al azar, encimados: dos mitades cada uno, con y sin Z
+        llenar(16 * M, 512, 100, 8'hFF);                                          // La Z más lejana
+        for (int n = 0; n < 120; n++) begin
+            automatic medio t, igual;
+            automatic bit [31:0] op = $urandom;
+            automatic int d = 15 * M + 2048 * ($urandom % 60) + $urandom % 150, al = $urandom % 14;
+            op[7:6] = 0; op[11:9] = 0; op[18:17] = $urandom % 3; op[19] = $urandom % 4 != 0;
+            t = '{xi: (60 << 16) + $urandom % 65536, xd: (60 << 16) + $urandom % 262144, dxi: -($urandom % 131072), dxd: $urandom % 131072 - 8192,
+                  z: ($urandom % 40000) << 16 | $urandom % 65536, dz: $urandom % (1 << 28) - (1 << 27), dzy: $urandom % (1 << 25) - (1 << 24),
+                  l: $urandom % (1 << 19), dl: $urandom % 262144 - 131072, dly: $urandom % 262144 - 131072, u: $urandom, v: $urandom,
+                  du: $urandom % (1 << 18) - (1 << 17), dv: $urandom % (1 << 18) - (1 << 17), duy: $urandom, dvy: $urandom};
+            igual = t;
+            triangulo(d, al, 16, t, op);
+            if (n % 4 == 0) triangulo(d, al, 16, t, op, 1);
+            if (n % 4 == 1) triangulo(d, al, 16, igual, op ^ 32'h1000);           // Otra textura, a la misma Z: no la tapa
+            t.dxi = 131072;                                                       // El otro lado, y con renglones vacíos al final
+            t.xi &= 32'h0FFFFFFF;
+            triangulo(d + 2048 * al, 10 + $urandom % 10, 16, t, op);
+        end
+        comparar(15 * M, 320, 100, "triángulos");
+        comparar(16 * M, 640, 100, "la Z");
+        revisar(pasan > 2000 && tapados > 2000, $sformatf("la Z casi no se probó: pasaron %0d y se taparon %0d", pasan, tapados));
+        $display("%0t: triángulos bien; por Z pasaron %0d puntos y se taparon %0d", $time, pasan, tapados);
 
         // ---- El aviso llega cuando ya está todo escrito; dos seguidos no se anulan
         llenar(8 * M, 1920, 40, 8'h3C);

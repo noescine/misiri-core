@@ -39,9 +39,9 @@
 //   escoge la imagen que se ve, de 0 a 31, cada una de 4 MiB; leído da la que se ve. De
 //   0x2000_0400 a 0x2000_07FC, con palabras completas, los 256 colores de la paleta (0x00RRGGBB);
 //   leídos dan 0.
-// - gpu dibuja en esa imagen sin el núcleo: de 0x2000_1004 a 0x2000_1034 están sus registros (ver
+// - gpu dibuja en esa imagen sin el núcleo: de 0x2000_1004 a 0x2000_1068 están sus registros (ver
 //   gpu), que se escriben con palabras completas y entran a una cola; con la cola llena, el núcleo
-//   espera. Leído, de 0x2000_1000 (GPU_ESTADO) a 0x2000_103C da lo mismo: en el bit 0, si queda
+//   espera. Leído, de 0x2000_1000 (GPU_ESTADO) a 0x2000_107C da lo mismo: en el bit 0, si queda
 //   algo por hacer, y en 14:8, los lugares libres de la cola. Su aviso es la interrupción 1. Con
 //   CON_GPU en 0 no está, y todo eso da 0.
 // - La DDR3 la maneja la MIG de Xilinx (el IP ddr3, que genera build.tcl desde ddr3.prj) a 400 MHz,
@@ -249,7 +249,7 @@ module ax7035b_top #(
     wire        en_color    = x_req & (x_addr[27:10] == 18'd1);     // 0x2000_0400 a 0x2000_07FC
     wire        en_imagen   = x_req & x_addr[27];                   // 0x2800_0000 en adelante
     wire        a_imagen    = en_imagen & (x_we != 4'd0);
-    wire        en_gpu      = x_req & (x_addr[27:6] == 22'h40);     // 0x2000_1000 a 0x2000_103C
+    wire        en_gpu      = x_req & (x_addr[27:7] == 21'h20);     // 0x2000_1000 a 0x2000_107C
     wire        g_lleno, g_lista;
     wire [3:0]  g_escala;
     wire [4:0]  g_mostrada;
@@ -354,7 +354,7 @@ module ax7035b_top #(
             .clk          (clk),
             .rst_n        (rst_n & corre),
             .escribir     (en_gpu & (x_we == 4'b1111)),
-            .cual         (x_addr[5:2]),
+            .cual         (x_addr[6:2]),
             .dato         (x_wdata),
             .llena        (gpu_llena),
             .ocupada      (gpu_ocupada),
