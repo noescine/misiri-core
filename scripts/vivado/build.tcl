@@ -243,6 +243,8 @@ proc check {} {
     # qspi_cs_n deja siempre sin seleccionar la flash de configuración y hdmi_out_en siempre da los 5 V
     set_msg_config -id {Synth 8-3917} -string {qspi_cs_n} -new_severity INFO
     set_msg_config -id {Synth 8-3917} -string {hdmi_out_en} -new_severity INFO
+    # usb_oe_n deja en 1 el OE# del FT232H, que solo sirve en su modo síncrono
+    set_msg_config -id {Synth 8-3917} -string {usb_oe_n} -new_severity INFO
     synth_design -rtl -name rtl_placa -top $::TOP_PLACA -part $::PART -generic IMEM_FILE=$::PROGRAMA
     set placa [expr {[get_msg_config -severity WARNING -count] + [get_msg_config -severity {CRITICAL WARNING} -count]}]
     puts "== check: avisos de la placa: $placa"

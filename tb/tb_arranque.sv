@@ -29,6 +29,7 @@ module banco #(parameter int CASO = 0);
         .clk_50m(clk), .rst_n(rst_n), .led_n(led_n), .seg_n(seg_n), .sel_n(sel_n),
         .uart_rx(1'b1), .uart_tx(uart_tx), .flash_cs_n(cs_n), .flash_sck(sck), .flash_mosi(mosi),
         .flash_miso(miso), .qspi_cs_n(qspi_cs_n),
+        .usb_d(), .usb_rxf_n(1'b1), .usb_txe_n(1'b1), .usb_rd_n(), .usb_wr_n(), .usb_siwu_n(), .usb_oe_n(),
         .tmds_clk_p(), .tmds_clk_n(), .tmds_p(), .tmds_n(), .hdmi_out_en(),
         .ddr3_dq(dq), .ddr3_dqs_n(dqs_n), .ddr3_dqs_p(dqs_p), .ddr3_addr(), .ddr3_ba(), .ddr3_ras_n(),
         .ddr3_cas_n(), .ddr3_we_n(), .ddr3_reset_n(), .ddr3_ck_p(), .ddr3_ck_n(), .ddr3_cke(), .ddr3_cs_n(),

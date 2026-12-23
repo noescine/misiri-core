@@ -1,6 +1,7 @@
 `timescale 1ns / 1ps
 `include "w25q.svh"
 `include "ddr3.svh"
+`include "ft232h.svh"
 
 // -----------------------------------------------------------------------------
 // tb_placa: ax7035b_top con sw/hex/placa.hex y una flash W25Q vacía en J10. Comprueba que el
@@ -11,7 +12,9 @@
 // (cargador): con la suma bien corre, con la suma mal contesta ERR y deja el núcleo detenido.
 // Al final carga uno que escribe en la ventana de la DDR3 (con ddr3.svh en lugar de la MIG)
 // mientras la MIG no acepta nada: la cola se llena, el núcleo espera y, cuando la MIG vuelve, todo
-// llega a su lugar.
+// llega a su lugar. El USB 2.0 (con ft232h.svh): con la consola en la UART, el USB repite el aviso;
+// lo que llega por el USB también lo lee el programa; y un programa cargado por el USB pone la
+// consola en el USB: lo que imprime sale solo por ahí, y la UART repite el aviso.
 // -----------------------------------------------------------------------------
 
 module tb_placa;
@@ -24,6 +27,9 @@ module tb_placa;
     wire [5:0] sel_n;
     wire       cs_n, sck, mosi, miso, qspi_cs_n;
     wire       tmds_clk_p, tmds_clk_n, hdmi_out_en;
+    wire [7:0] usb_d;
+    wire       usb_rxf_n, usb_txe_n, usb_rd_n, usb_wr_n, usb_siwu_n, usb_oe_n;
+    localparam AVISO = 30000;
     wire [2:0] tmds_p, tmds_n;
     int        malos = 0;
     always #9.2593 clk = ~clk;                // 54 MHz
@@ -50,9 +56,11 @@ module tb_placa;
     wire [2:0]  ddr3_ba;
     wire        ddr3_ras_n, ddr3_cas_n, ddr3_we_n, ddr3_reset_n, ddr3_ck_p, ddr3_ck_n, ddr3_cke, ddr3_cs_n, ddr3_odt;
 
-    ax7035b_top #(.IMEM_FILE("../../sw/hex/placa.hex"), .SILENCIO(100 * BIT)) dut (
+    ax7035b_top #(.IMEM_FILE("../../sw/hex/placa.hex"), .SILENCIO(100 * BIT), .AVISO(AVISO)) dut (
         .clk_50m(clk), .rst_n(rst_n), .led_n(led_n), .seg_n(seg_n), .sel_n(sel_n),
-        .uart_rx(uart_rx), .uart_tx(uart_tx), .flash_cs_n(cs_n), .flash_sck(sck), .flash_mosi(mosi),
+        .uart_rx(uart_rx), .uart_tx(uart_tx), .usb_d(usb_d), .usb_rxf_n(usb_rxf_n), .usb_txe_n(usb_txe_n),
+        .usb_rd_n(usb_rd_n), .usb_wr_n(usb_wr_n), .usb_siwu_n(usb_siwu_n), .usb_oe_n(usb_oe_n),
+        .flash_cs_n(cs_n), .flash_sck(sck), .flash_mosi(mosi),
         .flash_miso(miso), .qspi_cs_n(qspi_cs_n), .tmds_clk_p(tmds_clk_p), .tmds_clk_n(tmds_clk_n),
         .tmds_p(tmds_p), .tmds_n(tmds_n), .hdmi_out_en(hdmi_out_en),
         .ddr3_dq(ddr3_dq), .ddr3_dqs_n(ddr3_dqs_n), .ddr3_dqs_p(ddr3_dqs_p), .ddr3_addr(ddr3_addr),
@@ -62,6 +70,8 @@ module tb_placa;
     );
     pullup (miso);
     w25q chip (.sck(sck), .cs_n(cs_n), .mosi(mosi), .miso(miso));
+    ft232h ft (.d(usb_d), .rxf_n(usb_rxf_n), .txe_n(usb_txe_n), .rd_n(usb_rd_n), .wr_n(usb_wr_n), .siwu_n(usb_siwu_n));
+    always @(posedge clk) if (usb_oe_n !== 1) revisar(0, "OE# del FT232H no está en 1");
 
     task automatic revisar(bit bien, string que);
         if (!bien) begin malos++; $display("FALLA: %s", que); end
@@ -123,7 +133,42 @@ module tb_placa;
                            32'h0282A303,           // lw   t1, 0x28(t0)
                            32'h0062AA23,           // sw   t1, 0x14(t0)
                            32'h0000006F};          // j    .
+    // Otro, que imprime una U sin tocar SALIDA: sale por donde se cargó. Con el primer byte que le
+    // llega pone la consola en la UART (SALIDA = 1) e imprime una V
+    bit [31:0] por_usb[] = '{32'h200002B7,         // lui  t0, 0x20000
+                            32'h0182A303,         // 1: lw t1, 0x18(t0)    Como imprimir_car: espera
+                            32'h00137313,         // andi t1, t1, 1         a que el canal termine el RDY
+                            32'hFE031CE3,         // bnez t1, 1b
+                            32'h05500313,         // li   t1, 'U'
+                            32'h0062A023,         // sw   t1, 0(t0)
+                            32'h0182A303,         // 2: lw t1, 0x18(t0)
+                            32'h00237313,         // andi t1, t1, 2
+                            32'hFE030CE3,         // beqz t1, 2b
+                            32'h00100313,         // li   t1, 1
+                            32'h0262AE23,         // sw   t1, 0x3C(t0)
+                            32'h0182A303,         // 3: lw t1, 0x18(t0)
+                            32'h00137313,         // andi t1, t1, 1
+                            32'hFE031CE3,         // bnez t1, 3b
+                            32'h05600313,         // li   t1, 'V'
+                            32'h0062A023,         // sw   t1, 0(t0)
+                            32'h0000006F};        // j    .
     bit [31:0] programa[];
+
+    task automatic mandar_usb(bit [31:0] w);      // Una palabra por el USB, como mandar_palabra
+        for (int i = 0; i < 4; i++) ft.de_pc.push_back(w[8 * i +: 8]);
+    endtask
+
+    // Lo que la PC ya recibió por el USB termina con `que`
+    task automatic esperar_usb(string que, int ciclos);
+        string hay;
+        for (int k = 0; k < ciclos; k++) begin
+            hay = ft.recibido();
+            if (hay.len() >= que.len() && hay.substr(hay.len() - que.len(), hay.len() - 1) == que) break;
+            @(posedge clk);
+        end
+        revisar(hay.len() >= que.len() && hay.substr(hay.len() - que.len(), hay.len() - 1) == que,
+                $sformatf("por el USB salió \"%s\", que no termina en \"%s\"", hay, que));
+    endtask
 
     task automatic cargar(bit [31:0] suma);
         foreach (programa[i]) suma += programa[i];
@@ -197,6 +242,15 @@ module tb_placa;
         revisar_pantalla("MISIRI 00ef4018", 16'h0100, "el saludo no quedó en la pantalla");
         mandar_uart("z");
         esperar_texto("MISIRI 00ef4018\015\nz", 12 * BIT);
+        ft.de_pc.push_back("y");                  // Por el USB: el programa también lo lee
+        esperar_texto("MISIRI 00ef4018\015\nzy", 12 * BIT);
+        esperar_usb("MISIRI: consola por UART\015\n", 2 * AVISO);
+        begin                                     // Solo avisos: el saludo fue por la UART
+            automatic string h = ft.recibido(), aviso = "MISIRI: consola por UART\015\n";
+            automatic bit bien = h.len() % aviso.len() == 0;
+            for (int i = 0; i < h.len(); i += aviso.len()) bien &= h.substr(i, i + aviso.len() - 1) == aviso;
+            revisar(bien, $sformatf("por el USB salió \"%s\", no solo avisos", h));
+        end
         rst_n = 0;
         repeat (5) @(negedge clk);
         revisar(led_n === 4'b1111, "el botón de reset no apagó los LEDs");
@@ -252,6 +306,40 @@ module tb_placa;
             revisar(w[32 * ((b >> 2) % 4) +: 32] === 600 - k, $sformatf("la palabra %0d de la imagen 1 es %h", k, w[32 * ((b >> 2) % 4) +: 32]));
         end
         revisar(dut.u_ddr3.faltas == 0, $sformatf("la MIG vio: %s", dut.u_ddr3.falta));
+
+        // Un programa por el USB: su consola sale por el USB sin que lo pida
+        texto = "";
+        ft.a_pc.delete();
+        mandar_usb(32'h3CC35AA5);
+        esperar_usb("STRT\015\n", 2000);
+        begin
+            automatic bit [31:0] suma = 0;
+            mandar_usb(por_usb.size());
+            foreach (por_usb[i]) begin mandar_usb(por_usb[i]); suma += por_usb[i]; end
+            mandar_usb(suma);
+        end
+        esperar_usb("STRT\015\nRDY\015\nU", 20000);   // Antes la pantalla se borra: 3,960 ciclos
+        revisar(texto == "", $sformatf("la carga por el USB contestó por la UART: \"%s\"", texto));
+        esperar_texto("MISIRI: consola por USB\015\n", AVISO + 30 * 10 * BIT);
+        // El botón de reset lo vuelve a empezar, y su consola sigue en el USB
+        ft.a_pc.delete();
+        rst_n = 0;
+        repeat (5) @(negedge clk);
+        rst_n = 1;
+        esperar_usb("U", 20000);
+        repeat (12 * BIT) @(negedge clk);         // Lo que quede de un aviso cortado por el reset
+        texto = "";
+        ft.de_pc.push_back("x");                  // El programa la pasa a la UART
+        esperar_final("V", 40 * BIT);
+        // El mismo por la UART: la consola vuelve a la UART
+        texto = "";
+        ft.a_pc.delete();
+        programa = por_usb;
+        cargar(0);
+        esperar_final("STRT\015\nRDY\015\nU", 20000);
+        revisar(ft.recibido() == "", $sformatf("la carga por la UART contestó por el USB: \"%s\"", ft.recibido()));
+        revisar(ft.saltos == ft.nuevas, $sformatf("%0d \\n y %0d pulsos de SIWU#", ft.nuevas, ft.saltos));
+        revisar(ft.faltas == 0, $sformatf("el FT232H vio %0d faltas; la primera: %s", ft.faltas, ft.falta));
         $display("Ordenes 9F a la flash: %0d", chip.ordenes[8'h9F]);
         if (malos == 0) $display("RESULTADO: OK");
         else            $display("RESULTADO: FALLA (%0d)", malos);
