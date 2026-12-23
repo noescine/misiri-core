@@ -1,5 +1,5 @@
 // Placa: lo que la aplicación hace con la placa AX7035B.
-// - Cargar un programa por el puerto serie, sin Vivado. El protocolo está en rtl/peripherals/cargador.v:
+// - Cargar un programa por la UART o por el USB 2.0 (Canal), sin Vivado. El protocolo está en rtl/peripherals/cargador.v:
 //   marca, esperar STRT, número de palabras, palabras y su suma, cada número en 4 bytes del menos
 //   significativo al más; la placa contesta RDY o ERR.
 // - Poner un circuito (.bit) en la FPGA o en su flash por JTAG. Eso sí necesita Vivado: se le pasa
@@ -8,7 +8,6 @@ using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
-using System.IO.Ports;
 using System.Linq;
 using System.Text;
 using Microsoft.Win32;
@@ -17,40 +16,24 @@ static class Placa
 {
     const int PALABRAS = 8192;                        // Lo que cabe en imem
 
-    // Los mismos que SerialPort.GetPortNames, sin los de Bluetooth: la placa nunca es uno, y abrirlos tarda
+    // Los puertos serie, como SerialPort.GetPortNames pero sin los de Bluetooth (la placa nunca es uno, y
+    // abrirlos tarda), y después los USB 2.0 de placas conectadas
     // shortcut: un adaptador UART por Bluetooth tampoco sale; si alguien lo usa, listarlos al final
     public static string[] Puertos()
     {
+        var hay = new List<string>();
         using (RegistryKey k = Registry.LocalMachine.OpenSubKey(@"HARDWARE\DEVICEMAP\SERIALCOMM"))
-        {
-            if (k == null) return new string[0];
-            return k.GetValueNames().Where(n => !n.Contains("BthModem")).Select(n => (k.GetValue(n) as string ?? "").Trim('\0', ' '))
-                    .Where(c => c != "").OrderBy(c => c.Length).ThenBy(c => c).ToArray();
-        }
+            if (k != null)
+                hay.AddRange(k.GetValueNames().Where(n => !n.Contains("BthModem")).Select(n => (k.GetValue(n) as string ?? "").Trim('\0', ' '))
+                              .Where(c => c != "").OrderBy(c => c.Length).ThenBy(c => c));
+        hay.AddRange(Canal.Usbs());
+        return hay.ToArray();
     }
-    public const string SIN_PUERTO = "No veo el cable de la placa. Conecta su USB de la UART (el de la placa, no el de JTAG) y vuelve a intentarlo.";
+    public const string SIN_PUERTO = "No veo el cable de la placa. Conecta su USB de la UART o su USB 2.0 (no el de JTAG) y vuelve a intentarlo.";
 
-    // El puerto de la placa, abierto; null y el porqué si no se puede
-    public static SerialPort Abrir(string puerto, out string error)
-    {
-        var p = new SerialPort();
-        error = null;
-        try
-        {
-            p.PortName = puerto; p.BaudRate = 921600; p.ReadTimeout = 2000; p.WriteTimeout = 2000;
-            p.Encoding = Encoding.GetEncoding(28591);    // Cada byte, un carácter
-            p.Open();
-            return p;
-        }
-        catch (UnauthorizedAccessException) { error = "Otro programa tiene abierto " + puerto + " (un monitor serie, por ejemplo). Ciérralo y vuelve a intentarlo."; }
-        catch (Exception e) { if (!(e is IOException || e is ArgumentException)) throw; error = "No existe el puerto " + puerto + ". " + SIN_PUERTO; }
-        p.Dispose();
-        return null;
-    }
-
-    // Manda el programa por un puerto abierto. null si quedó corriendo en la placa; si no, qué pasó. Lo que
-    // el programa imprime después se queda en el puerto, para quien lo lea. `avance` recibe de 0 a 100.
-    public static string Cargar(SerialPort p, uint[] programa, Action<int> avance)
+    // Manda el programa por un canal abierto. null si quedó corriendo en la placa; si no, qué pasó. Lo que
+    // el programa imprime después se queda en el canal, para quien lo lea. `avance` recibe de 0 a 100.
+    public static string Cargar(Canal p, uint[] programa, Action<int> avance)
     {
         if (programa.Length == 0 || programa.Length > PALABRAS)
             return "El programa tiene " + programa.Length + " palabras; caben de 1 a " + PALABRAS + ".";
@@ -149,7 +132,7 @@ static class Placa
     }
 
     // La siguiente respuesta del cargador; antes pueden llegar los ecos del programa que corría
-    static string Esperar(SerialPort p)
+    static string Esperar(Canal p)
     {
         string llego = "";
         try

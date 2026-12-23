@@ -1,14 +1,13 @@
 // Ventana: el editor, la consola y los botones. F5 compila el programa y lo simula en la PC: el
 // simulador corre en otro hilo y la ventana lo mira varias veces por segundo. La consola dice lo que
 // hace la aplicación (las líneas con ==, en color) y lo que imprime el programa simulado; lo que se
-// escribe bajo ella le llega por la UART, como en la placa. La pestaña Placa es el monitor del
-// puerto serie de la placa de verdad.
+// escribe bajo ella le llega por la UART, como en la placa. La pestaña Placa es el monitor de la
+// placa de verdad, por su UART o por su USB 2.0.
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.Drawing;
 using System.IO;
-using System.IO.Ports;
 using System.Linq;
 using System.Runtime.InteropServices;
 using System.Text;
@@ -58,9 +57,9 @@ class Ventana : Form
     readonly TextBox monitor = Texto();
     readonly TextBox enviar = Campo();
     TabPage pPlaca;
-    SerialPort serie;                                    // null: el monitor está desconectado
+    Canal serie;                                         // null: el monitor está desconectado
     volatile bool quemando;                              // Vivado está poniendo un circuito en la placa
-    volatile bool cargando;                              // Un programa va por la UART: el monitor no lee
+    volatile bool cargando;                              // Un programa va a la placa: el monitor no lee
     string carpetaBit;
 
     static TextBox Texto()
@@ -103,9 +102,9 @@ class Ventana : Form
         mPrograma.DropDownItems.Add(new ToolStripSeparator());
         quietos.Add(Opcion(mPrograma, "Elegir c&ompilador...", Keys.None, delegate { ElegirCompilador(); }));
 
-        quietos.Add(Opcion(mPlaca, "&Cargar el programa por la UART", Keys.F8, delegate { CargarPrograma(); }));
-        Opcion(mPlaca, "Cargar un .&hex por la UART...", Keys.None, delegate { CargarHex(); });
-        Opcion(mPlaca, "&Monitor serie", Keys.Control | Keys.M, delegate { pestanas.SelectedTab = pPlaca; enviar.Focus(); });
+        quietos.Add(Opcion(mPlaca, "&Cargar el programa en la placa", Keys.F8, delegate { CargarPrograma(); }));
+        Opcion(mPlaca, "Cargar un .&hex en la placa...", Keys.None, delegate { CargarHex(); });
+        Opcion(mPlaca, "&Monitor de la placa", Keys.Control | Keys.M, delegate { pestanas.SelectedTab = pPlaca; enviar.Focus(); });
         mPlaca.DropDownItems.Add(new ToolStripSeparator());
         Opcion(mPlaca, "Poner un circuito en la &FPGA (JTAG)...", Keys.None, delegate { Circuito(false); });
         Opcion(mPlaca, "&Grabar un circuito en la flash...", Keys.None, delegate { Circuito(true); });
@@ -278,11 +277,11 @@ class Ventana : Form
     Control MonitorSerie()
     {
         var arriba = new FlowLayoutPanel { Dock = DockStyle.Top, AutoSize = true, WrapContents = false, Padding = new Padding(0, 0, 0, 4) };
-        arriba.Controls.Add(new Label { Text = "Puerto serie:", AutoSize = true, Margin = new Padding(0, 7, 4, 0) });
+        arriba.Controls.Add(new Label { Text = "Puerto:", AutoSize = true, Margin = new Padding(0, 7, 4, 0) });
         arriba.Controls.Add(puertos); arriba.Controls.Add(conectar);
         var alMomento = new CheckBox { Text = "Cada tecla al momento", AutoSize = true, Margin = new Padding(8, 5, 0, 0) };
         arriba.Controls.Add(alMomento);
-        arriba.Controls.Add(new Label { Text = "921600 8N1. Lo que escribas abajo se manda al dar Enter, o cada tecla, flechas incluidas, con la casilla (para juegos).",
+        arriba.Controls.Add(new Label { Text = "COM: la UART, a 921600 8N1; USB: el USB 2.0 de la placa. Lo que escribas abajo se manda al dar Enter, o cada tecla, flechas incluidas, con la casilla (para juegos).",
                                         AutoSize = true, ForeColor = Tema.Tenue, Margin = new Padding(8, 7, 0, 0) });
         puertos.DropDown += delegate { ListarPuertos(); };
         conectar.Click += delegate { if (serie == null) Conectar(); else Desconectar(); };
@@ -343,7 +342,7 @@ class Ventana : Form
         string nombre = puertos.SelectedItem as string;
         if (nombre == null) { Error(Placa.SIN_PUERTO); return false; }
         string error;
-        SerialPort s = Placa.Abrir(nombre, out error);
+        Canal s = Canal.Abrir(nombre, out error);
         if (s == null) { Error(error); return false; }
         s.DataReceived += delegate
         {
@@ -353,7 +352,7 @@ class Ventana : Form
             BeginInvoke((Action)(() => Mostrar(t)));
         };
         serie = s; conectar.Text = "Desconectar"; puertos.Enabled = false;
-        estado.Text = "Monitor serie en " + nombre;
+        estado.Text = "Monitor de la placa en " + nombre;
         return true;
     }
     void Desconectar()
@@ -396,8 +395,8 @@ class Ventana : Form
         pestanas.SelectedTab = pPlaca;
         // Siempre se vuelve a abrir: si el cable se desconectó y volvió, el puerto abierto ya no sirve
         Desconectar(); ListarPuertos();
-        if (!Conectar()) { Decir("No se cargó en la placa: no se abrió el puerto serie."); return; }
-        SerialPort s = serie;
+        if (!Conectar()) { Decir("No se cargó en la placa: no se abrió su puerto."); return; }
+        Canal s = serie;
         cargando = true; conectar.Enabled = false;
         Decir("En la placa, por " + s.PortName + ": esto no es una simulación. Lo que imprime sale en la pestaña Placa.");
         monitor.AppendText((monitor.TextLength > 0 ? "\r\n" : "") + "--- " + nombre + " ---\r\n");

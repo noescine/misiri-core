@@ -1,7 +1,7 @@
 // Maquina: simulador de misiri_soc, exacto en ciclos. Avanza de uno en uno, igual que el circuito.
 // En el bus externo tiene lo de las pruebas (consola, fin, líneas, azar) y lo de la placa (LEDs,
 // display, la UART, que aquí manda al instante, y HDMI1: la terminal, que nunca está ocupada, y la
-// imagen de la DDR3, siempre lista).
+// imagen de la DDR3, siempre lista). SALIDA se guarda, pero aquí la UART y el USB son una sola consola.
 using System;
 using System.Collections.Generic;
 using System.Text;
@@ -43,7 +43,7 @@ class Maquina
     Random azar = new Random(1);
 
     // ---- Lo de la placa
-    uint leds, display;
+    uint leds, display, salida;
     bool escrito;                                        // El display muestra guiones hasta que se escribe
     readonly Queue<byte> entrada = new Queue<byte>();   // Lo que mandó la persona y no ha llegado
     readonly byte[] cola = new byte[16];                // Como en la placa: con la cola llena, lo que llega se pierde
@@ -85,7 +85,7 @@ class Maquina
         Ciclos = Instrucciones = Trampas = Esperas = 0; Termino = false; Resultado = 0; lineas = 0;
         Chip.Seleccionar(false, 0);
         lock (Consola) Consola.Clear();
-        leds = display = 0; escrito = false; pone = saca = 0; Array.Clear(cola, 0, 16); otroByte = 0;
+        leds = display = 0; salida = 1; escrito = false; pone = saca = 0; Array.Clear(cola, 0, 16); otroByte = 0;
         lock (entrada) entrada.Clear();
         Columnas = 120; Renglones = 33; Tamano = 1; Opaca = false; X0 = 0; Y0 = 12;
         BorrarPantalla();
@@ -539,6 +539,7 @@ class Maquina
                     case 12: w = (uint)(Opaca ? 1 << 20 : 0) | (uint)(Tamano << 16 | Renglones << 8 | Columnas); break;
                     case 13: w = (uint)(Y0 << 16 | X0); break;
                     case 14: w = (uint)Modo; break;
+                    case 15: w = salida; break;
                 }
                 return LISTO;
             case 3:
@@ -595,6 +596,7 @@ class Maquina
                     case 12: if (tam == 2) lock (Pantalla) Formato(dato); break;
                     case 13: if (tam == 2) { X0 = (int)(dato & 0x7FF); Y0 = (int)(dato >> 16 & 0x7FF); PantallaCambios++; } break;
                     case 14: if (tam == 2) modoPedido = (int)(dato & 1); break;
+                    case 15: if ((dir & 3) == 0) salida = dato & 3; break;                  // Con el byte 0, como en la placa
                 }
                 if ((dir & 0x0FFFFC00) == 0x400 && tam == 2) { Paleta[dir >> 2 & 255] = dato & 0xFFFFFF; PantallaCambios++; }
                 if ((dir & 0x08000000) != 0)                                    // La ventana de la imagen: 128 MiB
