@@ -1,7 +1,7 @@
 // Maquina: simulador de misiri_soc, exacto en ciclos. Avanza de uno en uno, igual que el circuito.
 // En el bus externo tiene lo de las pruebas (consola, fin, líneas, azar) y lo de la placa (LEDs,
 // display, la UART, que aquí manda al instante, y HDMI1: la terminal, que nunca está ocupada, y la
-// imagen de la DDR3, siempre lista). SALIDA se guarda, pero aquí la UART y el USB son una sola consola.
+// imagen de la DDR3, siempre lista). Lo que tarda gpu es aproximado: en la placa depende de la DDR3. SALIDA se guarda, pero aquí la UART y el USB son una sola consola.
 using System;
 using System.Collections.Generic;
 using System.Text;
@@ -73,6 +73,49 @@ class Maquina
     public readonly uint[] Paleta = new uint[256];
     public readonly byte[][] Imagen = new byte[32][];
 
+    // ---- gpu.v: dibuja al llegar la orden, y se queda ocupada lo que tardaría. En la cola, cuándo termina cada una
+    readonly Queue<long> gpu = new Queue<long>(), avisos = new Queue<long>();
+    long gpuLibre;
+    uint gDestino, gOrigen, gTamano;
+    byte LeerPunto(uint b) { b &= 0x7FFFFFF; byte[] img = Imagen[b >> 22]; return img == null ? (byte)0 : img[b & 0x3FFFFF]; }
+    void Pintar(uint b, byte c)
+    {
+        b &= 0x7FFFFFF;
+        (Imagen[b >> 22] ?? (Imagen[b >> 22] = new byte[1 << 22]))[b & 0x3FFFFF] = c;
+    }
+    void GpuAlDia() { while (gpu.Count > 0 && gpu.Peek() <= Ciclos) gpu.Dequeue(); }
+    bool Gpu(uint cual, uint dato)                       // false: la cola está llena
+    {
+        GpuAlDia();
+        if (gpu.Count == 64) return false;
+        uint ancho = gTamano & 0xFFF, alto = gTamano >> 16 & 0xFFF;
+        double tarda = 1;                                // En ciclos de 100 MHz
+        if (cual == 1) gDestino = dato;
+        else if (cual == 2) gOrigen = dato;
+        else if (cual == 3) gTamano = dato;
+        else if (cual == 4)
+        {
+            for (uint y = 0; y < alto; y++) for (uint x = 0; x < ancho; x++) Pintar(gDestino + y * 2048 + x, (byte)dato);
+            tarda = alto * (1 + ancho / 16.0) * LLENAR_16;
+        }
+        else if (cual == 5)
+        {
+            uint n = Math.Max(1, dato >> 12 & 15);
+            for (uint y = 0; y < alto * n; y++) for (uint x = 0; x < ancho * n; x++)
+            {
+                byte c = LeerPunto(gOrigen + ((dato & 0x400) != 0 ? alto - 1 - y / n : y / n) * 2048 + ((dato & 0x200) != 0 ? ancho - 1 - x / n : x / n));
+                if ((dato & 0x100) == 0 || c != (byte)dato) Pintar(gDestino + y * 2048 + x, c);
+            }
+            tarda = alto * n * (ancho * n + (1 + ancho / 16.0) * LEER_16);
+        }
+        gpuLibre = Math.Max(Ciclos, gpuLibre) + (long)Math.Ceiling(tarda * 0.54);
+        gpu.Enqueue(gpuLibre);
+        if (cual == 6) avisos.Enqueue(gpuLibre);
+        PantallaCambios++;
+        return true;
+    }
+    const double LLENAR_16 = 1.32, LEER_16 = 20.8;       // Por cada 16 puntos, medido en la placa con gpu.c
+
     // ---- Lo que pasó en el ciclo
     bool iReq, espera;
     byte ack;
@@ -93,6 +136,7 @@ class Maquina
         Escala = Pagina = pedida = Modo = modoPedido = 0; hastaCuadro = CUADRO;
         for (int i = 0; i < 256; i++) Paleta[i] = (uint)((i >> 5) * 255 / 7 << 16 | ((i >> 2) & 7) * 255 / 7 << 8 | (i & 3) * 85);
         Array.Clear(Imagen, 0, Imagen.Length);
+        gpu.Clear(); avisos.Clear(); gpuLibre = 0; gDestino = gOrigen = gTamano = 0;
     }
 
     void BorrarPantalla()
@@ -211,6 +255,7 @@ class Maquina
         if (!espera || !iListo) dLleva = 0; else dLleva++;
         if (espera) Esperas++;
         lineas &= (byte)~ack;
+        if (avisos.Count > 0 && avisos.Peek() <= Ciclos) { avisos.Dequeue(); lineas |= 2; }
         if (!escribePeriodo)
         {
             timerIrq &= (ack & 1) == 0;
@@ -541,6 +586,7 @@ class Maquina
                     case 14: w = (uint)Modo; break;
                     case 15: w = salida; break;
                 }
+                if ((dir & 0x0FFFFFE0) == 0x1000) { GpuAlDia(); w = (uint)(64 - gpu.Count) << 8 | (gpu.Count > 0 ? 1u : 0); }
                 return LISTO;
             case 3:
                 if (dir >> 24 != 0x30 || elegido) return ERROR;
@@ -576,6 +622,7 @@ class Maquina
                 return LISTO;
             }
             case 2:
+                if ((dir & 0x0FFFFFE0) == 0x1000 && tam == 2 && !Gpu(dir >> 2 & 7, dato)) return ESPERAR;
                 switch ((dir & 0x0FFFFFFF) >> 2)                         // Las demás direcciones no guardan nada
                 {
                     case 0: lock (Consola) Consola.Append((char)(dato & 0xFF)); ALaPantalla((byte)dato); break;

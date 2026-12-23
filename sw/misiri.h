@@ -43,6 +43,24 @@ void grafico_ver(u32 pagina, u32 escala);             // Escoge la imagen y espe
 void video_modo(u32 modo);                            // 0 o 1 (VIDEO_MODO), y espera a que se vea
 void grafico_renglon(u32 pagina, u32 y, const u8 *puntos, u32 n); // n puntos (múltiplo de 4) desde x = 0
 
+// ---- gpu, en la placa: dibuja en las imágenes de la DDR3 sin el núcleo. Las órdenes entran a una cola
+// de 64 y se hacen en orden; con la cola llena, el núcleo espera. Se escriben con sw. Un lugar es GPU_LUGAR
+#define GPU_ESTADO  (*(volatile u32 *)0x20001000)     // Bit 0: queda algo por hacer; 14:8: lugares libres en la cola
+#define GPU_DESTINO (*(volatile u32 *)0x20001004)     // Lugar de la esquina de arriba a la izquierda
+#define GPU_ORIGEN  (*(volatile u32 *)0x20001008)     // Lo mismo, de lo que se copia
+#define GPU_TAMANO  (*(volatile u32 *)0x2000100C)     // ancho | alto << 16, en puntos, hasta 4095
+#define GPU_LLENAR  (*(volatile u32 *)0x20001010)     // Llena el rectángulo con este color
+#define GPU_COPIAR  (*(volatile u32 *)0x20001014)     // Copia, con las opciones de abajo; no debe encimarse con el origen
+#define GPU_AVISO   (*(volatile u32 *)0x20001018)     // Interrupción 1 cuando termine todo lo anterior
+#define GPU_LUGAR(p, x, y)  ((p) * 0x400000 + (y) * 2048 + (x))   // El punto (x, y) de la imagen p
+#define GPU_TRANSPARENTE(c) (0x100 | (c))             // Opciones de copiar: el color c del origen no se pinta
+#define GPU_ESPEJO_X        0x200                     // De izquierda a derecha
+#define GPU_ESPEJO_Y        0x400                     // De arriba a abajo
+#define GPU_ESCALA(n)       ((n) << 12)               // Cada punto del origen, de n x n, de 1 a 15
+void gpu_llenar(u32 destino, u32 ancho, u32 alto, u32 color);
+void gpu_copiar(u32 origen, u32 destino, u32 ancho, u32 alto, u32 opciones);  // El tamaño es el del origen
+void gpu_esperar(void);                               // Hasta que no quede nada: antes de escribir encima de lo que dibuja
+
 // ---- Temporizador: una interrupción en la línea 0 cada PERIODO ciclos; 0 lo detiene
 #define TIMER_PERIODO (*(volatile u32 *)0x40000000)
 #define TIMER_CUENTA  (*(volatile u32 *)0x40000004)   // Ciclos desde el último aviso; solo lectura

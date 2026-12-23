@@ -35,6 +35,23 @@ void grafico_renglon(u32 pagina, u32 y, const u8 *puntos, u32 n) {
     for (u32 k = 0; k < n / 4; k++) d[k] = s[k];
 }
 
+void gpu_llenar(u32 destino, u32 ancho, u32 alto, u32 color) {
+    GPU_DESTINO = destino;
+    GPU_TAMANO  = ancho | alto << 16;
+    GPU_LLENAR  = color;
+}
+
+void gpu_copiar(u32 origen, u32 destino, u32 ancho, u32 alto, u32 opciones) {
+    GPU_ORIGEN  = origen;
+    GPU_DESTINO = destino;
+    GPU_TAMANO  = ancho | alto << 16;
+    GPU_COPIAR  = opciones;
+}
+
+void gpu_esperar(void) {
+    while (GPU_ESTADO & 1) {}
+}
+
 void imprimir_car(char c) {
     while (UART_ESTADO & 1) {}
     CONSOLA = (u8)c;
