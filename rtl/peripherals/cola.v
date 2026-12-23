@@ -10,7 +10,8 @@
 // -----------------------------------------------------------------------------
 module cola #(
     parameter ANCHO = 8,
-    parameter BITS  = 4
+    parameter BITS  = 4,
+    parameter MEMORIA = "auto"               // Como ram_style: en qué memoria de la FPGA va
 )(
     input  wire             clk_a,
     input  wire             poner,              // Con llena en 1 no hace nada
@@ -21,7 +22,7 @@ module cola #(
     output reg  [ANCHO-1:0] dato_b,
     output wire             vacia
 );
-    reg [ANCHO-1:0] datos [0:(1 << BITS) - 1];
+    (* ram_style = MEMORIA *) reg [ANCHO-1:0] datos [0:(1 << BITS) - 1];
     reg [BITS:0]    pa = 0, ga = 0, pb = 0, gb = 0;   // Punteros de cada lado, en binario y en Gray
 
     // ---- Lado a: escribe

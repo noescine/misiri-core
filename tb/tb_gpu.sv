@@ -90,7 +90,7 @@ module tb_gpu;
     );
 
     reg         g_escribir = 0, ack = 0;
-    reg  [2:0]  cual = 0;
+    reg  [3:0]  cual = 0;
     wire        llena, ocupada, irq;
     wire [6:0]  libres;
     gpu u (
@@ -119,7 +119,7 @@ module tb_gpu;
     endtask
 
     int esperas = 0;                        // Ciclos con la cola de órdenes llena
-    task automatic mandar(bit [2:0] c, bit [31:0] d);
+    task automatic mandar(bit [3:0] c, bit [31:0] d);
         @(negedge clk);
         g_escribir = 1; cual = c; dato = d;
         while (llena) begin esperas++; @(negedge clk); end
@@ -144,6 +144,24 @@ module tb_gpu;
             int ox = op[9] ? an - 1 - i / e : i / e, oy = op[10] ? al - 1 - j / e : j / e;
             byte unsigned c = hay(o + 2048 * oy + ox);
             if (!(op[8] && c == op[7:0])) imagen[d + 2048 * j + i] = c;
+        end
+    endtask
+    byte unsigned interna [16384];          // Las texturas y la tabla de luz
+    task automatic meter(int o, int m, int an, int al);
+        mandar(2, o); mandar(3, al << 16 | an); mandar(7, m);
+        for (int j = 0; j < al; j++) for (int i = 0; i < an; i++) interna[m++] = hay(o + 2048 * j + i);
+    endtask
+    task automatic tramo(int d, int n, int u, int v, int du, int dv, int dl, bit [31:0] op);
+        int lado = 16 << op[18:17], base = 256 * (op[16:12] & ~((1 << 2 * op[18:17]) - 1));
+        mandar(1, d); mandar(3, n); mandar(8, u); mandar(9, v); mandar(10, du); mandar(11, dv); mandar(12, dl); mandar(13, op);
+        for (int k = 0; k < n; k++) begin
+            int e = op[11] ? op[31:23] - k : op[31:23] + k;
+            longint f = !op[10] ? k : e < 2 ? 65535 : 65536 / e;
+            int x = int'((longint'(u) + f * du) >>> 16) & (lado - 1), y = int'((longint'(v) + f * dv) >>> 16) & (lado - 1);
+            longint l = longint'($signed(op[22:19])) + (f * dl >>> 16);
+            byte unsigned c = interna[base + lado * y + x];
+            if (l < 0) l = 0; else if (l > 7) l = 7;
+            if (!(op[8] && c == op[7:0])) imagen[d + (op[9] ? 2048 : 1) * k] = interna[8192 + 256 * l + c];
         end
     endtask
     task automatic comparar(int d, int an, int al, string que);
@@ -238,6 +256,25 @@ module tb_gpu;
         comparar(7 * M, 100, 50, "escala 15");
         comparar(10 * M, 128, 40, "lo que escribió el núcleo");
         $display("%0t: al azar bien", $time);
+
+        // ---- Tramos: 8 KiB de texturas, la tabla de luz, y paredes, pisos y techos al azar
+        for (int k = 0; k < 8192 / 4; k++) escribir_palabra((12 * M + 2048 * (k / 32)) / 4 + k % 32, $urandom & 32'h3F3F3F3F, 4'hF);
+        for (int k = 0; k < 2048 / 4; k++) escribir_palabra((13 * M + 2048 * (k / 64)) / 4 + k % 64, $urandom, 4'hF);
+        meter(12 * M, 0, 128, 64);  meter(13 * M, 8192, 256, 8);
+        for (int n = 0; n < 300; n++) begin
+            automatic bit [31:0] op = $urandom;
+            automatic int k = 1 + $urandom % 60, d = op[9] ? 14 * M + 2048 * ($urandom % 20) + $urandom % 300 : 14 * M + 2048 * ($urandom % 80) + $urandom % 240;
+            op[7:6] = 0;
+            op[18:17] = $urandom % 3;
+            op[31:23] = op[11] ? k - 1 + $urandom % (n % 2 == 0 ? 10 : 512 - k) : $urandom % (n % 2 == 0 ? 10 : 512 - k);
+            // En perspectiva du es de unos miles; en una pared, hasta 32 puntos de la textura por cada uno
+            tramo(d, k, $urandom, $urandom, op[10] ? $urandom % 65536 - 32768 : $urandom % (1 << 22) - (1 << 21),
+                  op[10] ? $urandom % 65536 - 32768 : $urandom % (1 << 18) - (1 << 17), $urandom % (op[10] ? 65536 : 8192), op);
+            if (n == 150) meter(12 * M + 64 * 2048, 2048, 32, 32);                // Cambiar una textura a la mitad
+        end
+        tramo(14 * M + 2048 * 100, 0, 0, 0, 0, 0, 0, 0);                          // Nada
+        comparar(14 * M, 320, 104, "tramos");
+        $display("%0t: tramos bien", $time);
 
         // ---- El aviso llega cuando ya está todo escrito; dos seguidos no se anulan
         llenar(8 * M, 1920, 40, 8'h3C);

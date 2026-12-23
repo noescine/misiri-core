@@ -48,6 +48,12 @@ void gpu_copiar(u32 origen, u32 destino, u32 ancho, u32 alto, u32 opciones) {
     GPU_COPIAR  = opciones;
 }
 
+void gpu_cargar(u32 origen, u32 interno, u32 ancho, u32 alto) {
+    GPU_ORIGEN = origen;
+    GPU_TAMANO = ancho | alto << 16;
+    GPU_CARGAR = interno;
+}
+
 void gpu_esperar(void) {
     while (GPU_ESTADO & 1) {}
 }

@@ -52,11 +52,25 @@ void grafico_renglon(u32 pagina, u32 y, const u8 *puntos, u32 n); // n puntos (m
 #define GPU_LLENAR  (*(volatile u32 *)0x20001010)     // Llena el rectángulo con este color
 #define GPU_COPIAR  (*(volatile u32 *)0x20001014)     // Copia, con las opciones de abajo; no debe encimarse con el origen
 #define GPU_AVISO   (*(volatile u32 *)0x20001018)     // Interrupción 1 cuando termine todo lo anterior
+#define GPU_CARGAR  (*(volatile u32 *)0x2000101C)     // Copia el rectángulo del origen a la memoria de gpu, desde este byte
+#define GPU_U       (*(volatile u32 *)0x20001020)     // Punto de la textura donde empieza un tramo, en 16.16: da la vuelta en la orilla
+#define GPU_V       (*(volatile u32 *)0x20001024)
+#define GPU_DU      (*(volatile u32 *)0x20001028)     // Lo que avanza por cada punto, en 16.16, o por cada f en perspectiva
+#define GPU_DV      (*(volatile u32 *)0x2000102C)
+#define GPU_DL      (*(volatile u32 *)0x20001030)     // Lo que sube el nivel de luz, en 1/65536, de 0 a 65535
+#define GPU_TRAMO   (*(volatile u32 *)0x20001034)     // Pinta tantos puntos como el ancho, con las opciones de abajo
 #define GPU_LUGAR(p, x, y)  ((p) * 0x400000 + (y) * 2048 + (x))   // El punto (x, y) de la imagen p
 #define GPU_TRANSPARENTE(c) (0x100 | (c))             // Opciones de copiar: el color c del origen no se pinta
 #define GPU_ESPEJO_X        0x200                     // De izquierda a derecha
 #define GPU_ESPEJO_Y        0x400                     // De arriba a abajo
 #define GPU_ESCALA(n)       ((n) << 12)               // Cada punto del origen, de n x n, de 1 a 15
+#define GPU_ABAJO           0x200                     // Opciones de un tramo, además de GPU_TRANSPARENTE: hacia abajo, no a la derecha
+#define GPU_PERSPECTIVA(d)  (0x400 | (d) << 23)       // f = 65536 / d; d, de 1 a 511, sube de uno en uno: un piso, desde el horizonte
+#define GPU_D_BAJA          0x800                     // d baja: un techo, hacia el horizonte
+#define GPU_TEXTURA(n, lado) ((n) << 12 | (lado) >> 5 << 17)      // Empieza en el byte n * 256, múltiplo de su tamaño; lado: 16, 32 o 64
+#define GPU_LUZ(l)          (((l) & 15) << 19)        // Nivel de luz donde empieza, de -8 a 7; se recorta de 0 a 7
+#define GPU_LUCES           8192                      // Para GPU_CARGAR: las texturas, del byte 0 al 8191; desde aquí, 8 niveles de 256 colores
+void gpu_cargar(u32 origen, u32 interno, u32 ancho, u32 alto);
 void gpu_llenar(u32 destino, u32 ancho, u32 alto, u32 color);
 void gpu_copiar(u32 origen, u32 destino, u32 ancho, u32 alto, u32 opciones);  // El tamaño es el del origen
 void gpu_esperar(void);                               // Hasta que no quede nada: antes de escribir encima de lo que dibuja

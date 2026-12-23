@@ -76,7 +76,8 @@ class Maquina
     // ---- gpu.v: dibuja al llegar la orden, y se queda ocupada lo que tardaría. En la cola, cuándo termina cada una
     readonly Queue<long> gpu = new Queue<long>(), avisos = new Queue<long>();
     long gpuLibre;
-    uint gDestino, gOrigen, gTamano;
+    uint gDestino, gOrigen, gTamano, gU, gV, gDu, gDv, gDl;
+    readonly byte[] interna = new byte[16384];           // Las texturas y, desde el 8192, la tabla de luz
     byte LeerPunto(uint b) { b &= 0x7FFFFFF; byte[] img = Imagen[b >> 22]; return img == null ? (byte)0 : img[b & 0x3FFFFF]; }
     void Pintar(uint b, byte c)
     {
@@ -108,13 +109,36 @@ class Maquina
             }
             tarda = alto * n * (ancho * n + (1 + ancho / 16.0) * LEER_16);
         }
+        else if (cual == 7)
+        {
+            for (uint y = 0; y < alto; y++) for (uint x = 0; x < ancho; x++) interna[dato++ & 0x3FFF] = LeerPunto(gOrigen + y * 2048 + x);
+            tarda = alto * (ancho + (1 + ancho / 16.0) * LEER_16);
+        }
+        else if (cual == 8) gU = dato;
+        else if (cual == 9) gV = dato;
+        else if (cual == 10) gDu = dato;
+        else if (cual == 11) gDv = dato;
+        else if (cual == 12) gDl = dato & 0xFFFF;
+        else if (cual == 13)
+        {
+            int s = (int)Math.Min(2, dato >> 17 & 3);
+            uint m = (16u << s) - 1, textura = (dato >> 12 & 31 & ~((1u << 2 * s) - 1)) << 8, paso = (dato & 0x200) != 0 ? 2048u : 1;
+            for (uint k = 0; k < ancho; k++)
+            {
+                uint d = (dato >> 23) + ((dato & 0x800) != 0 ? 0 - k : k) & 511, f = (dato & 0x400) == 0 ? k : d < 2 ? 65535 : 65536 / d;
+                byte c = interna[textura | (gV + f * gDv >> 16 & m) << 4 + s | gU + f * gDu >> 16 & m];
+                int luz = (int)(f * gDl >> 16) + ((int)(dato << 9) >> 28);
+                if ((dato & 0x100) == 0 || c != (byte)dato) Pintar(gDestino + k * paso, interna[8192 | Math.Max(0, Math.Min(7, luz)) << 8 | c]);
+            }
+            tarda = 14 + ancho * ((dato & 0x200) != 0 ? ABAJO : 1);
+        }
         gpuLibre = Math.Max(Ciclos, gpuLibre) + (long)Math.Ceiling(tarda * 0.54);
         gpu.Enqueue(gpuLibre);
         if (cual == 6) avisos.Enqueue(gpuLibre);
         PantallaCambios++;
         return true;
     }
-    const double LLENAR_16 = 1.32, LEER_16 = 20.8;       // Por cada 16 puntos, medido en la placa con gpu.c
+    const double LLENAR_16 = 1.16, LEER_16 = 18.9, ABAJO = 3.0;   // Por cada 16 puntos, y por cada uno hacia abajo: medido en la placa
 
     // ---- Lo que pasó en el ciclo
     bool iReq, espera;
@@ -136,7 +160,7 @@ class Maquina
         Escala = Pagina = pedida = Modo = modoPedido = 0; hastaCuadro = CUADRO;
         for (int i = 0; i < 256; i++) Paleta[i] = (uint)((i >> 5) * 255 / 7 << 16 | ((i >> 2) & 7) * 255 / 7 << 8 | (i & 3) * 85);
         Array.Clear(Imagen, 0, Imagen.Length);
-        gpu.Clear(); avisos.Clear(); gpuLibre = 0; gDestino = gOrigen = gTamano = 0;
+        gpu.Clear(); avisos.Clear(); gpuLibre = 0; gDestino = gOrigen = gTamano = gU = gV = gDu = gDv = gDl = 0; Array.Clear(interna, 0, interna.Length);
     }
 
     void BorrarPantalla()
@@ -586,7 +610,7 @@ class Maquina
                     case 14: w = (uint)Modo; break;
                     case 15: w = salida; break;
                 }
-                if ((dir & 0x0FFFFFE0) == 0x1000) { GpuAlDia(); w = (uint)(64 - gpu.Count) << 8 | (gpu.Count > 0 ? 1u : 0); }
+                if ((dir & 0x0FFFFFC0) == 0x1000) { GpuAlDia(); w = (uint)(64 - gpu.Count) << 8 | (gpu.Count > 0 ? 1u : 0); }
                 return LISTO;
             case 3:
                 if (dir >> 24 != 0x30 || elegido) return ERROR;
@@ -622,7 +646,7 @@ class Maquina
                 return LISTO;
             }
             case 2:
-                if ((dir & 0x0FFFFFE0) == 0x1000 && tam == 2 && !Gpu(dir >> 2 & 7, dato)) return ESPERAR;
+                if ((dir & 0x0FFFFFC0) == 0x1000 && tam == 2 && !Gpu(dir >> 2 & 15, dato)) return ESPERAR;
                 switch ((dir & 0x0FFFFFFF) >> 2)                         // Las demás direcciones no guardan nada
                 {
                     case 0: lock (Consola) Consola.Append((char)(dato & 0xFF)); ALaPantalla((byte)dato); break;
