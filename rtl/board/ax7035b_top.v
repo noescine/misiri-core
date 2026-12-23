@@ -16,7 +16,8 @@
 //   leer 0x2000_001C da el más viejo y lo saca. Ocupada en 1 hace que la simulación, donde esa
 //   dirección da 0, nunca espere.
 // - El USB 2.0, por el FT232H en FIFO 245 asíncrono (usb), se usa como la UART: 0x2000_003C (SALIDA)
-//   escoge por dónde sale CONSOLA: bit 0 la UART, bit 1 el USB; el reset deja la UART. El bit 0 de
+//   escoge por dónde sale CONSOLA: bit 0 la UART, bit 1 el USB. Cada programa empieza con el canal
+//   por el que se cargó, también después del botón de reset; al encender, la UART. El bit 0 de
 //   0x2000_0018 ve solo los escogidos, su bit 1 dice si hay bytes de cualquiera de los dos, y
 //   0x2000_001C da primero los de la UART. Con uno solo escogido, el otro repite cada AVISO ciclos
 //   (2.5 s) "MISIRI: consola por USB" o "por UART", para quien lo esté viendo.
@@ -272,7 +273,7 @@ module ax7035b_top #(
 
     reg [1:0] salida;                        // SALIDA: bit 0 la UART, bit 1 el USB
     always @(posedge clk) begin
-        if (!corre || !rst_n) salida <= 2'b01;
+        if (!corre || !rst_n) salida <= {c_usb, ~c_usb};   // Por donde se cargó el programa
         else if (en_salida & x_we[0]) salida <= x_wdata[1:0];
     end
 

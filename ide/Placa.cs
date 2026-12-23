@@ -17,7 +17,7 @@ static class Placa
     const int PALABRAS = 8192;                        // Lo que cabe en imem
 
     // Los puertos serie, como SerialPort.GetPortNames pero sin los de Bluetooth (la placa nunca es uno, y
-    // abrirlos tarda), y después los USB 2.0 de placas conectadas
+    // abrirlos tarda), y antes los USB 2.0 de placas conectadas: el primero es el que se escoge solo
     // shortcut: un adaptador UART por Bluetooth tampoco sale; si alguien lo usa, listarlos al final
     public static string[] Puertos()
     {
@@ -26,8 +26,7 @@ static class Placa
             if (k != null)
                 hay.AddRange(k.GetValueNames().Where(n => !n.Contains("BthModem")).Select(n => (k.GetValue(n) as string ?? "").Trim('\0', ' '))
                               .Where(c => c != "").OrderBy(c => c.Length).ThenBy(c => c));
-        hay.AddRange(Canal.Usbs());
-        return hay.ToArray();
+        return Canal.Usbs().Concat(hay).ToArray();
     }
     public const string SIN_PUERTO = "No veo el cable de la placa. Conecta su USB de la UART o su USB 2.0 (no el de JTAG) y vuelve a intentarlo.";
 
@@ -48,7 +47,7 @@ static class Placa
             p.DiscardInBuffer();
             p.Write(new byte[] { 0xA5, 0x5A, 0xC3, 0x3C }, 0, 4);
             if (Esperar(p) != "STRT")
-                return "La placa no contestó en " + p.PortName + ". Revisa que esté encendida, que ese sea su puerto y que tenga el circuito con el cargador (Placa > Grabar un circuito en la flash).";
+                return "La placa no contestó en " + p.PortName + ". Revisa que esté encendida, que ese sea su puerto y que tenga el circuito con el cargador (Placa > Grabar un circuito en la flash); el USB 2.0 pide un circuito posterior a la 0.8.0.";
             for (int i = 0; i < datos.Length; i += 1024)
             {
                 p.Write(datos, i, Math.Min(1024, datos.Length - i));

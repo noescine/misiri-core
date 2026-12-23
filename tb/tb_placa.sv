@@ -133,14 +133,23 @@ module tb_placa;
                            32'h0282A303,           // lw   t1, 0x28(t0)
                            32'h0062AA23,           // sw   t1, 0x14(t0)
                            32'h0000006F};          // j    .
-    // Otro, para cargarlo por el USB: pone la consola en el USB (SALIDA = 2) e imprime una U
+    // Otro, que imprime una U sin tocar SALIDA: sale por donde se cargó. Con el primer byte que le
+    // llega pone la consola en la UART (SALIDA = 1) e imprime una V
     bit [31:0] por_usb[] = '{32'h200002B7,         // lui  t0, 0x20000
-                            32'h00200313,         // li   t1, 2
-                            32'h0262AE23,         // sw   t1, 0x3C(t0)
                             32'h0182A303,         // 1: lw t1, 0x18(t0)    Como imprimir_car: espera
-                            32'h00137313,         // andi t1, t1, 1         a que el USB termine el RDY
+                            32'h00137313,         // andi t1, t1, 1         a que el canal termine el RDY
                             32'hFE031CE3,         // bnez t1, 1b
                             32'h05500313,         // li   t1, 'U'
+                            32'h0062A023,         // sw   t1, 0(t0)
+                            32'h0182A303,         // 2: lw t1, 0x18(t0)
+                            32'h00237313,         // andi t1, t1, 2
+                            32'hFE030CE3,         // beqz t1, 2b
+                            32'h00100313,         // li   t1, 1
+                            32'h0262AE23,         // sw   t1, 0x3C(t0)
+                            32'h0182A303,         // 3: lw t1, 0x18(t0)
+                            32'h00137313,         // andi t1, t1, 1
+                            32'hFE031CE3,         // bnez t1, 3b
+                            32'h05600313,         // li   t1, 'V'
                             32'h0062A023,         // sw   t1, 0(t0)
                             32'h0000006F};        // j    .
     bit [31:0] programa[];
@@ -298,7 +307,7 @@ module tb_placa;
         end
         revisar(dut.u_ddr3.faltas == 0, $sformatf("la MIG vio: %s", dut.u_ddr3.falta));
 
-        // Un programa por el USB, que pone la consola en el USB
+        // Un programa por el USB: su consola sale por el USB sin que lo pida
         texto = "";
         ft.a_pc.delete();
         mandar_usb(32'h3CC35AA5);
@@ -312,6 +321,23 @@ module tb_placa;
         esperar_usb("STRT\015\nRDY\015\nU", 20000);   // Antes la pantalla se borra: 3,960 ciclos
         revisar(texto == "", $sformatf("la carga por el USB contestó por la UART: \"%s\"", texto));
         esperar_texto("MISIRI: consola por USB\015\n", AVISO + 30 * 10 * BIT);
+        // El botón de reset lo vuelve a empezar, y su consola sigue en el USB
+        ft.a_pc.delete();
+        rst_n = 0;
+        repeat (5) @(negedge clk);
+        rst_n = 1;
+        esperar_usb("U", 20000);
+        repeat (12 * BIT) @(negedge clk);         // Lo que quede de un aviso cortado por el reset
+        texto = "";
+        ft.de_pc.push_back("x");                  // El programa la pasa a la UART
+        esperar_final("V", 40 * BIT);
+        // El mismo por la UART: la consola vuelve a la UART
+        texto = "";
+        ft.a_pc.delete();
+        programa = por_usb;
+        cargar(0);
+        esperar_final("STRT\015\nRDY\015\nU", 20000);
+        revisar(ft.recibido() == "", $sformatf("la carga por la UART contestó por el USB: \"%s\"", ft.recibido()));
         revisar(ft.saltos == ft.nuevas, $sformatf("%0d \\n y %0d pulsos de SIWU#", ft.nuevas, ft.saltos));
         revisar(ft.faltas == 0, $sformatf("el FT232H vio %0d faltas; la primera: %s", ft.faltas, ft.falta));
         $display("Ordenes 9F a la flash: %0d", chip.ordenes[8'h9F]);

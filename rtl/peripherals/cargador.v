@@ -10,6 +10,7 @@
 // 3. Si la suma cuadra, contesta "RDY\r\n" y suelta el núcleo, que empieza en 0. Si no, o si el
 //    número de palabras no cabe, o si a media carga pasan SILENCIO ciclos sin un byte (se cortó el
 //    cable), contesta "ERR\r\n" y lo deja detenido hasta otra carga o el botón de reset.
+// `usb` se queda con el canal de la última carga, y el reset no lo cambia: al configurarse la FPGA es la UART.
 // La marca solo se busca entre cargas: dentro de un programa puede aparecer sin problema.
 // -----------------------------------------------------------------------------
 module cargador #(
@@ -23,7 +24,7 @@ module cargador #(
     input  wire                     llego_usb,      // Llegó un byte por el USB
     input  wire [7:0]               byte_usb,
     input  wire                     ocupada,        // El canal de `usb` está mandando
-    output reg                      usb,            // 1: la carga va por el USB; 0, por la UART
+    output reg                      usb = 1'b0,     // 1: la carga va, o fue, por el USB; 0, por la UART
     output wire                     enviar,
     output wire [7:0]               dato_tx,
     output reg                      cargando,       // Núcleo detenido; la UART es del cargador
@@ -72,7 +73,6 @@ module cargador #(
             estado       <= ESPERA;
             ultimos      <= 32'd0;
             ultimos_usb  <= 32'd0;
-            usb          <= 1'b0;
             k            <= 2'd0;
             faltan       <= 0;
             suma         <= 32'd0;
