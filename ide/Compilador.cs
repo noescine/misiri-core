@@ -8,6 +8,7 @@ using System.Linq;
 using System.Reflection;
 using System.Text;
 using System.Text.RegularExpressions;
+using System.Threading;
 
 class Compilacion
 {
@@ -85,7 +86,17 @@ static class Compilador
         return "";
     }
 
+    // Dos MISIRI abiertos comparten la carpeta de salida: compilan por turnos
     public static Compilacion Compilar(string fuente)
+    {
+        using (var turno = new Mutex(false, "MISIRI-compilar"))
+        {
+            try { turno.WaitOne(); } catch (AbandonedMutexException) { }
+            try { return Generar(fuente); } finally { turno.ReleaseMutex(); }
+        }
+    }
+
+    static Compilacion Generar(string fuente)
     {
         var r = new Compilacion();
         string gcc = Buscar();
