@@ -15,7 +15,7 @@
 #   cargar   Programa la FPGA por JTAG con el último bitstream de bit (se pierde al apagar).
 #            Con el Hardware Manager de la GUI conectado, el cable está ocupado.
 #   grabar   Graba ese bitstream en la flash de la placa, para que arranque solo al encenderla.
-#            Borra solo los sectores que ocupa (menos de 1 MiB): lo que hay desde FLASH_LIBRE se queda.
+#            Borra solo los sectores que ocupa: lo que hay después se queda.
 #
 # Modos con proyecto (cerrar antes el proyecto en la GUI):
 #   project  Pone al día rtl/CORE/CORE.xpr con los archivos del repo.
@@ -23,7 +23,7 @@
 #   impl     project + impl_1 (y la síntesis antes, si hace falta).
 #   bit      project + impl_1 hasta write_bitstream.
 #   El segundo argumento es el programa que lleva dentro el circuito. Sin él, sw/hex/placa.hex,
-#   que en la placa hace contar los LEDs.
+#   que muestra el texto que se le mande y ejecuta C y ensamblador.
 #
 # El proyecto toma sus archivos de rtl/, constrs/ y tb/. Un archivo nuevo en esas
 # carpetas entra solo la próxima vez que se corra uno de estos modos.
@@ -142,6 +142,9 @@ proc open_synced_project {} {
     # Con la estrategia por omisión, el camino de ciclo completo imem → regfile cumplía o no según
     # cómo cayera la colocación (WNS +0.104 sin video, −0.194 con él)
     set_property strategy Performance_Explore [get_runs impl_1]
+    # Y al terminar el ruteo se retoca el camino que falte: de −0.353 pasa a +0.038
+    set_property STEPS.POST_ROUTE_PHYS_OPT_DESIGN.IS_ENABLED true [get_runs impl_1]
+    set_property STEPS.POST_ROUTE_PHYS_OPT_DESIGN.ARGS.DIRECTIVE AggressiveExplore [get_runs impl_1]
     update_compile_order -fileset sources_1
     update_compile_order -fileset sim_1
 }
@@ -347,7 +350,9 @@ proc main {mode} {
             open_synced_project
             set synth [get_runs synth_1]
             # Vivado no nota que un .hex cambió por dentro
-            if {$::propio || [get_property NEEDS_REFRESH $synth] || [get_property PROGRESS $synth] ne "100%"} {
+            set dcp [file join [get_property DIRECTORY $synth] $::TOP_PLACA.dcp]
+            if {$::propio || [get_property NEEDS_REFRESH $synth] || [get_property PROGRESS $synth] ne "100%"
+                || ![file exists $dcp] || [file mtime $dcp] < [file mtime [file join $::repo sw hex placa.hex]]} {
                 run_and_check synth_1
             }
             if {$mode eq "bit"} {
@@ -357,8 +362,8 @@ proc main {mode} {
             }
             echo_utilization impl_1 "*_utilization_placed.rpt"
             set impl [get_runs impl_1]
-            # STATS.WNS del run puede quedarse con la corrida anterior: se lee el reporte del ruteo
-            set rpt [lindex [glob -nocomplain [file join [get_property DIRECTORY $impl] *_timing_summary_routed.rpt]] 0]
+            # STATS.WNS del run puede quedarse con la corrida anterior: se lee el último reporte
+            set rpt [file join [get_property DIRECTORY $impl] ${::TOP_PLACA}_timing_summary_postroute_physopted.rpt]
             set fh [open $rpt r]
             set texto [read $fh]
             close $fh

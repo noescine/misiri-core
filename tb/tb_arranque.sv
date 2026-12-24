@@ -92,16 +92,16 @@ module tb_arranque;
         if (!ok) begin malos++; $display("FALLA: %s", que); end
     endtask
 
-    localparam string SALUDO = "MISIRI 00ef4018\015\n";
+    localparam ID = 30'hEF4018;                    // Lo primero que hace placa.hex: decir en el display quién es la flash
 
     initial begin
         repeat (120000) @(posedge bien.clk);
         revisar(bien.texto == "", $sformatf("bien: por la UART salió \"%s\"; al encender no dice nada", bien.texto));
         revisar(bien.dut.display == 30'h123456, "bien: no corrió el programa guardado");
         revisar(bien.chip.ordenes[8'h03] == 2, $sformatf("bien: %0d lecturas, no 2", bien.chip.ordenes[8'h03]));
-        revisar(suma_mal.texto == SALUDO, $sformatf("suma mal: salió \"%s\"; debía correr placa.hex", suma_mal.texto));
-        revisar(grande.texto == SALUDO, $sformatf("tamaño que no cabe: salió \"%s\"", grande.texto));
-        revisar(vacia.texto == SALUDO, $sformatf("vacía: salió \"%s\"", vacia.texto));
+        revisar(suma_mal.dut.display == ID, $sformatf("suma mal: el display dice %h; debía correr placa.hex", suma_mal.dut.display));
+        revisar(grande.dut.display == ID, $sformatf("tamaño que no cabe: el display dice %h", grande.dut.display));
+        revisar(vacia.dut.display == ID, $sformatf("vacía: el display dice %h", vacia.dut.display));
         revisar(suma_mal.chip.ordenes[8'h03] == 1 && grande.chip.ordenes[8'h03] == 1 && vacia.chip.ordenes[8'h03] == 1,
                 "con la trama mala se leyó la flash más de una vez");
 

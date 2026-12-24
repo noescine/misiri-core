@@ -9,14 +9,16 @@
 //   que se mande se descarta sin esperar hasta que vuelva a haber lugar: un programa nunca se
 //   queda esperando a una PC que no está.
 // - Recibir: con RXF# en 0, lee un byte. Entra a una cola de 16 como la de la UART (`recibido`,
-//   `dato_rx`, `leido`; con la cola llena se descarta) y `llego` dura un ciclo con él en `ultimo`.
+//   `dato_rx`, `leido`) y `llego` dura un ciclo con él en `ultimo`. Con la cola llena, los demás
+//   esperan en el chip, que detiene a la PC; si en ESPERA ciclos nadie lee, se descartan hasta que
+//   haya lugar: así el cargador ve su marca aunque el programa no lea lo que le llega.
 // - Tiempos: RD# y WR# bajan 3 ciclos (55 ns); el dato a escribir está en el bus un ciclo antes y
 //   uno después de WR#, y el bus solo se maneja para escribir. RXF# y TXE# pasan por dos registros,
 //   y después de cada RD# o WR# se esperan los ciclos para que esos registros ya vean lo que el
 //   chip contestó a él. Un byte cada 9 o 10 ciclos: unos 5.4 MB/s.
 // -----------------------------------------------------------------------------
 module usb #(
-    parameter ESPERA = 524288                // 9.7 ms con el chip lleno antes de empezar a descartar
+    parameter ESPERA = 524288                // 9.7 ms con el chip, o la cola, llenos antes de empezar a descartar
 )(
     input  wire       clk,
     input  wire       rst_n,
@@ -46,8 +48,9 @@ module usb #(
     reg [2:0] paso;
     reg       maneja, nueva;                 // nueva: lo que sale es un \n
     reg [7:0] sale, guardado;
-    reg       pendiente, tirando;
+    reg       pendiente, tirando, ignora;    // tirando: lo que se manda se descarta; ignora: lo que llega
     reg [$clog2(ESPERA)-1:0] lleno;          // Ciclos con algo guardado y el chip lleno
+    reg [$clog2(ESPERA)-1:0] sin_leer;       // Ciclos con algo en el chip y la cola llena
     assign d       = maneja ? sale : 8'bz;
     assign ocupada = pendiente & ~tirando;
     wire   empieza = accion == REPOSO && pendiente && libre && !tirando;
@@ -74,7 +77,9 @@ module usb #(
             guardado  <= 8'd0;
             pendiente <= 1'b0;
             tirando   <= 1'b0;
+            ignora    <= 1'b0;
             lleno     <= 0;
+            sin_leer  <= 0;
             rd_n      <= 1'b1;
             wr_n      <= 1'b1;
             siwu_n    <= 1'b1;
@@ -92,6 +97,10 @@ module usb #(
             lleno <= (pendiente && !libre && !tirando) ? lleno + 1'b1 : 0;
             if (libre) tirando <= 1'b0;
             else if (lleno == ESPERA - 1) tirando <= 1'b1;
+            // El programa no lee: lo mismo
+            sin_leer <= (hay && llena && !ignora) ? sin_leer + 1'b1 : 0;
+            if (!llena) ignora <= 1'b0;
+            else if (sin_leer == ESPERA - 1) ignora <= 1'b1;
 
             if (empieza || tirando) pendiente <= 1'b0;
             if (enviar && !pendiente && !tirando) begin
@@ -107,7 +116,7 @@ module usb #(
                         sale   <= guardado;
                         nueva  <= guardado == 8'h0A;
                         paso   <= 3'd0;
-                    end else if (hay) begin
+                    end else if (hay && (!llena || ignora)) begin
                         accion <= LEE;
                         rd_n   <= 1'b0;
                         paso   <= 3'd0;

@@ -39,7 +39,7 @@ int main(void) {
             imprimir("\fPuntos: "); imprimir_num(puntos); imprimir("   Fallas: "); imprimir_num(fallas);
         }
         u32 p = t & 1;                                   // En la imagen que no se ve
-        gpu_llenar(GPU_LUGAR(p, 0, 0), ANCHO, ALTO, NEGRO);
+        gpu_llenar(GPU_LUGAR(p, 0, 0), ANCHO, ALTO + 1, NEGRO);     // Uno más: de ese asoman 8 pixeles antes del texto
         gpu_llenar(GPU_LUGAR(p, bx, by), LADO, LADO, ROJO);
         gpu_llenar(GPU_LUGAR(p, x, ALTO - 3), PALETA, 2, BLANCO);
         gpu_esperar();

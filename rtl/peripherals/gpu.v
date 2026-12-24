@@ -11,6 +11,8 @@
 //   pintar un tramo, 14 a 25 l, dly, xi, dxi, xd, dxd, duy, dvy, z, dz, dzy y la imagen de la Z, y
 //   26 pintar medio triángulo. El destino y el origen son bytes de la imagen: el punto (x, y) de la
 //   imagen p está en p × 4 MiB + y × 2048 + x.
+// - Escribir en el 0 deja en 0 todos los registros. Esa orden entra sola cada vez que el núcleo sale
+//   del reset: un programa nunca hereda lo que dejó el anterior.
 // - Copiar: 7:0 es el color transparente, si el bit 8 está en 1; el bit 9 lo voltea de izquierda a
 //   derecha y el 10, de arriba a abajo; 15:12 es la escala, de 1 a 15 (0 es 1). El tamaño es el del
 //   origen. Si el origen y el destino se enciman, el resultado no está definido.
@@ -79,7 +81,7 @@ module gpu (
     input  wire [127:0] app_rd_data,
     input  wire         app_rd_data_valid
 );
-    localparam [4:0] DESTINO = 5'd1, ORIGEN = 5'd2, TAMANO = 5'd3, LLENAR = 5'd4, COPIAR = 5'd5, AVISAR = 5'd6,
+    localparam [4:0] CERO = 5'd0, DESTINO = 5'd1, ORIGEN = 5'd2, TAMANO = 5'd3, LLENAR = 5'd4, COPIAR = 5'd5, AVISAR = 5'd6,
                      CARGAR = 5'd7, U = 5'd8, V = 5'd9, DU = 5'd10, DV = 5'd11, DL = 5'd12, TRAMO = 5'd13,
                      L = 5'd14, DLY = 5'd15, XI = 5'd16, DXI = 5'd17, XD = 5'd18, DXD = 5'd19, DUY = 5'd20,
                      DVY = 5'd21, Z = 5'd22, DZ = 5'd23, DZY = 5'd24, IMAGEN_Z = 5'd25, TRIANGULO = 5'd26;
@@ -87,10 +89,20 @@ module gpu (
     // =========================================================== Núcleo (clk)
     wire        vacia;
     wire [36:0] orden;
-    wire        sacar;
+    wire        sacar, sin_lugar;
+    // Al salir el núcleo del reset, antes de sus órdenes entra la 0. rst_n viene de un botón, y un
+    // cambio en pleno flanco desordenaría los punteros de la cola: pasa por dos registros
+    (* ASYNC_REG = "TRUE" *) reg [1:0] corre = 2'b00;
+    reg         nuevo = 1'b1;
+    wire        poner = corre[1] & (escribir | nuevo);
+    assign      llena = sin_lugar | nuevo;
+    always @(posedge clk) begin
+        corre <= {corre[0], rst_n};
+        nuevo <= ~corre[1] | (nuevo & sin_lugar);
+    end
     cola #(.ANCHO(37), .BITS(6), .MEMORIA("distributed")) u_cola (
-        .clk_a (clk),    .poner (escribir), .dato_a ({cual, dato}), .llena (llena),
-        .clk_b (ui_clk), .sacar (sacar),    .dato_b (orden),        .vacia (vacia)
+        .clk_a (clk),    .poner (poner), .dato_a ({nuevo ? CERO : cual, dato}), .llena (sin_lugar),
+        .clk_b (ui_clk), .sacar (sacar), .dato_b (orden),                       .vacia (vacia)
     );
 
     // Cuántas entraron y cuántas se terminaron, que cruza en código Gray. Como los punteros de la
@@ -105,7 +117,7 @@ module gpu (
     reg  [6:0] faltan = 7'd0;
     assign ocupada = faltan != 7'd0;
     assign libres  = 7'd64 - faltan;
-    wire       entra = escribir & ~llena;
+    wire       entra = poner & ~sin_lugar;
     always @(posedge clk) begin
         if (entra) entraron <= entraron + 7'd1;
         faltan   <= entraron + {6'd0, entra} - hechas_n;
@@ -302,6 +314,13 @@ module gpu (
 
             case (estado)
                 LIBRE: if (!vacia) case (orden[36:32])
+                    CERO: begin
+                        {destino, origen, alto, ancho, imagen_z} <= 83'd0;
+                        {u0, v0, du, dv, duy, dvy} <= 132'd0;
+                        {l0, dl, dly} <= 72'd0;
+                        {xi, dxi, xd, dxd} <= 112'd0;
+                        {z0, dz, dzy} <= 96'd0;
+                    end
                     DESTINO: destino <= orden[26:0];
                     ORIGEN:  origen  <= orden[26:0];
                     TAMANO:  {alto, ancho} <= {orden[27:16], orden[11:0]};

@@ -4,9 +4,10 @@
 // -----------------------------------------------------------------------------
 // tb_usb: usb contra el modelo del FT232H (ft232h.svh), que revisa los tiempos de RD#, WR# y SIWU#.
 // Comprueba además que el bus nunca lo manejan los dos y que SIWU# baja después de cada \n.
-// Lo que manda la placa llega en orden, a 10 ciclos o menos por byte; lo que manda la PC, también,
-// y la cola guarda 16 y descarta los demás, con `llego` por cada uno. Si la PC no lee, después de
-// ESPERA ciclos lo que se manda se descarta sin esperar, y cuando vuelve a leer sigue como antes.
+// Lo que manda la placa llega en orden, a 10 ciclos o menos por byte; lo que manda la PC, también, con
+// `llego` por cada uno. Con la cola de 16 llena, los demás esperan en el chip, y si nadie lee en ESPERA
+// ciclos se descartan. Si la PC no lee, después de ESPERA ciclos lo que se manda se descarta sin
+// esperar, y cuando vuelve a leer sigue como antes.
 // -----------------------------------------------------------------------------
 module tb_usb;
     localparam ESPERA = 300, ESPACIO = 8;     // ESPACIO: los bytes que caben en el chip hacia la PC
@@ -92,13 +93,17 @@ module tb_usb;
         foreach (letras[i]) chip.de_pc.push_back(letras[i]);
         foreach (letras[i]) leer(letras[i], $sformatf("de la PC, %0d", i));
         revisar(llegadas == 5 && ultimo == "e", $sformatf("llego subió %0d veces; ultimo = %h", llegadas, ultimo));
-        // 20 sin leer: quedan los primeros 16, y llego sube 20 veces
+        // 20 sin leer: 16 entran a la cola, los demás esperan en el chip, y al leer salen todos
         for (int i = 0; i < 20; i++) chip.de_pc.push_back(8'h40 + i);
-        wait (chip.de_pc.size() == 0);
-        repeat (20) @(negedge clk);
-        for (int i = 0; i < 16; i++) leer(8'h40 + i, $sformatf("lugar %0d de la cola", i));
+        repeat (ESPERA) @(negedge clk);       // Los 16 tardan unos 160 ciclos: aún no se cumple la espera
+        revisar(chip.de_pc.size() == 4 && llegadas == 21, $sformatf("con la cola llena quedaron %0d en el chip y llego subió %0d veces", chip.de_pc.size(), llegadas));
+        for (int i = 0; i < 20; i++) leer(8'h40 + i, $sformatf("lugar %0d de 20", i));
+        // Nadie lee: después de ESPERA ciclos se descartan los que no cupieron, con su llego
+        for (int i = 0; i < 20; i++) chip.de_pc.push_back(8'h60 + i);
+        repeat (2 * ESPERA) @(negedge clk);
+        revisar(chip.de_pc.size() == 0 && llegadas == 45, $sformatf("sin leer quedaron %0d en el chip y llego subió %0d veces", chip.de_pc.size(), llegadas));
+        for (int i = 0; i < 16; i++) leer(8'h60 + i, $sformatf("lugar %0d de la cola", i));
         revisar(!recibido, "la cola guardó más de 16");
-        revisar(llegadas == 25, $sformatf("llego subió %0d veces, no 25", llegadas));
 
         // Los dos sentidos a la vez
         chip.a_pc.delete();
