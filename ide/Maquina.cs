@@ -104,7 +104,8 @@ class Maquina
         if (gpu.Count == 64) return false;
         uint ancho = gTamano & 0xFFF, alto = gTamano >> 16 & 0xFFF;
         double tarda = 1;                                // En ciclos de 100 MHz
-        double leer = ((gOrigen & 15) + ancho + 15) / 16 * LEER_16;    // Un renglón del origen, de 16 en 16 bytes
+        uint palabras = ((gOrigen & 15) + ancho + 15) / 16;            // Un renglón del origen, de 16 en 16 bytes
+        double leer = ESPERA + palabras * LEER_16;
         if (cual == 0) GpuEnCero();
         else if (cual == 1) gDestino = dato;
         else if (cual == 2) gOrigen = dato;
@@ -122,7 +123,7 @@ class Maquina
                 byte c = LeerPunto(gOrigen + ((dato & 0x400) != 0 ? alto - 1 - y / n : y / n) * 2048 + ((dato & 0x200) != 0 ? ancho - 1 - x / n : x / n));
                 if ((dato & 0x100) == 0 || c != (byte)dato) Pintar(gDestino + y * 2048 + x, c);
             }
-            tarda = alto * (n * n * ancho + (leer > LEER_16 ? n : 1) * leer);     // Agrandado, el renglón que cabe en 16 bytes se lee una vez
+            tarda = alto * (n * n * ancho + (palabras > 1 ? n * leer : leer + 2 * (n - 1)));     // Agrandado, el renglón que cabe en 16 bytes se lee una vez
         }
         else if (cual == 7)
         {
@@ -151,7 +152,7 @@ class Maquina
         else if (cual == 26)
             for (uint y = 0; y < alto; y++)
             {
-                uint xi = (medio[16] & 0xFFFFFFF) >> 16, xd = (medio[18] & 0xFFFFFFF) >> 16, leidas = 0, antes = 0;
+                uint xi = (medio[16] & 0xFFFFFFF) >> 16, xd = (medio[18] & 0xFFFFFFF) >> 16, leidas = 0, antes = 0, escritas = 0, ultima = 0;
                 for (uint k = xi; k < xd; k++)
                 {
                     uint d = gDestino + y * 2048 + k, z = medio[22] + k * (medio[23] & ~127u) >> 16, zd = (medio[25] & 31) << 22 | d & 0x3FF800 | (d & 0x3FF) << 1;
@@ -160,9 +161,10 @@ class Maquina
                     if (conZ && antes != (zd | 15)) { antes = zd | 15; leidas++; }
                     if (color < 0 || (conZ && z >= (uint)(LeerPunto(zd) | LeerPunto(zd + 1) << 8))) continue;
                     Pintar(d, (byte)color);
-                    if (conZ) { Pintar(zd, (byte)z); Pintar(zd + 1, (byte)(z >> 8)); }
+                    if (conZ) { Pintar(zd, (byte)z); Pintar(zd + 1, (byte)(z >> 8)); if (ultima != (zd | 15)) { ultima = zd | 15; escritas++; } }
                 }
-                tarda += xd > xi ? 14 + xd - xi + leidas * LEER_Z : 1;
+                tarda += xd > xi ? 12 + xd - xi : 1;
+                if (leidas > 0) tarda += 16 + leidas * 1.22 + Math.Min(escritas, 8) * 1.1 + Math.Max(0, (int)escritas - 8) * 4.9;   // Pasando de 8, la DDR3 alterna entre leer y escribir
                 medio[16] += medio[17]; medio[18] += medio[19]; gU += medio[20]; gV += medio[21]; medio[22] += medio[24];
                 gL += (int)(medio[15] << 8) >> 8;
             }
@@ -172,7 +174,7 @@ class Maquina
         PantallaCambios++;
         return true;
     }
-    const double LLENAR_16 = 1.16, LEER_16 = 28, ABAJO = 3.0, LEER_Z = 27;   // Por cada 16 puntos, y por cada uno hacia abajo: medido en la placa
+    const double LLENAR_16 = 1.16, LEER_16 = 1.45, ESPERA = 28, ABAJO = 3.05;   // Por cada 16 puntos, lo que tarda en llegar el primero y cada uno hacia abajo: medido en la placa
 
     // ---- Lo que pasó en el ciclo
     bool iReq, espera;
