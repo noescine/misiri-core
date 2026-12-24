@@ -158,6 +158,7 @@ static class Inicio
     // Lo que se le escribe al programa por defecto, y cómo queda con lo que contesta. Los \x01, que ignora, son por los
     // 2 ms que tarda en empezar; el ESC del final detiene el while. Escribir en FIN termina la simulación
     static readonly string PLATICA = new string('\x01', 400) + @"Hola, ¿qué tal?
+Help
 2 + 3 * 4
 int fact(int n) { return n < 2 ? 1 : n * fact(n - 1); }
 fact(10)
@@ -175,9 +176,23 @@ int main(void) {
 lw a0, 1(zero)
 mul a2, a0, a0
 x = 5;
+mul a2, a0, a0
+gpu_llenar(GPU_LUGAR(0, 380, 150), 90, 90, 6);
+DISPLAY = bcd(1234);
+LEDS = 10;
+printf(""%x %d\n"", DISPLAY, LEDS);
 while (1) ;
 " + new string('\x01', 2000) + "\x1b" + new string('\x01', 100) + "*(u32 *)0x20000004 = 0;\n",
     CONTESTA = @"> Hola, ?que tal?
+> Help
+  NUCLEO    54 MHz. Interpreta tu C; el ensamblador lo corre de verdad y cuenta sus ciclos. Prueba: mul a2, a0, a0
+  MONITOR   HDMI1. La GPU pinto el letrero en la DDR3 y el texto va encima.
+            Prueba: gpu_llenar(GPU_LUGAR(0, 380, 150), 90, 90, 6);
+  DISPLAY   Los 7 segmentos dicen que memoria flash hay en J10; FFFFFF: ninguna. Prueba: DISPLAY = bcd(1234);
+  LEDS      Cuentan en binario hasta que ejecutas algo; desde ahi son tuyos. Prueba: LEDS = 10;
+  CABLES    Escucha y contesta por la UART, a 921600 baudios, y por el USB.
+  TIEMPO    Cada 5000 ciclos una interrupcion guarda lo que llego. ESC detiene lo que este corriendo.
+  RESET     El boton empieza de nuevo y olvida lo que escribiste.
 > 2 + 3 * 4
   = 14 (0xe)
 > int fact(int n) { return n < 2 ? 1 : n * fact(n - 1); }
@@ -202,6 +217,13 @@ while (1) ;
   ! lectura desalineada: 0x1, en el renglon 1
 > x = 5;
   ! no conozco x
+> mul a2, a0, a0
+  a2 = 0  1 ciclo
+> gpu_llenar(GPU_LUGAR(0, 380, 150), 90, 90, 6);
+> DISPLAY = bcd(1234);
+> LEDS = 10;
+> printf(""%x %d\n"", DISPLAY, LEDS);
+1234 10
 > while (1) ;
   ! detenido
 > *(u32 *)0x20000004 = 0;

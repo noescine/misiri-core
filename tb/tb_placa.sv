@@ -266,7 +266,7 @@ module tb_placa;
         esperar_final("\n> ", 1000000);           // El saludo y el lugar donde se escribe
         revisar(texto.substr(0, 5) == "MISIRI", $sformatf("el saludo es \"%s\"", texto));
         esperar_usb(texto, 2000);                 // Antes de que el programa escoja, el USB alcanza a repetir el aviso
-        revisar_pantalla("MISIRI", 16'h0502, "el saludo no quedó en la pantalla");
+        revisar_pantalla("MISIRI", 16'h0602, "el saludo no quedó en la pantalla");
         texto = "";
         foreach (hola[i]) mandar_uart(hola[i]);   // Un texto se queda en texto
         esperar_texto("Hola, MISIRI\015\n> ", 100000);

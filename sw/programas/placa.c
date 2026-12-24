@@ -8,7 +8,7 @@
 // - Cada renglón se parte en fichas y se recorre dos veces: la primera solo revisa, y si no es C ni
 //   ensamblador, es texto y ahí queda. ESC o Ctrl+C detienen lo que esté corriendo.
 // - El display muestra lo que contestó la flash de J10 al identificarse (EF4018, una W25Q128; FFFFFF si no
-//   hay), y los LEDs cuentan hasta que se ejecuta algo: desde ahí son de quien escribe.
+//   hay), y los LEDs cuentan hasta que se ejecuta algo: desde ahí son de quien escribe. Lo dice help.
 #include "misiri.h"
 #include <stdbool.h>
 #pragma GCC optimize ("Os")                                            // Con -O2 no cabe en los 32 KiB
@@ -1054,6 +1054,23 @@ static void titulo(void) {
     GRAFICO_ESCALA = 4;                                                // La imagen 0 ya es la que se ve
 }
 
+// Un texto que empieza con esa palabra, en minúsculas o mayúsculas
+static bool dice(const char *s) {
+    const char *l = linea;
+    while (*s && (*l | 32) == *s) { s++; l++; }
+    return !*s && (u32)((*l | 32) - 'a') > 25;
+}
+static void ayuda(void) {                                              // Los renglones, de menos de 116 letras
+    texto("  NUCLEO    54 MHz. Interpreta tu C; el ensamblador lo corre de verdad y cuenta sus ciclos. Prueba: mul a2, a0, a0\n"
+          "  MONITOR   HDMI1. La GPU pinto el letrero en la DDR3 y el texto va encima.\n"
+          "            Prueba: gpu_llenar(GPU_LUGAR(0, 380, 150), 90, 90, 6);\n"
+          "  DISPLAY   Los 7 segmentos dicen que memoria flash hay en J10; FFFFFF: ninguna. Prueba: DISPLAY = bcd(1234);\n"
+          "  LEDS      Cuentan en binario hasta que ejecutas algo; desde ahi son tuyos. Prueba: LEDS = 10;\n"
+          "  CABLES    Escucha y contesta por la UART, a 921600 baudios, y por el USB.\n"
+          "  TIEMPO    Cada 5000 ciclos una interrupcion guarda lo que llego. ESC detiene lo que este corriendo.\n"
+          "  RESET     El boton empieza de nuevo y olvida lo que escribiste.\n");
+}
+
 int main(void) {
     SALIDA = 3;                                                        // Contesta por la UART y por el USB
     LEDS = 1;
@@ -1076,7 +1093,8 @@ int main(void) {
     x[2] = (u32)memoria + MEMORIA;                                     // sp: la orilla de la memoria
     llama((u32)vacia, 0, 0, 0); de_mas = tardo;
     texto("MISIRI. Lo que escribas se ve en la pantalla; si es C o ensamblador, se ejecuta. Por ejemplo:\n"
-          "  2 + 3 * 4\n  LEDS = 5;\n  li a0, 7\n  for (int i = 0; i < 5; i++) printf(\"%d \", i * i);\n");
+          "  2 + 3 * 4\n  LEDS = 5;\n  li a0, 7\n  for (int i = 0; i < 5; i++) printf(\"%d \", i * i);\n"
+          "Escribe help para ver que hace cada parte de la placa.\n");
 
     for (bool leido = 0;; ) {
         u32 libre = usada, hay = nombres, marca = simbolos;
@@ -1117,6 +1135,7 @@ int main(void) {
             }
             if (mal) {
                 if (parece_codigo()) decir_falla();
+                else if (dice("help") || dice("ayuda")) ayuda();
             } else {
                 corrio = 1; alto = 0;
                 como_c(1);
