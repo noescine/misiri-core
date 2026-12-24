@@ -102,6 +102,7 @@ class Maquina
         if (gpu.Count == 64) return false;
         uint ancho = gTamano & 0xFFF, alto = gTamano >> 16 & 0xFFF;
         double tarda = 1;                                // En ciclos de 100 MHz
+        double leer = ((gOrigen & 15) + ancho + 15) / 16 * LEER_16;    // Un renglón del origen, de 16 en 16 bytes
         if (cual == 1) gDestino = dato;
         else if (cual == 2) gOrigen = dato;
         else if (cual == 3) gTamano = dato;
@@ -118,12 +119,12 @@ class Maquina
                 byte c = LeerPunto(gOrigen + ((dato & 0x400) != 0 ? alto - 1 - y / n : y / n) * 2048 + ((dato & 0x200) != 0 ? ancho - 1 - x / n : x / n));
                 if ((dato & 0x100) == 0 || c != (byte)dato) Pintar(gDestino + y * 2048 + x, c);
             }
-            tarda = alto * n * (ancho * n + (1 + ancho / 16.0) * LEER_16);
+            tarda = alto * n * (ancho * n + leer);
         }
         else if (cual == 7)
         {
             for (uint y = 0; y < alto; y++) for (uint x = 0; x < ancho; x++) interna[dato++ & 0x3FFF] = LeerPunto(gOrigen + y * 2048 + x);
-            tarda = alto * (ancho + (1 + ancho / 16.0) * LEER_16);
+            tarda = alto * (ancho + leer);
         }
         else if (cual == 8) gU = dato;
         else if (cual == 9) gV = dato;
@@ -168,7 +169,7 @@ class Maquina
         PantallaCambios++;
         return true;
     }
-    const double LLENAR_16 = 1.16, LEER_16 = 18.9, ABAJO = 3.0, LEER_Z = 27;   // Por cada 16 puntos, y por cada uno hacia abajo: medido en la placa
+    const double LLENAR_16 = 1.16, LEER_16 = 28, ABAJO = 3.0, LEER_Z = 27;   // Por cada 16 puntos, y por cada uno hacia abajo: medido en la placa
 
     // ---- Lo que pasó en el ciclo
     bool iReq, espera;
