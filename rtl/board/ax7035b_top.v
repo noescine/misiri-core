@@ -39,6 +39,11 @@
 //   escoge la imagen que se ve, de 0 a 31, cada una de 4 MiB; leído da la que se ve. De
 //   0x2000_0400 a 0x2000_07FC, con palabras completas, los 256 colores de la paleta (0x00RRGGBB);
 //   leídos dan 0.
+// - gpu dibuja en esa imagen sin el núcleo: de 0x2000_1004 a 0x2000_1068 están sus registros (ver
+//   gpu), que se escriben con palabras completas y entran a una cola; con la cola llena, el núcleo
+//   espera. Leído, de 0x2000_1000 (GPU_ESTADO) a 0x2000_107C da lo mismo: en el bit 0, si queda
+//   algo por hacer, y en 14:8, los lugares libres de la cola. Su aviso es la interrupción 1. Con
+//   CON_GPU en 0 no está, y todo eso da 0.
 // - La DDR3 la maneja la MIG de Xilinx (el IP ddr3, que genera build.tcl desde ddr3.prj) a 400 MHz,
 //   con 200 MHz de un PLL: su lado de usuario va a 100 MHz.
 // - El cargador escucha la UART y el USB: con la marca A5 5A C3 3C por uno de los dos detiene el
@@ -49,7 +54,8 @@
 module ax7035b_top #(
     parameter IMEM_FILE = "",
     parameter SILENCIO  = 27000000,          // Medio segundo sin bytes a media carga: el cargador la deja
-    parameter AVISO     = 134217728          // 2.5 s entre avisos de por dónde va la consola
+    parameter AVISO     = 134217728,         // 2.5 s entre avisos de por dónde va la consola
+    parameter CON_GPU   = 1                  // 0: sin gpu; grafico va directo a la MIG
 )(
     input  wire       clk_50m,
     input  wire       rst_n,              // Botón RESET: 0 mientras está apretado
@@ -243,6 +249,7 @@ module ax7035b_top #(
     wire        en_color    = x_req & (x_addr[27:10] == 18'd1);     // 0x2000_0400 a 0x2000_07FC
     wire        en_imagen   = x_req & x_addr[27];                   // 0x2800_0000 en adelante
     wire        a_imagen    = en_imagen & (x_we != 4'd0);
+    wire        en_gpu      = x_req & (x_addr[27:7] == 21'h20);     // 0x2000_1000 a 0x2000_107C
     wire        g_lleno, g_lista;
     wire [3:0]  g_escala;
     wire [4:0]  g_mostrada;
@@ -333,6 +340,67 @@ module ax7035b_top #(
         .letra        (letra)
     );
 
+    // La imagen va a la DDR3 por gpu, que mete lo que dibuja cuando grafico no pide nada
+    wire [27:0]  g_addr;
+    wire [2:0]   g_cmd;
+    wire         g_en, g_rdy, g_wdf_end, g_wdf_wren, g_wdf_rdy, g_rd_valid;
+    wire [127:0] g_wdf_data;
+    wire [15:0]  g_wdf_mask;
+    wire         gpu_llena, gpu_ocupada, gpu_irq;
+    wire [6:0]   gpu_libres;
+    wire [6:0]   irq_ack;
+    generate if (CON_GPU) begin : con_gpu
+        gpu u_gpu (
+            .clk          (clk),
+            .rst_n        (rst_n & corre),
+            .escribir     (en_gpu & (x_we == 4'b1111)),
+            .cual         (x_addr[6:2]),
+            .dato         (x_wdata),
+            .llena        (gpu_llena),
+            .ocupada      (gpu_ocupada),
+            .libres       (gpu_libres),
+            .irq          (gpu_irq),
+            .ack          (irq_ack[0]),
+            .ui_clk       (ui_clk),
+            .ui_rst_n     (~ui_clk_sync_rst),
+            .g_addr       (g_addr),
+            .g_cmd        (g_cmd),
+            .g_en         (g_en),
+            .g_rdy        (g_rdy),
+            .g_wdf_data   (g_wdf_data),
+            .g_wdf_mask   (g_wdf_mask),
+            .g_wdf_wren   (g_wdf_wren),
+            .g_wdf_rdy    (g_wdf_rdy),
+            .g_rd_data_valid (g_rd_valid),
+            .app_addr     (app_addr),
+            .app_cmd      (app_cmd),
+            .app_en       (app_en),
+            .app_rdy      (app_rdy),
+            .app_wdf_data (app_wdf_data),
+            .app_wdf_end  (app_wdf_end),
+            .app_wdf_mask (app_wdf_mask),
+            .app_wdf_wren (app_wdf_wren),
+            .app_wdf_rdy  (app_wdf_rdy),
+            .app_rd_data  (app_rd_data),
+            .app_rd_data_valid (app_rd_data_valid)
+        );
+    end else begin : sin_gpu
+        assign app_addr     = g_addr;
+        assign app_cmd      = g_cmd;
+        assign app_en       = g_en;
+        assign g_rdy        = app_rdy;
+        assign app_wdf_data = g_wdf_data;
+        assign app_wdf_end  = g_wdf_end;
+        assign app_wdf_mask = g_wdf_mask;
+        assign app_wdf_wren = g_wdf_wren;
+        assign g_wdf_rdy    = app_wdf_rdy;
+        assign g_rd_valid   = app_rd_data_valid;
+        assign gpu_llena    = 1'b0;
+        assign gpu_ocupada  = 1'b0;
+        assign gpu_libres   = 7'd0;
+        assign gpu_irq      = 1'b0;
+    end endgenerate
+
     grafico u_grafico (
         .clk          (clk),
         .rst_n        (rst_n & corre),
@@ -351,17 +419,17 @@ module ax7035b_top #(
         .ui_clk       (ui_clk),
         .ui_rst_n     (~ui_clk_sync_rst),
         .calibrada    (calibrada),
-        .app_addr     (app_addr),
-        .app_cmd      (app_cmd),
-        .app_en       (app_en),
-        .app_rdy      (app_rdy),
-        .app_wdf_data (app_wdf_data),
-        .app_wdf_end  (app_wdf_end),
-        .app_wdf_mask (app_wdf_mask),
-        .app_wdf_wren (app_wdf_wren),
-        .app_wdf_rdy  (app_wdf_rdy),
+        .app_addr     (g_addr),
+        .app_cmd      (g_cmd),
+        .app_en       (g_en),
+        .app_rdy      (g_rdy),
+        .app_wdf_data (g_wdf_data),
+        .app_wdf_end  (g_wdf_end),
+        .app_wdf_mask (g_wdf_mask),
+        .app_wdf_wren (g_wdf_wren),
+        .app_wdf_rdy  (g_wdf_rdy),
         .app_rd_data  (app_rd_data),
-        .app_rd_data_valid (app_rd_data_valid),
+        .app_rd_data_valid (g_rd_valid),
         .clk_pixel    (clk_pixel),
         .rst_pixel_n  (video_listo[1]),
         .modo         (modo_activo),
@@ -428,8 +496,8 @@ module ax7035b_top #(
         .carga_we     (carga_we),
         .carga_indice (carga_indice),
         .carga_dato   (carga_dato),
-        .irq_vect    (7'd0),
-        .irq_ack     (),
+        .irq_vect    ({6'd0, gpu_irq}),
+        .irq_ack     (irq_ack),
         .x_addr      (x_addr),
         .x_wdata     (x_wdata),
         .x_we        (x_we),
@@ -446,8 +514,9 @@ module ax7035b_top #(
                     : en_pagina  ? {27'd0, g_mostrada}
                     : en_modo    ? {31'd0, modo_visto[1]}
                     : en_salida  ? {30'd0, salida}
+                    : en_gpu     ? {17'd0, gpu_libres, 7'd0, gpu_ocupada}
                     : 32'd0),
-        .x_ready     (~(a_imagen & g_lleno)),
+        .x_ready     (~((a_imagen & g_lleno) | (en_gpu & (x_we != 4'd0) & gpu_llena))),
         .flash_sck   (s_sck),
         .flash_cs_n  (s_cs_n),
         .flash_mosi  (s_mosi),

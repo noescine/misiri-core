@@ -12,7 +12,8 @@
 // (cargador): con la suma bien corre, con la suma mal contesta ERR y deja el núcleo detenido.
 // Al final carga uno que escribe en la ventana de la DDR3 (con ddr3.svh en lugar de la MIG)
 // mientras la MIG no acepta nada: la cola se llena, el núcleo espera y, cuando la MIG vuelve, todo
-// llega a su lugar. El USB 2.0 (con ft232h.svh): con la consola en la UART, el USB repite el aviso;
+// llega a su lugar. Otro le manda una orden a gpu, que dibuja en la DDR3 y avisa con la interrupción
+// 1. El USB 2.0 (con ft232h.svh): con la consola en la UART, el USB repite el aviso;
 // lo que llega por el USB también lo lee el programa; y un programa cargado por el USB pone la
 // consola en el USB: lo que imprime sale solo por ahí, y la UART repite el aviso.
 // -----------------------------------------------------------------------------
@@ -152,6 +153,28 @@ module tb_placa;
                             32'h05600313,         // li   t1, 'V'
                             32'h0062A023,         // sw   t1, 0(t0)
                             32'h0000006F};        // j    .
+    // Otro, para gpu: llena 40 x 3 puntos con 5A desde el (5, 0) de la imagen 5 y pide el aviso; la
+    // interrupción 1 pone mcause en el display
+    bit [31:0] llena[] = '{32'h200012B7,           // lui  t0, 0x20001
+                          32'h04000313,           // li   t1, 0x40
+                          32'h30531073,           // csrw mtvec, t1
+                          32'h00020337,           // lui  t1, 0x20
+                          32'h30431073,           // csrw mie, t1          Solo la línea 1
+                          32'h30046073,           // csrsi mstatus, 8
+                          32'h01400337,           // lui  t1, 0x1400
+                          32'h00530313,           // addi t1, t1, 5
+                          32'h0062A223,           // sw   t1, 4(t0)        GPU_DESTINO: el (5, 0) de la imagen 5
+                          32'h00030337,           // lui  t1, 0x30
+                          32'h02830313,           // addi t1, t1, 40
+                          32'h0062A623,           // sw   t1, 0xC(t0)      GPU_TAMANO: 40 x 3
+                          32'h05A00313,           // li   t1, 0x5A
+                          32'h0062A823,           // sw   t1, 0x10(t0)     GPU_LLENAR
+                          32'h0002AC23,           // sw   x0, 0x18(t0)     GPU_AVISO
+                          32'h0000006F,           // j    .
+                          32'h34202373,           // csrr t1, mcause       La trampa, en 0x40
+                          32'h200002B7,           // lui  t0, 0x20000
+                          32'h0062AA23,           // sw   t1, 0x14(t0)
+                          32'h0000006F};          // j    .
     bit [31:0] programa[];
 
     task automatic mandar_usb(bit [31:0] w);      // Una palabra por el USB, como mandar_palabra
@@ -304,6 +327,19 @@ module tb_placa;
             automatic int b = 4194304 + 4 * k;
             automatic logic [127:0] w = dut.u_ddr3.mem.exists(b >> 4) ? dut.u_ddr3.mem[b >> 4] : 'x;
             revisar(w[32 * ((b >> 2) % 4) +: 32] === 600 - k, $sformatf("la palabra %0d de la imagen 1 es %h", k, w[32 * ((b >> 2) % 4) +: 32]));
+        end
+        if (dut.CON_GPU != 0) begin                // gpu, desde el núcleo y hasta la DDR3
+            texto = "";
+            programa = llena;
+            cargar(0);
+            esperar_final("STRT\015\nRDY\015\n", 80 * BIT);
+            for (int k = 0; k < 2000 && dut.display != 30'h11; k++) @(negedge clk);
+            revisar(dut.display == 30'h11 && !dut.gpu_irq, $sformatf("gpu: mcause es %h y su línea %b", dut.display, dut.gpu_irq));
+            for (int k = 0; k < 48 * 3; k++) begin
+                automatic int x = k % 48, b = 5 * 4194304 + 2048 * (k / 48) + x;
+                automatic logic [127:0] w = dut.u_ddr3.mem.exists(b >> 4) ? dut.u_ddr3.mem[b >> 4] : '0;
+                revisar(w[8 * (b % 16) +: 8] === (x >= 5 && x < 45 ? 8'h5A : 8'h00), $sformatf("gpu: el punto (%0d, %0d) es %h", x, k / 48, w[8 * (b % 16) +: 8]));
+            end
         end
         revisar(dut.u_ddr3.faltas == 0, $sformatf("la MIG vio: %s", dut.u_ddr3.falta));
 

@@ -1,4 +1,4 @@
-// Rendimiento: los programas que exigen al núcleo, con el .hex del repositorio dentro de MISIRI.exe (así no
+// Rendimiento: los programas que exigen al núcleo o a gpu, en tres grupos, con el .hex del repositorio dentro de MISIRI.exe (así no
 // hace falta compilador y se mide siempre el mismo programa). Corren uno tras otro en el simulador, que cuenta
 // los ciclos de la placa, y de cada uno se guarda lo que dijo al terminar.
 using System;
@@ -7,22 +7,25 @@ using System.Text.RegularExpressions;
 
 static class Rendimiento
 {
-    // Nombre del programa, qué exige y dónde empieza su resumen en lo que imprime (null: el último renglón)
-    public static readonly string[][] Programas = {
-        new[] { "pi",        "1,000 dígitos de π: enteros, multiplicar y dividir", null },
-        new[] { "sha256",    "prueba de trabajo con SHA-256: operaciones de bits", null },
-        new[] { "matrices",  "matrices de 4 × 4 a 64 × 64, enteros y float", @"^\s*(N|64)\s" },
-        new[] { "fractal",   "Mandelbrot a color, 960 × 540, con la FPU", "^(Calculo|Dibujo)" },
-        new[] { "raytracer", "tres esferas con sombras y reflejos, 960 × 540", "^(Calculo|Dibujo)" },
-        new[] { "vida",      "929 generaciones del juego de la vida en HDMI1", null },
-        new[] { "video",     "270 cuadros: plasma, cubo 3D y 32 sprites", "escena  |^(plasma|cubo|32 sprites|3 escenas)" },
+    public static readonly string[] GRUPOS = { "Cálculo", "2D", "3D" };
+    // Nombre del programa, qué exige, dónde empieza su resumen en lo que imprime (null: el último renglón) y su grupo
+    static readonly string[][] Programas = {
+        new[] { "pi",        "1,000 dígitos de π: enteros, multiplicar y dividir", null, "Cálculo" },
+        new[] { "sha256",    "prueba de trabajo con SHA-256: operaciones de bits", null, "Cálculo" },
+        new[] { "matrices",  "matrices de 4 × 4 a 64 × 64, enteros y float", @"^\s*(N|64)\s", "Cálculo" },
+        new[] { "fractal",   "Mandelbrot 960 × 540: la mitad la copia gpu", "^(Calculo|Dibujo)", "2D" },
+        new[] { "vida",      "929 generaciones del juego de la vida", null, "2D" },
+        new[] { "video",     "270 cuadros: plasma, cubo de alambre y 32 sprites", "escena  |^(plasma|cubo|32 sprites|3 escenas)", "2D" },
+        new[] { "gpu",       "300 cuadros de 48 pelotas que copia gpu", "^(ciclos|llenar|copiar|300 cuadros)", "2D" },
+        new[] { "raytracer", "tres esferas con sombras y reflejos", "^(Calculo|Dibujo)", "3D" },
+        new[] { "laberinto", "600 cuadros de paredes, piso y techo con textura", "^(laberinto|Un cuadro|y gpu)", "3D" },
+        new[] { "anillos",   "600 cuadros de 1,536 triángulos con luz y Z", "^(anillos|Un cuadro|y gpu)", "3D" },
     };
+    public static string[][] De(string grupo) { return Programas.Where(p => grupo == null || p[3] == grupo).ToArray(); }    // null: todos
     const string COLUMNAS = "{0,-11} {1,-50} {2,15:N0} {3,15:N0}   {4}";
     public static readonly string TITULO = string.Format(COLUMNAS, "Programa", "Qué exige", "Ciclos", "Instrucciones", "En la placa");
 
-    public class Medida { public string Nombre, Que, Resumen; public long Ciclos, Instrucciones; public bool Bien, Termino; }
-
-    public static bool Es(string nombre) { return Programas.Any(p => p[0] == nombre); }
+    public class Medida { public string Nombre, Que, Resumen, Grupo; public long Ciclos, Instrucciones; public bool Bien, Termino; }
 
     // Corre un programa en m hasta que termina o hasta que detener() diga que pare
     public static Medida Medir(Maquina m, string[] programa, Func<bool> detener)
@@ -41,7 +44,7 @@ static class Rendimiento
         string resumen = programa[2] == null ? lineas.LastOrDefault() ?? ""
                        : string.Join("\n", lineas.Where(l => Regex.IsMatch(l, programa[2]))
                                                   .Select(l => l.Substring(Regex.Match(l, programa[2]).Index)));
-        return new Medida { Nombre = programa[0], Que = programa[1], Resumen = resumen, Ciclos = m.Ciclos, Instrucciones = m.Instrucciones,
+        return new Medida { Nombre = programa[0], Que = programa[1], Grupo = programa[3], Resumen = resumen, Ciclos = m.Ciclos, Instrucciones = m.Instrucciones,
                             Termino = m.Termino, Bien = m.Termino && m.Resultado == 0 };
     }
 
