@@ -5,7 +5,8 @@
 // Cada semilla da otro comienzo; el programa para cuando todo muere o cuando el tablero repite uno
 // anterior, y dice desde cuándo y cada cuántas generaciones. Abajo, la terminal da la generación y
 // lo que cuesta cada una: el cálculo del CPU y el dibujo, aparte. Se dibuja en una imagen mientras
-// se ve la otra, y se cambia al empezar un cuadro: hasta 30 generaciones por segundo.
+// se ve la otra, y se cambia al empezar un cuadro: hasta 30 generaciones por segundo. gpu solo borra
+// las dos al empezar: cada célula cambia por su cuenta, y eso lo decide y lo escribe el núcleo.
 // En la placa, el display cuenta las generaciones en decimal.
 //
 // El tamaño se escoge con ANCHO: 480, 384, 320, 240, 192, 160 o 128 células de ancho (1920 / ANCHO
@@ -105,7 +106,9 @@ int main(void) {
     pantalla_formato(120, 2, 1, 1);                      // Abajo, opaca: 2 renglones de letras de 16 x 32
     pantalla_lugar(0, 1080 - 64);
     grafico_esperar();
-    dibujar(0); dibujar(1);                              // Las dos imágenes, en negro
+    gpu_llenar(GPU_LUGAR(0, 0, 0), ANCHO, ALTO, 0);      // Las dos imágenes, en negro
+    gpu_llenar(GPU_LUGAR(1, 0, 0), ANCHO, ALTO, 0);
+    gpu_esperar();
     grafico_ver(0, ESCALA);
 
     imprimir("Juego de la vida de "); imprimir_num(ANCHO); imprimir_car('x'); imprimir_num(ALTO);

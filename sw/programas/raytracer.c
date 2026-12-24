@@ -2,6 +2,7 @@
 // reflejos, a color en toda la imagen de HDMI1 (por omisión, 960 x 540 puntos), con la FPU (Zfinx).
 // Se ve mientras se dibuja. Cada punto sale de un color de la paleta, que aquí son 6 x 7 x 6 tonos de
 // rojo, verde y azul; un tramado de 4 x 4 reparte la diferencia para que no se vean escalones.
+// Es 3D sin triángulos: gpu solo borra la imagen al empezar, y el núcleo traza un rayo por punto.
 // Cuenta por separado los ciclos de cálculo (el núcleo trazando los rayos) y los de dibujo (el
 // núcleo escribiendo esos puntos en la imagen de la DDR3). La terminal queda abajo, en 3 renglones.
 #include "misiri.h"
@@ -109,10 +110,8 @@ int main(void) {
         for (u32 v = 0; v < 7; v++)
             for (u32 a = 0; a < 6; a++) GRAFICO_PALETA[r * 42 + v * 6 + a] = (r * 51) << 16 | (v * 255 / 6) << 8 | a * 51;
 
-    u32 t0 = leer_csr(mcycle);
-    for (u32 k = 0; k < ANCHO / 4; k++) renglon[k] = 0;
-    for (u32 y = 0; y < ALTO; y++) grafico_renglon(0, y, (const u8 *)renglon, ANCHO);
-    u32 borrar = leer_csr(mcycle) - t0;
+    gpu_llenar(GPU_LUGAR(0, 0, 0), ANCHO, ALTO, 0);
+    gpu_esperar();
     grafico_ver(0, ESCALA);
     imprimir("Raytracer "); imprimir_num(ANCHO); imprimir_car('x'); imprimir_num(ALTO);
     imprimir(" a color: "); imprimir_num(N_ESF); imprimir(" esferas, sombras y reflejos\n");
@@ -120,7 +119,7 @@ int main(void) {
     static const u8 BAYER[16] = { 0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5 };
     const Vec3 camara = { 0.0f, 0.55f, 0.0f };
     const float paso = 1.8f / ANCHO;                 // 1.8 de ancho a distancia 1
-    u32 calculo = 0, dibujo = borrar;
+    u32 calculo = 0, dibujo = 0;
     escribir_csr(fflags, 0);
     for (u32 y = 0; y < ALTO; y++) {
         u32 t1 = leer_csr(mcycle);
