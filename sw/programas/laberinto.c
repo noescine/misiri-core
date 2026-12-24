@@ -90,6 +90,7 @@ static void dibujar(u32 p, float px, float py, float dx, float dy) {
     float cx = -dy * K, cy = dx * K;                               // Hacia la derecha de la pantalla
     // Piso y techo: un renglón está todo a la misma distancia
     GPU_TAMANO = ANCHO;
+    GPU_DL = 0;                                                     // Cada tramo, con una sola luz
     for (s32 y = 0; y < MEDIO; y++) {
         float z = MEDIO / ((float)y + 0.5f), e = z * 32.0f * UNO;
         if (z > 24.0f) e = 24.0f * 32.0f * UNO;
