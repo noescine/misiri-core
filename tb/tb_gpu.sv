@@ -10,6 +10,7 @@
 //   sube un dibujo y se copia sin esperar.
 // - Todo el tiempo HDMI1 lee otra imagen con escala 1 en 1920×1080, la que más pide, y cada punto
 //   que da tiene que ser el suyo: lo que dibuja la gpu nunca le quita el paso.
+// - Cada programa empieza con los registros en 0: tras un reset del núcleo, un tramo no hereda los del anterior.
 // - El estado: ocupada sube con la orden, los lugares libres cuadran, la cola se llena y hace
 //   esperar; y cada aviso sube la interrupción cuando ya está escrito lo de antes, hasta ack.
 // -----------------------------------------------------------------------------
@@ -182,7 +183,7 @@ module tb_gpu;
                 int x = int'((longint'(t.u) + longint'(k) * t.du) >>> 16) & (lado - 1), y = int'((longint'(t.v) + longint'(k) * t.dv) >>> 16) & (lado - 1);
                 longint l = (longint'(t.l) + longint'(k) * t.dl) >>> 16;
                 int z = int'((longint'(t.z) + longint'(k) * (t.dz & ~127)) >> 16) & 'hFFFF, dd = d + 2048 * j + k;
-                int zd = pz * M + (dd % M / 2048) * 2048 + 2 * (dd % 2048);
+                int zd = pz * M + (dd % M / 2048) * 2048 + 2 * (dd % 1024);
                 byte unsigned c = interna[base + lado * y + x];
                 l = l < 0 ? 0 : l > 7 ? 7 : l;
                 if (!(op[8] && c == op[7:0]) && (!op[19] || z < {hay(zd + 1), hay(zd)})) begin
@@ -266,7 +267,7 @@ module tb_gpu;
         // ---- Al azar, mientras HDMI1 lee y el núcleo escribe en otra imagen
         while (!video) @(negedge clk);
         for (int n = 0; n < 250; n++) begin
-            automatic int d = 6 * M + 2048 * ($urandom % 40) + $urandom % 200;
+            automatic int d = 6 * M + 2048 * ($urandom % 40) + $urandom % 200 - 30;   // Algunos se asoman por la izquierda: lo de afuera cae al final del renglón anterior
             if ($urandom % 3 == 0) llenar(d, 1 + $urandom % 60, 1 + $urandom % 12, $urandom);
             else begin
                 automatic int e = $urandom % 4, an = 1 + $urandom % (e > 1 ? 20 : 50), al = 1 + $urandom % 10;
@@ -281,7 +282,7 @@ module tb_gpu;
             if (n % 60 == 59) aviso($sformatf("orden %0d", n));
         end
         copiar(4 * M, 7 * M, 6, 3, 16'hF000);                                     // Escala 15
-        comparar(6 * M, 320, 90, "al azar");
+        comparar(6 * M - 40, 360, 90, "al azar");
         comparar(7 * M, 100, 50, "escala 15");
         comparar(10 * M, 128, 40, "lo que escribió el núcleo");
         $display("%0t: al azar bien", $time);
@@ -292,7 +293,7 @@ module tb_gpu;
         meter(12 * M, 0, 128, 64);  meter(13 * M, 8192, 256, 8);
         for (int n = 0; n < 300; n++) begin
             automatic bit [31:0] op = $urandom;
-            automatic int k = 1 + $urandom % 60, d = op[9] ? 14 * M + 2048 * ($urandom % 20) + $urandom % 300 : 14 * M + 2048 * ($urandom % 80) + $urandom % 240;
+            automatic int k = 1 + $urandom % 60, d = 14 * M - 30 + (op[9] ? 2048 * ($urandom % 20) + $urandom % 300 : 2048 * ($urandom % 80) + $urandom % 240);
             op[7:6] = 0;
             op[18:17] = $urandom % 3;
             op[31:23] = op[11] ? k - 1 + $urandom % (n % 2 == 0 ? 10 : 512 - k) : $urandom % (n % 2 == 0 ? 10 : 512 - k);
@@ -302,7 +303,7 @@ module tb_gpu;
             if (n == 150) meter(12 * M + 64 * 2048, 2048, 32, 32);                // Cambiar una textura a la mitad
         end
         tramo(14 * M + 2048 * 100, 0, 0, 0, 0, 0, 0, 0);                          // Nada
-        comparar(14 * M, 320, 104, "tramos");
+        comparar(14 * M - 40, 360, 104, "tramos");
         $display("%0t: tramos bien", $time);
 
         // ---- Triángulos al azar, encimados: dos mitades cada uno, con y sin Z
@@ -310,7 +311,7 @@ module tb_gpu;
         for (int n = 0; n < 120; n++) begin
             automatic medio t, igual;
             automatic bit [31:0] op = $urandom;
-            automatic int d = 15 * M + 2048 * ($urandom % 60) + $urandom % 150, al = $urandom % 14;
+            automatic int d = 15 * M + 2048 * ($urandom % 60) + $urandom % 150 - 90, al = $urandom % 14;
             op[7:6] = 0; op[11:9] = 0; op[18:17] = $urandom % 3; op[19] = $urandom % 4 != 0;
             t = '{xi: (60 << 16) + $urandom % 65536, xd: (60 << 16) + $urandom % 262144, dxi: -($urandom % 131072), dxd: $urandom % 131072 - 8192,
                   z: ($urandom % 40000) << 16 | $urandom % 65536, dz: $urandom % (1 << 28) - (1 << 27), dzy: $urandom % (1 << 25) - (1 << 24),
@@ -324,8 +325,8 @@ module tb_gpu;
             t.xi &= 32'h0FFFFFFF;
             triangulo(d + 2048 * al, 10 + $urandom % 10, 16, t, op);
         end
-        comparar(15 * M, 320, 100, "triángulos");
-        comparar(16 * M, 640, 100, "la Z");
+        comparar(15 * M - 100, 420, 100, "triángulos");
+        comparar(16 * M - 200, 840, 100, "la Z");
         revisar(pasan > 2000 && tapados > 2000, $sformatf("la Z casi no se probó: pasaron %0d y se taparon %0d", pasan, tapados));
         $display("%0t: triángulos bien; por Z pasaron %0d puntos y se taparon %0d", $time, pasan, tapados);
 
@@ -346,6 +347,20 @@ module tb_gpu;
         revisar(esperas > 0, "la cola nunca se llenó");
         while (!(video && y > 75)) @(negedge clk);
         revisar(vistos > 1920 * 70, $sformatf("solo se vieron %0d puntos de HDMI1", vistos));
+
+        // ---- Otro programa: el núcleo pasa por un reset, con órdenes todavía en la cola, y un tramo que
+        // no escribe u, v, du, dv ni dl no hereda los del anterior
+        video = 0; fondo = 0;
+        tramo(17 * M, 200, $urandom, $urandom, 32'h9000, 32'h7000, 32'h0800, 32'h00009200);
+        rst_n = 0; repeat (5) @(negedge clk); rst_n = 1;
+        mandar(1, 17 * M + 4096); mandar(3, 200); mandar(13, 32'h00109000);      // Textura 9, nivel 2
+        for (int k = 0; k < 200; k++) imagen[17 * M + 4096 + k] = interna[8192 + 256 * 2 + interna[256 * 9]];
+        comparar(17 * M, 210, 220, "después de un reset");
+        // Y si el programa escribe en GPU_ESTADO, lo mismo
+        tramo(17 * M + 8192, 60, $urandom, $urandom, 32'h9000, 32'h7000, 32'h0800, 32'h00009000);
+        mandar(0, 0); mandar(1, 17 * M + 12288); mandar(3, 60); mandar(13, 32'h00109000);
+        for (int k = 0; k < 60; k++) imagen[17 * M + 12288 + k] = interna[8192 + 256 * 2 + interna[256 * 9]];
+        comparar(17 * M, 210, 220, "después de escribir en GPU_ESTADO");
         revisar(u_ddr3.faltas == 0, $sformatf("la MIG vio: %s", u_ddr3.falta));
         $display("%0d copias, %0d escrituras en la DDR3, %0d lecturas, %0d puntos de HDMI1; el núcleo esperó %0d ciclos", copias, u_ddr3.escrituras, u_ddr3.lecturas, vistos, esperas);
         if (malos == 0) $display("RESULTADO: OK");
