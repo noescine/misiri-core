@@ -31,6 +31,19 @@ Para ver cómo se pinta una, trazo por trazo, en tu monitor:
 MISIRI.exe --cargar USB sw\hex\pintar.hex < sw\dibujos\taller.txt
 ```
 
+### Juegos
+
+Ocho juegos completos, cada uno en un solo archivo de C que cabe, con todo y dibujos, en los 32 KiB del programa. Salen a 1280 × 720 (`oblea`, con puntos de 2 × 2) y, medidos en la placa, a 60 cuadros por segundo; `voxel`, a 59. Juegan solos, y así prueban de corrido el núcleo, la GPU, la DDR3 y el video; con las teclas que salen en pantalla juegas tú (`tetris` empieza contigo, y con `p` sigue solo).
+
+| | |
+|---|---|
+| ![Un pasillo de fábrica visto en primera persona, con un robot tirado en el piso y un tablero con salud, remaches y blindaje](docs/img/oblea.png) | ![Una avioneta blanca y roja sobre el mar, con una costa verde al fondo y un mapa en la esquina](docs/img/vuelo.png) |
+| **`oblea`**: tres niveles en una fábrica de chips donde despertaron las máquinas | **`vuelo`**: pasear en avioneta sobre cuatro paisajes |
+| ![Una isla de cubos con pasto, piedra y playa junto al mar, y ocho bloques para escoger abajo](docs/img/voxel.png) | ![Un soldado que corre y dispara en una selva al atardecer, con puentes, cascadas y enemigos](docs/img/contra.png) |
+| **`voxel`**: una isla de cubos para recorrer, cavar y construir | **`contra`**: correr y disparar en ocho direcciones |
+
+Los otros cuatro son `mario5` (*Super MISIRI Bros*, ocho mundos), `pacman`, `tetris` y `flappibird`. Son versiones propias, escritas para este chip; los nombres de los juegos en que se inspiran son de sus dueños.
+
 ---
 
 ## Pruébalo
@@ -39,7 +52,7 @@ MISIRI.exe --cargar USB sw\hex\pintar.hex < sw\dibujos\taller.txt
 
 1. Descarga `MISIRI.exe` de la [página de versiones](https://github.com/noescine/misiri-core/releases). Es para Windows y no se instala.
 2. Descarga un GCC para RISC-V: el menú *Ayuda* lleva a uno gratuito.
-3. Elige un programa en *Ejemplos*, o escribe el tuyo, y compílalo con **F7**: la consola dice qué avisó el compilador. **F5** simula en la PC lo último que compilaste, en las pestañas del simulador: qué imprimió el programa y cuántos ciclos tardaría en la placa. Lo que escribas bajo su salida le llega por la UART, y abajo se ven los LEDs y el display, como en la placa. Lo que dibuja en HDMI1 sale en la pestaña *Pantalla*, y con ella a la vista cada tecla le llega al programa al momento. Los ejemplos van separados en 2D, 3D, cálculo, el núcleo y la GPU paso a paso, y las pruebas del núcleo. Para empezar el tuyo están `atrapa_base`, un juego mínimo; `mundo_base`, donde se camina y se salta por un mundo más ancho que la pantalla (`atrapa` y `mundo` son los mismos dos, ya crecidos); `plaza`, la base de un juego en 3D, y `giro`, un programa escrito como los de la PC con la capa que lo trae a MISIRI. `pintar` es un lienzo para dibujar con las flechas; `jacaranda`, un árbol que crece desde un chip y florece; `luciernagas`, 380 luces que acaban brillando juntas; `modelo`, un modelo de lenguaje de 96,000 pesos y 160 neuronas con memoria, que le sigue a lo que le escribas y siempre tarda lo mismo en cada letra. Lo que guardes en `Documentos\MISIRI` sale en *Ejemplos › Mis programas*.
+3. Elige un programa en *Ejemplos*, o escribe el tuyo, y compílalo con **F7**: la consola dice qué avisó el compilador. **F5** simula en la PC lo último que compilaste, en las pestañas del simulador: qué imprimió el programa y cuántos ciclos tardaría en la placa. Lo que escribas bajo su salida le llega por la UART, y abajo se ven los LEDs y el display, como en la placa. Lo que dibuja en HDMI1 sale en la pestaña *Pantalla*, y con ella a la vista cada tecla le llega al programa al momento. Los ejemplos van separados en juegos, 2D, 3D, cálculo, el núcleo y la GPU paso a paso, y las pruebas del núcleo. Para empezar el tuyo están `atrapa_base`, un juego mínimo; `mundo_base`, donde se camina y se salta por un mundo más ancho que la pantalla (`atrapa` y `mundo` son los mismos dos, ya crecidos); `plaza`, la base de un juego en 3D, y `giro`, un programa escrito como los de la PC con la capa que lo trae a MISIRI. `pintar` es un lienzo para dibujar con las flechas; `jacaranda`, un árbol que crece desde un chip y florece; `luciernagas`, 380 luces que acaban brillando juntas; `modelo`, un modelo de lenguaje de 96,000 pesos y 160 neuronas con memoria, que le sigue a lo que le escribas y siempre tarda lo mismo en cada letra. Lo que guardes en `Documentos\MISIRI` sale en *Ejemplos › Mis programas*.
 4. Con la placa, **F8** le manda lo último que compilaste por el cable de la UART o por el USB 2.0 de la placa, el que escojas en la pestaña *Placa* (si están los dos, empieza con el USB, que es más rápido), y ahí mismo se ve lo que imprime. El menú *Rendimiento* mide en la FPGA los diez programas más exigentes, todos o por grupo, y da una tabla con lo que tardó cada uno y los ciclos que contó. El menú *Placa* también pone el circuito (`.bit`) en la FPGA o en su flash, con el Vivado que tengas instalado; eso se hace una vez.
 5. Sin cargarle nada, la placa enciende con un programa que dice MISIRI en el monitor y muestra el texto que le mandes desde la pestaña *Placa*, por la UART o por el USB. Si es C o ensamblador, lo ejecuta y dice el resultado: un renglón, una función o un programa corto. Con `help` dice qué hace cada parte de la placa y cómo probarla.
 
@@ -234,6 +247,7 @@ Cada prueba compara el RTL con un modelo de referencia escrito aparte, salvo `tb
 | `tiempos`, `ensamblador` | Los ciclos de cada instrucción y los de una función completa | 1, 2 o 6 junto a cada una; `suma 100, en 29 ciclos` |
 | `trampas`, `temporizador` | Los errores que atiende y que los avisos llegan a tiempo exacto | `trampas atendidas: 20`; `separados entre 1000 y 1000 ciclos` |
 | `costos` | Lo que tarda cada orden de la GPU, contra lo que se midió en la placa | `todo como debe` |
+| Los ocho juegos | Todo a la vez, durante el tiempo que se quiera | Que sigan jugando solos, sin trabarse ni ensuciar la imagen |
 
 `enteros`, `flotantes`, `funciones`, `memoria` e `interrupciones` se revisan en el simulador, que dice si terminaron bien.
 
