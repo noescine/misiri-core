@@ -128,11 +128,13 @@ class Canal : IDisposable
     public void Write(byte[] b, int i, int n)
     {
         if (p != null) { p.Write(b, i, n); return; }
-        var trozo = new byte[n];
-        Array.Copy(b, i, trozo, 0, n);
-        uint salio;
-        Revisar(FT_Write(h, trozo, (uint)n, out salio));
-        if (salio < n) throw new TimeoutException("La placa no recibió todo por " + PortName + ".");
+        for (uint salio; n > 0; i += (int)salio, n -= (int)salio)        // Un programa que lee despacio la hace esperar: mientras algo salga, sigue
+        {
+            var trozo = new byte[n];
+            Array.Copy(b, i, trozo, 0, n);
+            Revisar(FT_Write(h, trozo, (uint)n, out salio));
+            if (salio == 0) throw new TimeoutException("La placa no recibió todo por " + PortName + ".");
+        }
     }
 
     public int ReadByte()

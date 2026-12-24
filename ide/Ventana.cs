@@ -125,6 +125,8 @@ class Ventana : Form
             new[] { "&2D", "atrapa", "atrapa_base", "fractal", "giro", "gpu", "jacaranda", "luciernagas", "mundo", "mundo_base", "pintar", "vida", "video" },
             new[] { "&3D", "anillos", "laberinto", "plaza", "raytracer" },
             new[] { "&Cálculo", "matrices", "modelo", "pi", "sha256" },
+            new[] { "&Núcleo, paso a paso", "avisos", "ciclos", "ensamblador", "raros" },
+            new[] { "&GPU, paso a paso", "cola", "costos", "cuadro", "estirar", "rombo" },
             new[] { "&Pruebas del núcleo", "enteros", "flash", "flotantes", "funciones", "interrupciones", "mandelbrot", "memoria", "tiempos", "trampas" } };
         var submenus = grupos.Select(g => new ToolStripMenuItem(g[0])).ToArray();
         mEjemplos.DropDownItems.AddRange(submenus);

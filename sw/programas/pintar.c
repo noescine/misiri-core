@@ -51,7 +51,7 @@ static void figura(u32 imagen, char cual, s32 x0, s32 y0, s32 x1, s32 y1, u32 gr
     }
 }
 
-// Lo pintado se copia entero antes de cada cosa que se pueda deshacer: gpu tarda 1 / 50 s
+// Lo pintado se copia entero antes de cada cosa que se pueda deshacer: gpu tarda 9 ms
 static void copiar(u32 de, u32 a) { gpu_copiar(GPU_LUGAR(de, 0, 0), GPU_LUGAR(a, 0, 0), ANCHO, ALTO, 0); }
 static void guardar(void) {
     if (guardados == PASADOS) { primero = (primero + 1) % PASADOS; guardados--; }          // Se olvida la más vieja
@@ -63,19 +63,30 @@ static void barra(u32 color, u32 tono, u32 grosor) {  // Los diez colores, con e
     gpu_llenar(GPU_LUGAR(VISTA, 640, ALTO + 16 - (grosor + 1) / 3), grosor * 4, 1 + grosor * 2 / 3, 1 + 3 * color + tono);
 }
 
+// Las teclas se guardan solas, cada 0.1 ms: mientras gpu pinta algo grande caben 65,535, y no se pierde ninguna
+static volatile u8 cola[65536];
+static volatile u16 pone, saca;                       // Dan la vuelta solos
+static void __attribute__((interrupt("machine"), aligned(4))) guardar_teclas(void) {
+    while (UART_ESTADO & 2 && (u16)(pone + 1) != saca) { cola[pone] = UART_DATO; pone++; }
+}
+static u32 siguiente(void) { while (pone == saca) {} u32 k = cola[saca]; saca++; return k; }
 // Una tecla. Las flechas llegan en tres bytes, ESC, '[' y A, B, C o D, y salen como una sola
 static u32 tecla(void) {
-    u32 k = leer_car();
+    u32 k = siguiente();
     if (k != 27) return k;
-    leer_car();
-    return leer_car() | 0x80;
+    siguiente();
+    return siguiente() | 0x80;
 }
 static u32 descansa(void) {                           // ¿Pasaron 10 ms sin que llegara otra?
-    for (u32 t = leer_csr(mcycle); leer_csr(mcycle) - t < FRECUENCIA / 100; ) if (UART_ESTADO & 2) return 0;
+    for (u32 t = leer_csr(mcycle); leer_csr(mcycle) - t < FRECUENCIA / 100; ) if (pone != saca) return 0;
     return 1;
 }
 
 int main(void) {
+    escribir_csr(mtvec, (u32)guardar_teclas);
+    escribir_csr(mie, 1 << 16);                       // El temporizador es la línea 0
+    poner_csr(mstatus, 1 << 3);
+    TIMER_PERIODO = FRECUENCIA / 10000;
     video_modo(1);                                    // 1280 x 720 a 60 Hz
     grafico_esperar();
     GRAFICO_PALETA[FONDO] = 0x101820; GRAFICO_PALETA[PINCEL] = 0xFFFFFF; GRAFICO_PALETA[GRIS] = 0x283038;
@@ -117,16 +128,22 @@ int main(void) {
         u32 ahora = leer_csr(mcycle);                 // La misma flecha en menos de 0.1 s: cada vez más aprisa
         seguidas = k == otra && ahora - antes < FRECUENCIA / 10 ? seguidas + 1 : 0; otra = k; antes = ahora;
         s32 paso = seguidas < 3 ? 1 : seguidas < 12 ? 4 : 10, ax = x, ay = y;
-        if (forma) copiar(LIENZO, VISTA);             // Quita la figura y el pincel: vuelve lo pintado
-        else {
-            s32 a = x - h - 9 - (s32)grosor, b = y - h - 9 - (s32)grosor, lado = 2 * (h + 9 + (s32)grosor);
-            for (u32 q = 0; q <= espejo; q++) {
-                s32 i = q ? ANCHO - 1 - a - lado : a, d = i + lado, j = b < 0 ? 0 : b, f = b + lado;
-                if (i < 0) i = 0;
-                if (d > ANCHO) d = ANCHO;
-                if (f > ALTO) f = ALTO;
-                gpu_copiar(GPU_LUGAR(LIENZO, i, j), GPU_LUGAR(VISTA, i, j), d - i, f - j, 0);
-            }
+        // Quita el pincel y la figura: vuelve lo pintado, pero solo donde estaban
+        s32 izq = x, der = x, arr = y, aba = y, orilla = h + 9 + (s32)grosor;
+        if (forma) {
+            s32 r = forma == 'c' || forma == 'C' ? (x > x0 ? x - x0 : x0 - x) + (y > y0 ? y - y0 : y0 - y) : 0;    // El radio no pasa de esta suma
+            if (x0 - r < izq) izq = x0 - r;
+            if (x0 + r > der) der = x0 + r;
+            if (y0 - r < arr) arr = y0 - r;
+            if (y0 + r > aba) aba = y0 + r;
+        }
+        for (u32 q = 0; q <= espejo; q++) {
+            s32 i = (q ? ANCHO - 1 - der : izq) - orilla, d = (q ? ANCHO - 1 - izq : der) + orilla, j = arr - orilla, f = aba + orilla;
+            if (i < 0) i = 0;
+            if (d > ANCHO) d = ANCHO;
+            if (j < 0) j = 0;
+            if (f > ALTO) f = ALTO;
+            gpu_copiar(GPU_LUGAR(LIENZO, i, j), GPU_LUGAR(VISTA, i, j), d - i, f - j, 0);
         }
         if (k == ARRIBA) y = y > paso ? y - paso : 0;
         if (k == ABAJO) y = y < ALTO - 1 - paso ? y + paso : ALTO - 1;
@@ -138,13 +155,13 @@ int main(void) {
         if (k == 'm') espejo = !espejo;
         if (k == ' ') { baja = !baja; forma = 0; if (baja) guardar(); }  // Un trazo, desde que baja hasta que sube, se deshace junto
         if (k == 'l' || k == 'r' || k == 'c' || k == 'R' || k == 'C') {
-            if (forma == (char)k) { guardar(); figura(LIENZO, forma, x0, y0, x, y, grosor, c); copiar(LIENZO, VISTA); forma = 0; }
+            if (forma == (char)k) { guardar(); figura(LIENZO, forma, x0, y0, x, y, grosor, c); figura(VISTA, forma, x0, y0, x, y, grosor, c); forma = 0; }
             else { forma = k; x0 = x; y0 = y; }
             baja = 0;
         }
         if (k == 'z' && guardados) { copiar(ANTES + (primero + --guardados) % PASADOS, LIENZO); copiar(LIENZO, VISTA); baja = 0; forma = 0; }
         if (k == 'b') { guardar(); gpu_llenar(GPU_LUGAR(LIENZO, 0, 0), ANCHO, ALTO, FONDO); copiar(LIENZO, VISTA); forma = 0; }
-        if (k == 'q') return 0;
+        if (k == 'q') { TIMER_PERIODO = 0; return 0; }
         if (baja) { u32 n = 1 + 3 * color + tono; linea(LIENZO, ax, ay, x, y, grosor, n); linea(VISTA, ax, ay, x, y, grosor, n); }
         if (k < 0x80) barra(color, tono, grosor);
     }

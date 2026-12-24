@@ -39,10 +39,9 @@
 //   pedir algo: para entonces grafico ya lo está pidiendo, y pasa primero hasta vaciar su cola. Al
 //   revés no: para escribir encima de lo que dibuja esto, el programa espera a que ocupada baje.
 // - Una escritura pide la orden y el dato en el mismo ciclo, y solo si la MIG acepta los dos: nunca
-//   queda una a medias cuando grafico quiere pasar. Las lecturas van de una en una, y solo si
-//   grafico no espera ninguna: la MIG contesta en orden, y la primera respuesta es la de quien pidió antes.
-//   shortcut: una lectura a la vez son unos 45 ciclos por cada 16 puntos copiados; si copiar llega a
-//   mandar en el tiempo de un programa, pedir la siguiente palabra por adelantado.
+//   queda una a medias cuando grafico quiere pasar. Las lecturas de un renglón se piden seguidas, hasta
+//   8 por adelantado, y solo si grafico no espera ninguna: la MIG contesta en orden, y las primeras
+//   respuestas son las de quien pidió antes.
 // -----------------------------------------------------------------------------
 module gpu (
     input  wire         clk,
@@ -134,16 +133,20 @@ module gpu (
 
     // =========================================================== Árbitro (ui_clk)
     // El motor pide con w_hay (escribir w_*) y con l_hay (leer l_dir); la escritura, que es de antes, va primero
-    reg          w_hay, l_hay, l_espera;    // l_espera: la lectura ya se aceptó y no ha llegado
-    reg  [22:0]  w_dir, l_dir;              // Palabras de 16 bytes
+    reg          w_hay, l_hay;              // l_hay: faltan palabras del renglón por pedir
+    reg  [3:0]   l_lee;                     // Lecturas propias que no han llegado
+    reg  [22:0]  w_dir;                     // Palabras de 16 bytes
+    wire [22:0]  l_dir;
+    reg  [127:0] adelantadas [0:7];         // Lo leído que el motor todavía no usa
+    reg  [3:0]   a_pide, a_pone, a_saca;    // Cuántas se pidieron, llegaron y se usaron
     reg  [127:0] w_dato;
     reg  [15:0]  w_bytes;
     reg  [7:0]   g_lee;                     // Lecturas de grafico que no han llegado
     wire         g_pide  = g_en | g_wdf_wren;
     wire         w_pasa  = w_hay & ~g_pide & app_rdy & app_wdf_rdy;
-    wire         l_pide  = l_hay & ~w_hay & ~g_pide & g_lee == 8'd0;
+    wire         l_pide  = l_hay & a_pide - a_saca != 4'd8 & ~w_hay & ~g_pide & g_lee == 8'd0;
     wire         l_pasa  = l_pide & app_rdy;
-    wire         l_llega = l_espera & app_rd_data_valid;
+    wire         l_llega = l_lee != 4'd0 & app_rd_data_valid;
     assign app_en       = g_en | w_pasa | l_pide;
     assign app_cmd      = g_pide ? g_cmd : {2'b00, ~w_hay};
     assign app_addr     = g_pide ? g_addr : {2'b00, w_hay ? w_dir : l_dir, 3'b000};
@@ -153,7 +156,8 @@ module gpu (
     assign app_wdf_mask = g_pide ? g_wdf_mask : ~w_bytes;
     assign g_rdy        = app_rdy;
     assign g_wdf_rdy    = app_wdf_rdy;
-    assign g_rd_data_valid = app_rd_data_valid & ~l_espera;
+    assign g_rd_data_valid = app_rd_data_valid & l_lee == 4'd0;
+    always @(posedge ui_clk) if (l_llega) adelantadas[a_pone[2:0]] <= app_rd_data;
     always @(posedge ui_clk)
         if (!ui_rst_n) g_lee <= 8'd0;
         else           g_lee <= g_lee + {7'd0, g_en & g_cmd[0] & app_rdy} - {7'd0, g_rd_data_valid};
@@ -182,7 +186,10 @@ module gpu (
 
     wire [3:0]   escala = (tramo | op[15:12] == 4'd0) ? 4'd1 : op[15:12];
     wire         w_libre = ~w_hay | w_pasa;
-    wire [26:0]  d_final = d_fila + {15'd0, ancho} - 27'd1;
+    reg  [27:0]  xi, dxi, xd, dxd;          // Los lados de un triángulo, en 12.16
+    wire [26:0]  d_inicio = triangulo ? d_fila + {15'd0, xi[27:16]} : d_fila;
+    wire [26:0]  d_final = d_fila + {15'd0, triangulo ? xd[27:16] : ancho} - 27'd1;
+    wire [26:0]  o_final = op[9] ? o_fila - {15'd0, ancho} + 27'd1 : o_fila + {15'd0, ancho} - 27'd1;
     wire         esta   = c_vale & c_dir == o[26:4];
     wire [7:0]   punto  = c_dato[8 * o[3:0] +: 8];
     reg  [8:1]   t_vale;                    // El tramo sale de su tubería, abajo
@@ -194,6 +201,13 @@ module gpu (
     wire         con_z  = triangulo & op[19];
     wire [22:0]  z_dir  = {imagen_z, d[21:11], d[9:3]};
     wire         z_esta = c_vale & c_dir == z_dir;
+    // Lo que se lee por adelantado, contado en grupos de 8 bytes: uno por cada palabra de la Z, dos por cada una del origen
+    reg  [23:0]  l_pos, l_ult;
+    wire [23:0]  l_paso = tramo ? 24'd1 : op[9] ? -24'd2 : 24'd2;
+    wire         a_hay  = a_pone != a_saca;
+    // Agrandado, el renglón que cabe en una palabra ya está en c_dato al repetirse
+    wire         repite = rep_fila != escala & o_fila[26:4] == o_final[26:4];
+    assign       l_dir  = tramo ? {imagen_z, l_pos[18:8], l_pos[6:0]} : l_pos[23:1];
     wire         tapado = con_z & ~(t_z < c_dato[16 * d[2:0] +: 16]);
     wire [7:0]   color  = tramo ? t_punto : punto;
     wire         pinta  = tramo ? t_pinta & ~tapado : ~cargando & ~(op[8] & punto == op[7:0]);
@@ -218,7 +232,6 @@ module gpu (
     reg  signed [23:0] l0, dl, dly;         // 8.16
     reg  [21:0]  duy, dvy;
     reg  [31:0]  z0, dz, dzy;               // 16.16
-    reg  [27:0]  xi, dxi, xd, dxd;          // 12.16
     reg  [13:0]  m_dir;                     // Lugar de la memoria de gpu que se carga
     reg  [11:0]  t_k, t_faltan;
     reg  [8:0]   t_d;
@@ -284,7 +297,10 @@ module gpu (
             estado   <= LIBRE;
             w_hay    <= 1'b0;
             l_hay    <= 1'b0;
-            l_espera <= 1'b0;
+            l_lee    <= 4'd0;
+            a_pide   <= 4'd0;
+            a_pone   <= 4'd0;
+            a_saca   <= 4'd0;
             c_vale   <= 1'b0;
             b_bytes  <= 16'd0;
             pausa    <= 3'd0;
@@ -292,15 +308,12 @@ module gpu (
         end else begin
             if (pausa != 3'd0) pausa <= pausa - 3'd1;
             if (w_pasa) w_hay <= 1'b0;
+            l_lee <= l_lee + {3'd0, l_pasa} - {3'd0, l_llega};
+            if (l_llega) a_pone <= a_pone + 4'd1;
             if (l_pasa) begin
-                l_hay    <= 1'b0;
-                l_espera <= 1'b1;
-            end
-            if (l_llega) begin
-                l_espera <= 1'b0;
-                c_vale   <= 1'b1;
-                c_dir    <= l_dir;
-                c_dato   <= app_rd_data;
+                a_pide <= a_pide + 4'd1;
+                l_pos  <= l_pos + l_paso;
+                l_hay  <= l_pos != l_ult;
             end
 
             if (sigue) begin
@@ -373,7 +386,11 @@ module gpu (
                     fin     <= d_final[3:0];
                     primera <= 1'b1;
                     o       <= o_fila;
-                    d       <= triangulo ? d_fila + {15'd0, xi[27:16]} : d_fila;
+                    d       <= d_inicio;
+                    c_vale  <= repite;
+                    l_pos   <= tramo ? d_inicio[26:3] : {o_fila[26:4], 1'b0};
+                    l_ult   <= tramo ? d_final[26:3] : {o_final[26:4], 1'b0};
+                    l_hay   <= tramo ? con_z & ~nada : ~llenando & ~repite;
                     puntos  <= triangulo ? xd[27:16] - xi[27:16] : ancho;
                     rep     <= escala;
                     t_vale  <= 8'd0;
@@ -410,12 +427,14 @@ module gpu (
                         t_k    <= t_k + 12'd1;
                         t_d    <= op[11] ? t_d - 9'd1 : t_d + 9'd1;
                     end
-                    if (!tramo && !esta && !l_hay && !l_espera) begin
-                        l_hay <= 1'b1;
-                        l_dir <= o[26:4];
+                    if (!tramo && !esta && a_hay) begin
+                        c_vale <= 1'b1;
+                        c_dir  <= o[26:4];
+                        c_dato <= adelantadas[a_saca[2:0]];
+                        a_saca <= a_saca + 4'd1;
                     end
                     // Otra palabra de la Z: primero se guarda la que se tiene, si cambió
-                    if (con_z && t_vale[8] && !z_esta && !l_hay && !l_espera) begin
+                    if (con_z && t_vale[8] && !z_esta) begin
                         if (z_sucia != 16'd0) begin
                             if (w_libre) begin
                                 w_hay   <= 1'b1;
@@ -424,9 +443,11 @@ module gpu (
                                 w_bytes <= z_sucia;
                                 z_sucia <= 16'd0;
                             end
-                        end else begin
-                            l_hay <= 1'b1;
-                            l_dir <= z_dir;
+                        end else if (a_hay) begin
+                            c_vale <= 1'b1;
+                            c_dir  <= z_dir;
+                            c_dato <= adelantadas[a_saca[2:0]];
+                            a_saca <= a_saca + 4'd1;
                         end
                     end
                     if (avanza) begin

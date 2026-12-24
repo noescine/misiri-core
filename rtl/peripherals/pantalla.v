@@ -78,8 +78,9 @@ module pantalla (
     wire [6:0]  a_letra = pendiente & abajo  ? arriba_sig : arriba;
     wire [6:0]  f_letra = pendiente & ~abajo ? fila + 7'd1 : fila;
     wire [7:0]  c_letra = pendiente ? 8'd0 : col;
-    wire [13:0] dir_letra = fisico(f_letra, a_letra, renglones) * columnas + c_letra;
-    wire [13:0] todo = renglones * columnas;
+    (* use_dsp = "yes" *) wire [13:0] dir_letra = fisico(f_letra, a_letra, renglones) * columnas + c_letra;
+    (* use_dsp = "yes" *) wire [13:0] todo = renglones * columnas;
+    (* use_dsp = "yes" *) wire [13:0] de_arriba = arriba * columnas;
 
     // El puerto del núcleo: borrar, si está ocupada, o la letra nueva
     wire        we      = ocupada | letra_nueva;
@@ -90,6 +91,8 @@ module pantalla (
     // El formato que se pide, recortado a lo que cabe
     wire [7:0] c_pedidas = (dato[7:0] == 8'd0) ? 8'd1 : (dato[7:0] > 8'd240) ? 8'd240 : dato[7:0];
     wire [6:0] r_pedidos = (dato[14:8] == 7'd0) ? 7'd1 : (dato[14:8] > 7'd67) ? 7'd67 : dato[14:8];
+
+    (* use_dsp = "yes" *) wire [13:0] pedidas = r_pedidos * c_pedidas;
 
     always @(posedge clk) begin
         if (!rst_n) begin
@@ -124,7 +127,7 @@ module pantalla (
                 col       <= 8'd0;
                 pendiente <= 1'b0;
                 borra     <= 14'd0;
-                quedan    <= r_pedidos * c_pedidas;
+                quedan    <= pedidas;
             end else if (poner_cursor) begin
                 fila      <= (dato[15:8] >= {1'b0, renglones}) ? renglones - 7'd1 : dato[14:8];
                 col       <= (dato[7:0] >= columnas) ? columnas - 8'd1 : dato[7:0];
@@ -136,7 +139,7 @@ module pantalla (
                     col       <= 8'd1;
                     pendiente <= 1'b0;
                     if (abajo) begin               // Subió: se borra el resto del renglón nuevo
-                        borra  <= arriba * columnas + 14'd1;
+                        borra  <= de_arriba + 14'd1;
                         quedan <= columnas - 8'd1;
                     end
                 end else if (col == columnas - 8'd1) begin
@@ -152,7 +155,7 @@ module pantalla (
                         pendiente <= 1'b0;
                         if (abajo) begin           // El renglón que era el de arriba queda abajo, en blanco
                             arriba <= arriba_sig;
-                            borra  <= arriba * columnas;
+                            borra  <= de_arriba;
                             quedan <= columnas;
                         end else begin
                             fila <= fila + 7'd1;
@@ -178,7 +181,7 @@ module pantalla (
 
     // ---- El puerto del video: el renglón de la terminal se vuelve el de la memoria, y luego la letra.
     // El formato cruza de clk: si cambia a medio cuadro, ese cuadro puede verse mal
-    reg [13:0] base;
+    (* use_dsp = "yes" *) reg [13:0] base;
     reg [7:0]  col_1;
     always @(posedge clk_pixel) begin
         base  <= fisico(renglon, arriba, renglones) * columnas;

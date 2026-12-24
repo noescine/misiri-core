@@ -11,6 +11,8 @@
 // - Todo el tiempo HDMI1 lee otra imagen con escala 1 en 1920×1080, la que más pide, y cada punto
 //   que da tiene que ser el suyo: lo que dibuja la gpu nunca le quita el paso.
 // - Cada programa empieza con los registros en 0: tras un reset del núcleo, un tramo no hereda los del anterior.
+// - El ritmo: con la MIG siempre lista, copiar no pasa de 1.3 ciclos de ui_clk por punto, una letra
+//   a escala 4 de 1.5, ni un triángulo con Z de 1.6.
 // - El estado: ocupada sube con la orden, los lugares libres cuadran, la cola se llena y hace
 //   esperar; y cada aviso sube la interrupción cuando ya está escrito lo de antes, hasta ack.
 // -----------------------------------------------------------------------------
@@ -229,6 +231,11 @@ module tb_gpu;
         revisar(!irq, {que, ": el aviso no bajó con ack"});
     endtask
 
+    task automatic ritmo(string que, int desde, int puntos, real tope);
+        terminar();
+        revisar(u_ddr3.ciclo - desde <= tope * puntos, $sformatf("%s: %0.2f ciclos por punto", que, real'(u_ddr3.ciclo - desde) / puntos));
+    endtask
+
     initial begin #20ms; $display("RESULTADO: FALLA (no terminó)"); $finish; end
     initial begin
         automatic int copias = 0;
@@ -347,6 +354,38 @@ module tb_gpu;
         revisar(esperas > 0, "la cola nunca se llenó");
         while (!(video && y > 75)) @(negedge clk);
         revisar(vistos > 1920 * 70, $sformatf("solo se vieron %0d puntos de HDMI1", vistos));
+
+        // ---- El ritmo, sin HDMI1: lo que se lee de la DDR3 se pide por adelantado
+        video = 0; fondo = 0;
+        while (x != 0) @(negedge clk);
+        repeat (400) @(negedge clk);
+        u_ddr3.lenta = 0;
+        begin
+            automatic int c = u_ddr3.ciclo;
+            automatic medio t = '{xd: 200 << 16, z: 1000 << 16, du: 65536, dvy: 65536, default: 0};
+            copiar(4 * M + 5, 18 * M + 3, 512, 32, 0);
+            ritmo("copiar", c, 512 * 32, 1.3);
+            c = u_ddr3.ciclo;                // El renglón que cabe en 16 bytes se lee una vez, no en cada repetición
+            copiar(4 * M + 8, 18 * M + 100 * 2048, 5, 8, 16'h4000);
+            ritmo("letra a escala 4", c, 5 * 8 * 16, 1.5);
+            llenar(16 * M, 512, 64, 8'hFF);
+            terminar();
+            c = u_ddr3.ciclo;
+            triangulo(19 * M, 64, 16, t, 1 << 19);
+            ritmo("pintar con Z", c, 200 * 64, 1.6);
+        end
+        comparar(18 * M, 530, 32, "copiar de corrido");
+        comparar(18 * M + 100 * 2048, 30, 32, "letra a escala 4");
+        comparar(19 * M, 210, 64, "triángulo de corrido");
+        begin                                // Pasada la x 1023, la Z cae al principio de su renglón, y lo que sigue sale bien
+            automatic medio t = '{xd: 90 << 16, z: 900 << 16, du: 65536, dvy: 65536, default: 0};
+            triangulo(19 * M + 1000, 20, 16, t, 1 << 19);
+            copiar(4 * M, 18 * M + 40 * 2048, 200, 4, 0);
+        end
+        comparar(19 * M + 1000, 100, 20, "pasada la x 1023");
+        comparar(18 * M + 40 * 2048, 210, 4, "copiar después");
+        comparar(16 * M, 1024, 64, "la Z al final");
+        u_ddr3.lenta = 1;
 
         // ---- Otro programa: el núcleo pasa por un reset, con órdenes todavía en la cola, y un tramo que
         // no escribe u, v, du, dv ni dl no hereda los del anterior

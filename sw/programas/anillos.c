@@ -2,7 +2,7 @@
 // proyecta los vértices, calcula su luz y manda los triángulos del más lejano al más cercano; gpu los pinta con
 // textura y luz. Al final dice cuánto tardó cada parte.
 // Con CON_Z en 1 no los ordena: gpu decide con la Z cuál se ve en cada punto. La imagen es la misma, pero cada
-// punto cuesta cuatro veces más y no cabe en 1/60 s: la Z es para formas que se atraviesan o que no se pueden ordenar.
+// punto cuesta más y baja de 60 a 42 cuadros por segundo: la Z es para formas que se atraviesan o no se pueden ordenar.
 #include "misiri.h"
 
 enum { ANCHO = 1280, ALTO = 720, CUADROS = 600, DIBUJOS = 2, FONDO_Z = 3, CON_Z = 0,      // Las imágenes 0 y 1 son las que se ven
