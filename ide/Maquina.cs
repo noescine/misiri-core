@@ -11,6 +11,7 @@ class Maquina
     // ---- Memorias
     public readonly uint[] Rom = new uint[8192], Ram = new uint[32768];   // 32 KiB y 128 KiB
     public readonly Flash Chip = new Flash();
+    public readonly Perifericos Aparatos = new Perifericos();   // Los pines de J9, el PWM, el sonido y el I2C
 
     // ---- Estado del núcleo
     public readonly uint[] X = new uint[32];
@@ -187,6 +188,7 @@ class Maquina
         periodo = cuenta = 0; timerIrq = elegido = iMal = false; libre = 0; iLleva = iTarda = dLleva = 0;
         Ciclos = Instrucciones = Trampas = Esperas = 0; Termino = false; Resultado = 0; lineas = 0;
         Chip.Seleccionar(false, 0);
+        Aparatos.Reiniciar();
         lock (Consola) Consola.Clear();
         leds = display = 0; salida = 1; escrito = false; pone = saca = 0; Array.Clear(cola, 0, 16); otroByte = 0;
         lock (entrada) entrada.Clear();
@@ -291,7 +293,7 @@ class Maquina
 
     public void Ciclo()
     {
-        byte entran = (byte)(lineas | (timerIrq ? 1 : 0));
+        byte entran = (byte)(lineas | Aparatos.Avisos | (timerIrq ? 1 : 0));
         iReq = espera = false; ack = 0;
         bool enFlash = PC >> 24 == 0x30;
         if (iLleva == 0)
@@ -313,7 +315,8 @@ class Maquina
         iLleva = iReq ? 0 : iLleva + 1;
         if (!espera || !iListo) dLleva = 0; else dLleva++;
         if (espera) Esperas++;
-        lineas &= (byte)~ack;
+        lineas &= (byte)~ack; Aparatos.Avisos &= (byte)~ack;
+        if (Ciclos >= Aparatos.Proximo) Aparatos.Pasar(Ciclos);
         if (avisos.Count > 0 && avisos.Peek() <= Ciclos) { avisos.Dequeue(); lineas |= 2; }
         if (!escribePeriodo)
         {
@@ -645,6 +648,7 @@ class Maquina
                     case 14: w = (uint)Modo; break;
                     case 15: w = salida; break;
                 }
+                if ((dir & 0x0FFFFFC0) == 0x40) w = Aparatos.Leer(dir >> 2 & 15, Ciclos);
                 if ((dir & 0x0FFFFF80) == 0x1000) { GpuAlDia(); w = (uint)(64 - gpu.Count) << 8 | (gpu.Count > 0 ? 1u : 0); }
                 return LISTO;
             case 3:
@@ -682,6 +686,7 @@ class Maquina
             }
             case 2:
                 if ((dir & 0x0FFFFF80) == 0x1000 && tam == 2 && !Gpu(dir >> 2 & 31, dato)) return ESPERAR;
+                if ((dir & 0x0FFFFFC0) == 0x40 && !Aparatos.Escribir(dir >> 2 & 15, corrido, (tam == 0 ? 0xFFu : tam == 1 ? 0xFFFFu : 0xFFFFFFFF) << (int)(8 * (dir & 3)), Ciclos)) return ESPERAR;
                 switch ((dir & 0x0FFFFFFF) >> 2)                         // Las demás direcciones no guardan nada
                 {
                     case 0: lock (Consola) Consola.Append((char)(dato & 0xFF)); ALaPantalla((byte)dato); break;

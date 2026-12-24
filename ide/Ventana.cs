@@ -125,7 +125,8 @@ class Ventana : Form
             new[] { "&Juegos" }.Concat(Inicio.JUEGOS).ToArray(),
             new[] { "&2D", "atrapa", "atrapa_base", "fractal", "giro", "gpu", "jacaranda", "luciernagas", "mundo", "mundo_base", "pintar", "vida", "video" },
             new[] { "&3D", "anillos", "laberinto", "plaza", "raytracer" },
-            new[] { "&Cálculo", "matrices", "modelo", "pi", "sha256" },
+            new[] { "Pe&riféricos", "pines", "sonido", "temperatura" },
+            new[] { "&Cálculo", "flops", "matrices", "modelo", "pi", "sha256" },
             new[] { "&Núcleo, paso a paso", "avisos", "ciclos", "ensamblador", "raros" },
             new[] { "&GPU, paso a paso", "cola", "costos", "cuadro", "estirar", "rombo" },
             new[] { "&Pruebas del núcleo", "enteros", "flash", "flotantes", "funciones", "interrupciones", "mandelbrot", "memoria", "tiempos", "trampas" } };

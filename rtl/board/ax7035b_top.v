@@ -44,6 +44,9 @@
 //   espera. Escribir en 0x2000_1000 (GPU_ESTADO) los deja en 0, como cada reset del núcleo. Leído,
 //   de ahí a 0x2000_107C da lo mismo: en el bit 0, si queda algo por hacer, y en 14:8, los lugares
 //   libres de la cola. Su aviso es la interrupción 1. Con CON_GPU en 0 no está, y todo eso da 0.
+// - De 0x2000_0040 a 0x2000_007C (perifericos): 32 pines de propósito general en J9, dos temporizadores con PWM
+//   (interrupciones 2 y 3), una cola de sonido a 48 kHz (la 4; con la cola llena, el núcleo espera) y un I2C que
+//   llega a la EEPROM y al sensor de temperatura de la placa y a dos pines más de J9.
 // - La DDR3 la maneja la MIG de Xilinx (el IP ddr3, que genera build.tcl desde ddr3.prj) a 400 MHz,
 //   con 200 MHz de un PLL: su lado de usuario va a 100 MHz.
 // - El cargador escucha la UART y el USB: con la marca A5 5A C3 3C por uno de los dos detiene el
@@ -84,6 +87,10 @@ module ax7035b_top #(
     output wire [2:0] tmds_p,
     output wire [2:0] tmds_n,
     output wire       hdmi_out_en,        // 1: da los 5 V del conector al monitor
+
+    inout  wire [31:0] gpio,              // J9: el puerto A (15:0) en sus pines 3 a 18 y el B en los 19 a 34
+    inout  wire [2:0]  i2c_scl,           // 0, la EEPROM; 1, el sensor de temperatura; 2, los pines 35 y 36 de J9
+    inout  wire [2:0]  i2c_sda,
 
     inout  wire [15:0] ddr3_dq,           // DDR3 MT41J128M16 (U4), en el banco 34
     inout  wire [1:0]  ddr3_dqs_n,
@@ -250,10 +257,14 @@ module ax7035b_top #(
     wire        en_imagen   = x_req & x_addr[27];                   // 0x2800_0000 en adelante
     wire        a_imagen    = en_imagen & (x_we != 4'd0);
     wire        en_gpu      = x_req & (x_addr[27:7] == 21'h20);     // 0x2000_1000 a 0x2000_107C
+    wire        en_perif    = x_req & (x_addr[27:6] == 22'd1);      // 0x2000_0040 a 0x2000_007C
+    wire [31:0] p_leido;
+    wire        p_espera;
     wire        g_lleno, g_lista;
     wire [3:0]  g_escala;
     wire [4:0]  g_mostrada;
     wire        p_ocupada;
+    wire [6:0]  irq_ack;
     wire [15:0] cursor;
     wire        ocupada, recibido, llego;
     wire [7:0]  dato_rx, ultimo;
@@ -340,6 +351,40 @@ module ax7035b_top #(
         .letra        (letra)
     );
 
+    // ---- Pines, temporizadores, sonido e I2C. Un pin que no es de salida se queda suelto; las líneas del
+    // I2C solo se bajan
+    wire [31:0] g_sale, g_es_salida;
+    wire [2:0]  baja_scl, baja_sda, p_irq;
+    genvar k;
+    generate
+        for (k = 0; k < 32; k = k + 1) begin : pin
+            assign gpio[k] = g_es_salida[k] ? g_sale[k] : 1'bz;
+        end
+        for (k = 0; k < 3; k = k + 1) begin : linea
+            assign i2c_scl[k] = baja_scl[k] ? 1'b0 : 1'bz;
+            assign i2c_sda[k] = baja_sda[k] ? 1'b0 : 1'bz;
+        end
+    endgenerate
+    perifericos u_perifericos (
+        .clk        (clk),
+        .rst_n      (rst_n & corre),
+        .pedir      (en_perif),
+        .indice     (x_addr[5:2]),
+        .bytes      (x_we),
+        .dato       (x_wdata),
+        .leido      (p_leido),
+        .espera     (p_espera),
+        .irq        (p_irq),
+        .ack        (irq_ack[3:1]),
+        .pines      (gpio),
+        .salen      (g_sale),
+        .son_salida (g_es_salida),
+        .scl        (i2c_scl),
+        .sda        (i2c_sda),
+        .baja_scl   (baja_scl),
+        .baja_sda   (baja_sda)
+    );
+
     // La imagen va a la DDR3 por gpu, que mete lo que dibuja cuando grafico no pide nada
     wire [27:0]  g_addr;
     wire [2:0]   g_cmd;
@@ -348,7 +393,6 @@ module ax7035b_top #(
     wire [15:0]  g_wdf_mask;
     wire         gpu_llena, gpu_ocupada, gpu_irq;
     wire [6:0]   gpu_libres;
-    wire [6:0]   irq_ack;
     generate if (CON_GPU) begin : con_gpu
         gpu u_gpu (
             .clk          (clk),
@@ -496,7 +540,7 @@ module ax7035b_top #(
         .carga_we     (carga_we),
         .carga_indice (carga_indice),
         .carga_dato   (carga_dato),
-        .irq_vect    ({6'd0, gpu_irq}),
+        .irq_vect    ({3'd0, p_irq, gpu_irq}),
         .irq_ack     (irq_ack),
         .x_addr      (x_addr),
         .x_wdata     (x_wdata),
@@ -515,8 +559,9 @@ module ax7035b_top #(
                     : en_modo    ? {31'd0, modo_visto[1]}
                     : en_salida  ? {30'd0, salida}
                     : en_gpu     ? {17'd0, gpu_libres, 7'd0, gpu_ocupada}
+                    : en_perif   ? p_leido
                     : 32'd0),
-        .x_ready     (~((a_imagen & g_lleno) | (en_gpu & (x_we != 4'd0) & gpu_llena))),
+        .x_ready     (~((a_imagen & g_lleno) | (en_gpu & (x_we != 4'd0) & gpu_llena) | p_espera)),
         .flash_sck   (s_sck),
         .flash_cs_n  (s_cs_n),
         .flash_mosi  (s_mosi),
