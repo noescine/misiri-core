@@ -1,8 +1,8 @@
 // Inicio: abre la ventana o, con argumentos, trabaja sin ella.
 //   MISIRI.exe --compilar programa.c     deja programa.hex junto al archivo
-//   MISIRI.exe --correr   programa.hex [imagen.png]   lo simula e imprime lo que escribe; lo que
+//   MISIRI.exe --correr   programa.hex [imagen.png] [sonido.wav]   lo simula e imprime lo que escribe; lo que
 //                                        entre con < archivo le llega por la UART. Con imagen.png deja
-//                                        ahí lo que se ve al final en HDMI1
+//                                        ahí lo que se ve al final en HDMI1, y con sonido.wav, lo que tocó
 //   MISIRI.exe --probar   carpeta        corre sw/hex y build/oficiales de una copia del repo
 //   MISIRI.exe --rendimiento [COM3]      mide en la placa los programas de rendimiento (cálculo, 2D y 3D), por ese puerto
 //                                             o por el primero que encuentre
@@ -59,8 +59,11 @@ static class Inicio
                         lector.Start();
                         lector.Join(500);                    // Un archivo entra completo antes de empezar: la cuenta de ciclos no cambia
                     }
+                    string wav = args.FirstOrDefault(a => a.EndsWith(".wav")), png = args.Skip(2).FirstOrDefault(a => a != wav);
+                    if (wav != null) m.Aparatos.Sono = new List<uint>();
                     Correr(m, 2000000000);
-                    if (args.Length > 2)
+                    if (wav != null) File.WriteAllBytes(wav, m.Aparatos.Wav());
+                    if (png != null)
                     {
                         var pixeles = new int[1920 * 1080];
                         int ancho, alto;
@@ -70,7 +73,7 @@ static class Inicio
                             var d = b.LockBits(new System.Drawing.Rectangle(0, 0, ancho, alto), System.Drawing.Imaging.ImageLockMode.WriteOnly, b.PixelFormat);
                             System.Runtime.InteropServices.Marshal.Copy(pixeles, 0, d.Scan0, ancho * alto);
                             b.UnlockBits(d);
-                            b.Save(args[2], System.Drawing.Imaging.ImageFormat.Png);
+                            b.Save(png, System.Drawing.Imaging.ImageFormat.Png);
                         }
                     }
                     Console.Write(m.Consola);

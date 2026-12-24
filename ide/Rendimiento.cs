@@ -17,6 +17,7 @@ static class Rendimiento
         new[] { "pi",        "1,000 dígitos de π: enteros, multiplicar y dividir", "Cálculo", @"^\d+ digitos en", null },
         new[] { "sha256",    "prueba de trabajo con SHA-256: operaciones de bits", "Cálculo", @"^\d+ hashes en", null },
         new[] { "matrices",  "matrices de 4 × 4 a 64 × 64, enteros y float", "Cálculo", "^De uno en uno", @"^\s*(N|64)\s" },
+        new[] { "flops",     "MFLOP/s de cada instrucción y de cuentas de verdad", "Cálculo", "^Otras cuentas", @"^\s+\d+\.\d\s" },
         new[] { "fractal",   "Mandelbrot 1920 × 1080, en punto fijo", "2D", "^Dibujo", "^Mandelbrot" },
         new[] { "vida",      "300 generaciones del juego de la vida, de 640 × 352", "2D", @"^\d+ generaciones de", null },
         new[] { "video",     "900 cuadros: plasma, toro de alambre y 1,800 sprites", "2D", "^3 escenas", "escena  .*|^(plasma|toro|1,800 mariposas)" },
