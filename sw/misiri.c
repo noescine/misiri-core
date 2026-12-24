@@ -1,4 +1,4 @@
-// misiri.c: texto, pantalla, imagen, copiar y llenar memoria, y manejo de la flash.
+// misiri.c: texto, pantalla, imagen, copiar y llenar memoria, PWM, I2C y manejo de la flash.
 #include "misiri.h"
 
 typedef u32 __attribute__((may_alias)) palabra;          // Cualquier dato, de a 4 bytes
@@ -173,6 +173,43 @@ u32 bcd(u32 n) {
     u32 r = 0;
     for (int k = 0; k < 24; k += 4) { r |= n % 10 << k; n /= 10; }
     return r;
+}
+
+// ---- PWM e I2C
+void pwm(u32 cual, u32 frecuencia, u32 milesimas) {
+    volatile u32 *t = cual == 2 ? &T2_PREESCALA : &T1_PREESCALA;
+    u32 ciclos = FRECUENCIA / frecuencia, preescala = ciclos / 65536, periodo = ciclos / (preescala + 1);
+    t[2] = periodo * milesimas / 1000;
+    if (t[0] != preescala || t[1] != periodo) { t[0] = preescala; t[1] = periodo; }    // Solo cambió el ancho: que siga la cuenta
+    GPIO_FUNCION |= cual == 2 ? 2 : 1;
+}
+
+static u32 i2c_byte(u32 orden) {                         // 1 si contestaron
+    u32 r, t = leer_csr(mcycle);
+    I2C_ORDEN = orden;
+    while ((r = I2C_ORDEN) & 0x200)
+        if (leer_csr(mcycle) - t > FRECUENCIA / 100) { I2C_MODO = I2C_MODO; return 0; }   // 10 ms: alguien sostiene el reloj
+    return !(r & 0x100);
+}
+
+void i2c_abrir(u32 modo) {
+    I2C_MODO = modo;
+    i2c_byte(I2C_LEER | I2C_ULTIMO | I2C_FINAL);         // Nueve pulsos
+}
+
+u32 i2c(u32 direccion, const void *manda, u32 n, void *recibe, u32 m) {
+    const u8 *s = manda;
+    u8 *r = recibe;
+    if (n || !m) {
+        if (!i2c_byte(I2C_INICIO | direccion << 1 | (n ? 0 : I2C_FINAL))) return 0;
+        while (n--) if (!i2c_byte(*s++ | (n || m ? 0 : I2C_FINAL))) return 0;
+    }
+    if (m && !i2c_byte(I2C_INICIO | direccion << 1 | 1)) return 0;
+    while (m--) {
+        if (!i2c_byte(I2C_LEER | (m ? 0 : I2C_ULTIMO | I2C_FINAL))) return 0;
+        *r++ = I2C_ORDEN;
+    }
+    return 1;
 }
 
 // ---- Flash. Cada orden va con el chip seleccionado de principio a fin

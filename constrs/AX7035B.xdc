@@ -114,3 +114,48 @@ set_max_delay -datapath_only -from $nucleo -to $ui 10.0
 set_max_delay -datapath_only -from $ui -to $nucleo 18.0
 set_max_delay -datapath_only -from $pixel -to $ui 10.0
 set_max_delay -datapath_only -from $pixel -to $nucleo 18.0
+
+## J9, en el banco 16 (3.3 V): los puertos A y B en sus pines 3 a 34, en orden, cada uno con 33 ohms en serie.
+## Sin nada conectado se leen en 1. Son asíncronos: entran por dos registros
+set_property -dict {PACKAGE_PIN D16 IOSTANDARD LVCMOS33 PULLUP true} [get_ports {gpio[0]}]
+set_property -dict {PACKAGE_PIN E16 IOSTANDARD LVCMOS33 PULLUP true} [get_ports {gpio[1]}]
+set_property -dict {PACKAGE_PIN F14 IOSTANDARD LVCMOS33 PULLUP true} [get_ports {gpio[2]}]
+set_property -dict {PACKAGE_PIN F13 IOSTANDARD LVCMOS33 PULLUP true} [get_ports {gpio[3]}]
+set_property -dict {PACKAGE_PIN E14 IOSTANDARD LVCMOS33 PULLUP true} [get_ports {gpio[4]}]
+set_property -dict {PACKAGE_PIN E13 IOSTANDARD LVCMOS33 PULLUP true} [get_ports {gpio[5]}]
+set_property -dict {PACKAGE_PIN D15 IOSTANDARD LVCMOS33 PULLUP true} [get_ports {gpio[6]}]
+set_property -dict {PACKAGE_PIN D14 IOSTANDARD LVCMOS33 PULLUP true} [get_ports {gpio[7]}]
+set_property -dict {PACKAGE_PIN B13 IOSTANDARD LVCMOS33 PULLUP true} [get_ports {gpio[8]}]
+set_property -dict {PACKAGE_PIN C13 IOSTANDARD LVCMOS33 PULLUP true} [get_ports {gpio[9]}]
+set_property -dict {PACKAGE_PIN A14 IOSTANDARD LVCMOS33 PULLUP true} [get_ports {gpio[10]}]
+set_property -dict {PACKAGE_PIN A13 IOSTANDARD LVCMOS33 PULLUP true} [get_ports {gpio[11]}]
+set_property -dict {PACKAGE_PIN C15 IOSTANDARD LVCMOS33 PULLUP true} [get_ports {gpio[12]}]
+set_property -dict {PACKAGE_PIN C14 IOSTANDARD LVCMOS33 PULLUP true} [get_ports {gpio[13]}]
+set_property -dict {PACKAGE_PIN A16 IOSTANDARD LVCMOS33 PULLUP true} [get_ports {gpio[14]}]
+set_property -dict {PACKAGE_PIN A15 IOSTANDARD LVCMOS33 PULLUP true} [get_ports {gpio[15]}]
+set_property -dict {PACKAGE_PIN B16 IOSTANDARD LVCMOS33 PULLUP true} [get_ports {gpio[16]}]
+set_property -dict {PACKAGE_PIN B15 IOSTANDARD LVCMOS33 PULLUP true} [get_ports {gpio[17]}]
+set_property -dict {PACKAGE_PIN B18 IOSTANDARD LVCMOS33 PULLUP true} [get_ports {gpio[18]}]
+set_property -dict {PACKAGE_PIN B17 IOSTANDARD LVCMOS33 PULLUP true} [get_ports {gpio[19]}]
+set_property -dict {PACKAGE_PIN A19 IOSTANDARD LVCMOS33 PULLUP true} [get_ports {gpio[20]}]
+set_property -dict {PACKAGE_PIN A18 IOSTANDARD LVCMOS33 PULLUP true} [get_ports {gpio[21]}]
+set_property -dict {PACKAGE_PIN C19 IOSTANDARD LVCMOS33 PULLUP true} [get_ports {gpio[22]}]
+set_property -dict {PACKAGE_PIN C18 IOSTANDARD LVCMOS33 PULLUP true} [get_ports {gpio[23]}]
+set_property -dict {PACKAGE_PIN A20 IOSTANDARD LVCMOS33 PULLUP true} [get_ports {gpio[24]}]
+set_property -dict {PACKAGE_PIN B20 IOSTANDARD LVCMOS33 PULLUP true} [get_ports {gpio[25]}]
+set_property -dict {PACKAGE_PIN C17 IOSTANDARD LVCMOS33 PULLUP true} [get_ports {gpio[26]}]
+set_property -dict {PACKAGE_PIN D17 IOSTANDARD LVCMOS33 PULLUP true} [get_ports {gpio[27]}]
+set_property -dict {PACKAGE_PIN D19 IOSTANDARD LVCMOS33 PULLUP true} [get_ports {gpio[28]}]
+set_property -dict {PACKAGE_PIN E19 IOSTANDARD LVCMOS33 PULLUP true} [get_ports {gpio[29]}]
+set_property -dict {PACKAGE_PIN E18 IOSTANDARD LVCMOS33 PULLUP true} [get_ports {gpio[30]}]
+set_property -dict {PACKAGE_PIN F18 IOSTANDARD LVCMOS33 PULLUP true} [get_ports {gpio[31]}]
+## I2C: la EEPROM 24LC04 (U11, con sus resistencias de 4.7 k), el sensor LM75 (U35, que en la placa no tiene:
+## bastan las de la FPGA a 100 kHz) y los pines 35 (SCL) y 36 (SDA) de J9
+set_property -dict {PACKAGE_PIN N18 IOSTANDARD LVCMOS33 PULLUP true} [get_ports {i2c_scl[0]}]
+set_property -dict {PACKAGE_PIN N19 IOSTANDARD LVCMOS33 PULLUP true} [get_ports {i2c_sda[0]}]
+set_property -dict {PACKAGE_PIN M22 IOSTANDARD LVCMOS33 PULLUP true} [get_ports {i2c_scl[1]}]
+set_property -dict {PACKAGE_PIN N22 IOSTANDARD LVCMOS33 PULLUP true} [get_ports {i2c_sda[1]}]
+set_property -dict {PACKAGE_PIN E17 IOSTANDARD LVCMOS33 PULLUP true} [get_ports {i2c_scl[2]}]
+set_property -dict {PACKAGE_PIN F16 IOSTANDARD LVCMOS33 PULLUP true} [get_ports {i2c_sda[2]}]
+set_false_path -from [get_ports {gpio[*] i2c_scl[*] i2c_sda[*]}]
+set_false_path -to [get_ports {gpio[*] i2c_scl[*] i2c_sda[*]}]

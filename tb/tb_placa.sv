@@ -2,6 +2,7 @@
 `include "w25q.svh"
 `include "ddr3.svh"
 `include "ft232h.svh"
+`include "i2c.svh"
 
 // -----------------------------------------------------------------------------
 // tb_placa: ax7035b_top con sw/hex/placa.hex y una flash W25Q vacía en J10. Comprueba que el
@@ -14,7 +15,7 @@
 // Al final carga uno que escribe en la ventana de la DDR3 (con ddr3.svh en lugar de la MIG)
 // mientras la MIG no acepta nada: la cola se llena, el núcleo espera y, cuando la MIG vuelve, todo
 // llega a su lugar. Otro le manda una orden a gpu, que dibuja en la DDR3 y avisa con la interrupción
-// 1. El USB 2.0 (con ft232h.svh): con la consola en la UART, el USB repite el aviso; y un programa
+// 1. Otro usa los pines, un temporizador, el sonido y el I2C (con i2c.svh). El USB 2.0 (con ft232h.svh): con la consola en la UART, el USB repite el aviso; y un programa
 // cargado por el USB pone la consola en el USB: lo que imprime sale solo por ahí, y la UART repite
 // el aviso.
 // -----------------------------------------------------------------------------
@@ -33,6 +34,8 @@ module tb_placa;
     wire       usb_rxf_n, usb_txe_n, usb_rd_n, usb_wr_n, usb_siwu_n, usb_oe_n;
     localparam AVISO = 30000;
     wire [2:0] tmds_p, tmds_n;
+    tri1 [31:0] gpio;                         // Con las resistencias de la FPGA
+    tri1 [2:0]  i2c_scl, i2c_sda;
     int        malos = 0;
     always #9.2593 clk = ~clk;                // 54 MHz
     // El video lo prueba tb_hdmi. Aquí el MMCM se queda en reset, y el video también: los
@@ -65,12 +68,14 @@ module tb_placa;
         .flash_cs_n(cs_n), .flash_sck(sck), .flash_mosi(mosi),
         .flash_miso(miso), .qspi_cs_n(qspi_cs_n), .tmds_clk_p(tmds_clk_p), .tmds_clk_n(tmds_clk_n),
         .tmds_p(tmds_p), .tmds_n(tmds_n), .hdmi_out_en(hdmi_out_en),
+        .gpio(gpio), .i2c_scl(i2c_scl), .i2c_sda(i2c_sda),
         .ddr3_dq(ddr3_dq), .ddr3_dqs_n(ddr3_dqs_n), .ddr3_dqs_p(ddr3_dqs_p), .ddr3_addr(ddr3_addr),
         .ddr3_ba(ddr3_ba), .ddr3_ras_n(ddr3_ras_n), .ddr3_cas_n(ddr3_cas_n), .ddr3_we_n(ddr3_we_n),
         .ddr3_reset_n(ddr3_reset_n), .ddr3_ck_p(ddr3_ck_p), .ddr3_ck_n(ddr3_ck_n), .ddr3_cke(ddr3_cke),
         .ddr3_cs_n(ddr3_cs_n), .ddr3_dm(ddr3_dm), .ddr3_odt(ddr3_odt)
     );
     pullup (miso);
+    i2c_esclavo eeprom (.scl(i2c_scl[0]), .sda(i2c_sda[0]));
     w25q chip (.sck(sck), .cs_n(cs_n), .mosi(mosi), .miso(miso));
     ft232h ft (.d(usb_d), .rxf_n(usb_rxf_n), .txe_n(usb_txe_n), .rd_n(usb_rd_n), .wr_n(usb_wr_n), .siwu_n(usb_siwu_n));
     always @(posedge clk) if (usb_oe_n !== 1) revisar(0, "OE# del FT232H no está en 1");
@@ -176,6 +181,36 @@ module tb_placa;
                           32'h200002B7,           // lui  t0, 0x20000
                           32'h0062AA23,           // sw   t1, 0x14(t0)
                           32'h0000006F};          // j    .
+    // Otro, para los pines, el PWM, el sonido y el I2C; la interrupción 2 pone mcause en el display
+    bit [31:0] aparatos[] = '{32'h200002B7,           // lui   t0,0x20000
+                             32'h06000313,           // li    t1,96
+                             32'h30531073,           // csrw  mtvec,t1
+                             32'h00040337,           // lui   t1,0x40
+                             32'h30431073,           // csrw  mie,t1
+                             32'h30046073,           // csrsi mstatus,8
+                             32'h3A000313,           // li    t1,928
+                             32'h0662AC23,           // sw    t1,120(t0)      I2C_ORDEN: ¿está la EEPROM?
+                             32'h12C00313,           // li    t1,300
+                             32'h0662A823,           // sw    t1,112(t0)      SONIDO: 300 muestras no caben, y el núcleo espera
+                             32'hFFF30313,           // addi  t1,t1,-1
+                             32'hFE031CE3,           // bnez  t1,24
+                             32'h00100313,           // li    t1,1
+                             32'h0462A623,           // sw    t1,76(t0)       GPIO_FUNCION: A0 saca el PWM 1
+                             32'h00300313,           // li    t1,3
+                             32'h0462AC23,           // sw    t1,88(t0)       T1_COMPARA
+                             32'h00A00313,           // li    t1,10
+                             32'h0462AA23,           // sw    t1,84(t0)       T1_PERIODO
+                             32'h55A00313,           // li    t1,1370
+                             32'h04629123,           // sh    t1,66(t0)       GPIO_B_SALIDA
+                             32'hFFF00313,           // li    t1,-1
+                             32'h04629323,           // sh    t1,70(t0)       GPIO_B_DIRECCION
+                             32'h0000006F,           // j     58
+                             32'h00000000,           // relleno
+                             32'h34202373,           // csrr  t1,mcause       La trampa, en 0x60
+                             32'h0062AA23,           // sw    t1,20(t0)
+                             32'h00000313,           // li    t1,0
+                             32'h30431073,           // csrw  mie,t1
+                             32'h30200073};          // mret
     bit [31:0] programa[];
 
     task automatic mandar_usb(bit [31:0] w);      // Una palabra por el USB, como mandar_palabra
@@ -348,6 +383,21 @@ module tb_placa;
                 automatic logic [127:0] w = dut.u_ddr3.mem.exists(b >> 4) ? dut.u_ddr3.mem[b >> 4] : '0;
                 revisar(w[8 * (b % 16) +: 8] === (x >= 5 && x < 45 ? 8'h5A : 8'h00), $sformatf("gpu: el punto (%0d, %0d) es %h", x, k / 48, w[8 * (b % 16) +: 8]));
             end
+        end
+        begin                                     // Los pines, el PWM, el sonido y el I2C, desde el núcleo
+            automatic int arriba = 0, espero = 0;
+            revisar(gpio === '1, "los pines no empezaron sueltos");
+            texto = "";
+            programa = aparatos;
+            cargar(0);
+            for (int k = 0; k < 80000 && dut.display != 30'h12; k++) begin @(negedge clk); espero += dut.p_espera; end
+            revisar(dut.display == 30'h12, $sformatf("la interrupción del temporizador 1: mcause es %h", dut.display));
+            revisar(espero > 42 * 1125 && espero < 44 * 1125, $sformatf("con la cola de sonido llena el núcleo esperó %0d ciclos", espero));
+            repeat (40) @(negedge clk);
+            repeat (100) begin @(negedge clk); arriba += gpio[0]; end
+            revisar(arriba == 30, $sformatf("el PWM estuvo arriba %0d ciclos de 100", arriba));
+            revisar(gpio[31:1] === {16'h055A, 15'h7FFF}, $sformatf("los pines tienen %h", gpio));
+            revisar(eeprom.inicios == 1 && eeprom.finales == 1 && eeprom.faltas == 0 && dut.p_irq[2] === 0, $sformatf("la EEPROM vio %0d inicios y %0d finales; %s", eeprom.inicios, eeprom.finales, eeprom.falta));
         end
         revisar(dut.u_ddr3.faltas == 0, $sformatf("la MIG vio: %s", dut.u_ddr3.falta));
 
