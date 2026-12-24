@@ -1,57 +1,81 @@
-// Rendimiento: los programas que exigen al núcleo o a gpu, en tres grupos, con el .hex del repositorio dentro de MISIRI.exe (así no
-// hace falta compilador y se mide siempre el mismo programa). Corren uno tras otro en el simulador, que cuenta
-// los ciclos de la placa, y de cada uno se guarda lo que dijo al terminar.
+// Rendimiento: mide en la placa los programas que exigen al núcleo o a gpu, en tres grupos. Sus .hex del
+// repositorio van dentro de MISIRI.exe: no hace falta compilador y se mide siempre el mismo programa. Se cargan uno
+// tras otro en la FPGA; los ciclos los cuenta ahí el propio programa, con mcycle, y la PC toma el tiempo total.
 using System;
+using System.Diagnostics;
+using System.IO;
 using System.Linq;
+using System.Text;
 using System.Text.RegularExpressions;
+using System.Threading;
 
 static class Rendimiento
 {
     public static readonly string[] GRUPOS = { "Cálculo", "2D", "3D" };
-    // Nombre del programa, qué exige, dónde empieza su resumen en lo que imprime (null: el último renglón) y su grupo
+    // Nombre del programa, qué exige, su grupo, el último renglón que imprime y los demás de su resumen
     static readonly string[][] Programas = {
-        new[] { "pi",        "1,000 dígitos de π: enteros, multiplicar y dividir", null, "Cálculo" },
-        new[] { "sha256",    "prueba de trabajo con SHA-256: operaciones de bits", null, "Cálculo" },
-        new[] { "matrices",  "matrices de 4 × 4 a 64 × 64, enteros y float", @"^\s*(N|64)\s", "Cálculo" },
-        new[] { "fractal",   "Mandelbrot 960 × 540: la mitad la copia gpu", "^(Calculo|Dibujo)", "2D" },
-        new[] { "vida",      "929 generaciones del juego de la vida", null, "2D" },
-        new[] { "video",     "270 cuadros: plasma, cubo de alambre y 32 sprites", "escena  |^(plasma|cubo|32 sprites|3 escenas)", "2D" },
-        new[] { "gpu",       "300 cuadros de 48 pelotas que copia gpu", "^(ciclos|llenar|copiar|300 cuadros)", "2D" },
-        new[] { "raytracer", "tres esferas con sombras y reflejos", "^(Calculo|Dibujo)", "3D" },
-        new[] { "laberinto", "600 cuadros de paredes, piso y techo con textura", "^(laberinto|Un cuadro|y gpu)", "3D" },
-        new[] { "anillos",   "600 cuadros de 1,536 triángulos con luz y Z", "^(anillos|Un cuadro|y gpu)", "3D" },
+        new[] { "pi",        "1,000 dígitos de π: enteros, multiplicar y dividir", "Cálculo", @"^\d+ digitos en", null },
+        new[] { "sha256",    "prueba de trabajo con SHA-256: operaciones de bits", "Cálculo", @"^\d+ hashes en", null },
+        new[] { "matrices",  "matrices de 4 × 4 a 64 × 64, enteros y float", "Cálculo", @"^\s*64\s", @"^\s*N\s" },
+        new[] { "fractal",   "Mandelbrot 960 × 540: la mitad la copia gpu", "2D", "^Dibujo", "^Calculo" },
+        new[] { "vida",      "929 generaciones del juego de la vida", "2D", @"^\d+ generaciones de", null },
+        new[] { "video",     "270 cuadros: plasma, cubo de alambre y 32 sprites", "2D", "^3 escenas", "escena  .*|^(plasma|cubo|32 sprites)" },
+        new[] { "gpu",       "300 cuadros de 48 pelotas que copia gpu", "2D", "^300 cuadros", "^(ciclos|llenar|copiar)" },
+        new[] { "raytracer", "tres esferas con sombras y reflejos", "3D", "^Dibujo", "^Calculo" },
+        new[] { "laberinto", "600 cuadros de paredes, piso y techo con textura", "3D", "^y gpu", "^(laberinto|Un cuadro)" },
+        new[] { "anillos",   "600 cuadros de 1,536 triángulos con luz y Z", "3D", "^y gpu", "^(anillos|Un cuadro)" },
     };
-    public static string[][] De(string grupo) { return Programas.Where(p => grupo == null || p[3] == grupo).ToArray(); }    // null: todos
-    const string COLUMNAS = "{0,-11} {1,-50} {2,15:N0} {3,15:N0}   {4}";
-    public static readonly string TITULO = string.Format(COLUMNAS, "Programa", "Qué exige", "Ciclos", "Instrucciones", "En la placa");
+    public static string[][] De(string grupo) { return Programas.Where(p => grupo == null || p[2] == grupo).ToArray(); }    // null: todos
+    const string COLUMNAS = "{0,-11} {1,-52} {2}";
+    public static readonly string TITULO = string.Format(COLUMNAS, "Programa", "Qué exige", "Tiempo");
 
-    public class Medida { public string Nombre, Que, Resumen, Grupo; public long Ciclos, Instrucciones; public bool Bien, Termino; }
+    public class Medida { public string Resumen, Error; public double Segundos; }    // Error, null: terminó
 
-    // Corre un programa en m hasta que termina o hasta que detener() diga que pare
-    public static Medida Medir(Maquina m, string[] programa, Func<bool> detener)
+    // Los renglones que importan de lo que imprimió; null si todavía no llega al último
+    public static string Resumen(string[] programa, string dicho)
     {
-        uint[] w = Compilador.Palabras(Compilador.Recurso("hex/" + programa[0] + ".hex"));
-        Array.Clear(m.Rom, 0, m.Rom.Length);
-        Array.Copy(w, m.Rom, Math.Min(w.Length, m.Rom.Length));
-        m.Reiniciar();
-        m.Mandar(new byte[] { 13, 10 });                 // Un Enter: los que preguntan algo toman lo de siempre
-        while (!m.Termino && m.Ciclos < 2000000000 && !detener())
-            for (int k = 0; k < 10000 && !m.Termino; k++) m.Ciclo();
-        string dicho;
-        lock (m.Consola) dicho = m.Consola.ToString();
-        dicho = dicho.Substring(dicho.LastIndexOf('\f') + 1);                  // \f borra lo de antes, como en la pantalla
-        string[] lineas = dicho.Split('\n').Select(l => l.TrimEnd()).Where(l => l.Trim() != "").ToArray();
-        string resumen = programa[2] == null ? lineas.LastOrDefault() ?? ""
-                       : string.Join("\n", lineas.Where(l => Regex.IsMatch(l, programa[2]))
-                                                  .Select(l => l.Substring(Regex.Match(l, programa[2]).Index)));
-        return new Medida { Nombre = programa[0], Que = programa[1], Grupo = programa[3], Resumen = resumen, Ciclos = m.Ciclos, Instrucciones = m.Instrucciones,
-                            Termino = m.Termino, Bien = m.Termino && m.Resultado == 0 };
+        string[] lineas = dicho.Substring(dicho.LastIndexOf('\f') + 1)               // \f borra lo de antes, como en la pantalla
+                               .Split('\n').Select(l => l.TrimEnd()).Where(l => l != "").ToArray();
+        if (lineas.Length == 0 || !Regex.IsMatch(lineas.Last(), programa[3])) return null;
+        // El renglón, desde lo que importa: puede venir pegado a otra cosa
+        return string.Join("\n", lineas.Select(l => l == lineas.Last() ? l : programa[4] != null && Regex.IsMatch(l, programa[4]) ? l.Substring(Regex.Match(l, programa[4]).Index) : null)
+                                       .Where(l => l != null));
     }
 
-    public static string Fila(Medida r)
+    // Carga un programa en la placa y lee lo que imprime hasta que termina; llego() recibe cada pedazo
+    public static Medida Medir(Canal c, string[] programa, Func<bool> detener, Action<string> llego)
     {
-        return string.Format(COLUMNAS, r.Nombre, r.Que, r.Ciclos, r.Instrucciones,
-                             !r.Termino ? "no terminó" : !r.Bien ? "falló" : Maquina.Tiempo(r.Ciclos));
+        var r = new Medida { Error = Placa.Cargar(c, Compilador.Palabras(Compilador.Recurso("hex/" + programa[0] + ".hex")), null) };
+        if (r.Error != null) return r;
+        var dicho = new StringBuilder();
+        var reloj = Stopwatch.StartNew();
+        long ultimo = 0;
+        try
+        {
+            c.Write("\r\n");                             // Un Enter: los que preguntan algo toman lo de siempre
+            while (true)
+            {
+                string t = c.ReadExisting();
+                if (t != "") { dicho.Append(t); ultimo = reloj.ElapsedMilliseconds; llego(t); }
+                long callada = reloj.ElapsedMilliseconds - ultimo;
+                r.Segundos = ultimo / 1000.0;
+                if (callada > 300 && (r.Resumen = Resumen(programa, dicho.ToString())) != null) return r;
+                if (detener()) { r.Error = "detenido"; return r; }
+                if (callada > 20000) { r.Error = programa[0] + " no terminó: 20 s sin imprimir. ¿La placa tiene el circuito de esta versión?"; return r; }
+                Thread.Sleep(5);
+            }
+        }
+        catch (Exception e)
+        {
+            if (!(e is IOException || e is InvalidOperationException || e is UnauthorizedAccessException || e is TimeoutException)) throw;
+            r.Error = "Se perdió la conexión con la placa en " + c.PortName + ".";
+            return r;
+        }
     }
-    public static string Dicho(Medida r) { return string.Concat(r.Resumen.Split('\n').Select(l => "            " + l + "\n")); }
+
+    public static string Fila(string[] programa, Medida r)
+    {
+        return string.Format(COLUMNAS, programa[0], programa[1], r.Error != null ? "no terminó" : r.Segundos.ToString("0.00") + " s") + "\n";
+    }
+    public static string Dicho(Medida r) { return r.Resumen == null ? "" : string.Concat(r.Resumen.Split('\n').Select(l => "            " + l + "\n")); }
 }

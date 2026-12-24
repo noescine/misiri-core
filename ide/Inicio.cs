@@ -4,7 +4,8 @@
 //                                        entre con < archivo le llega por la UART. Con imagen.png deja
 //                                        ahí lo que se ve al final en HDMI1
 //   MISIRI.exe --probar   carpeta        corre sw/hex y build/oficiales de una copia del repo
-//   MISIRI.exe --rendimiento             corre los programas de rendimiento (cálculo, 2D y 3D) y da sus ciclos
+//   MISIRI.exe --rendimiento [COM3]      mide en la placa los programas de rendimiento (cálculo, 2D y 3D), por ese puerto
+//                                             o por el primero que encuentre
 //   MISIRI.exe --cargar   COM3 programa.hex [< archivo]   lo manda a la placa por ese puerto serie (o por
 //                                             su USB 2.0, con USB), lo arranca, le manda el archivo y muestra
 //                                             lo que imprime hasta que se calla 15 s
@@ -23,8 +24,7 @@ static class Inicio
     [STAThread]
     static int Main(string[] args)
     {
-        if (args.Length == 1 && args[0] == "--rendimiento") return Medir();
-        if (args.Length < 2)
+        if (args.Length < 2 && !args.Contains("--rendimiento"))
         {
             Application.EnableVisualStyles();
             Application.SetCompatibleTextRenderingDefault(false);
@@ -80,12 +80,13 @@ static class Inicio
                     return m.Termino && m.Resultado == 0 ? 0 : 1;
                 }
                 case "--probar": return Probar(args[1]);
+                case "--rendimiento": return Medir(args.Length > 1 ? args[1] : null);
                 case "--cargar":
                 {
                     if (args.Length < 3) break;
                     uint[] programa = Compilador.LeerHex(args[2]);
                     string error;
-                    string puerto = args[1] == "USB" ? Canal.Usbs().FirstOrDefault() : args[1];
+                    string puerto = Puerto(args[1]);
                     if (puerto == null) { Console.WriteLine(Placa.SIN_PUERTO); return 1; }
                     using (Canal p = Canal.Abrir(puerto, out error))
                     {
@@ -118,7 +119,7 @@ static class Inicio
             if (!(e is IOException || e is UnauthorizedAccessException)) throw;
             Console.WriteLine(e.Message); return 1;
         }
-        Console.WriteLine("Uso: MISIRI.exe [--compilar archivo | --correr archivo.hex | --probar carpeta | --rendimiento | --cargar COMx archivo.hex | --jtag archivo.bit | --flash archivo.bit]");
+        Console.WriteLine("Uso: MISIRI.exe [--compilar archivo | --correr archivo.hex | --probar carpeta | --rendimiento [COMx] | --cargar COMx archivo.hex | --jtag archivo.bit | --flash archivo.bit]");
         return 1;
     }
 
@@ -130,23 +131,27 @@ static class Inicio
         m.Reiniciar();
         return m;
     }
-    static int Medir()
+    // COM3, USB (el primero que haya) o null: el primero de todos
+    static string Puerto(string nombre) { return nombre == null ? Placa.Puertos().FirstOrDefault() : nombre == "USB" ? Canal.Usbs().FirstOrDefault() : nombre; }
+    static int Medir(string nombre)
     {
-        Console.WriteLine(Rendimiento.TITULO);
-        int malos = 0;
-        var m = new Maquina();
-        foreach (string g in Rendimiento.GRUPOS)
+        string puerto = Puerto(nombre), error = Placa.SIN_PUERTO;
+        using (Canal c = puerto == null ? null : Canal.Abrir(puerto, out error))
         {
-            Console.WriteLine("-- " + g);
-            foreach (string[] p in Rendimiento.De(g))
+            if (c == null) { Console.WriteLine(error); return 1; }
+            Console.WriteLine("En la placa, por " + puerto + "\n" + Rendimiento.TITULO);
+            foreach (string g in Rendimiento.GRUPOS)
             {
-                Rendimiento.Medida r = Rendimiento.Medir(m, p, () => false);
-                if (!r.Bien) malos++;
-                Console.WriteLine(Rendimiento.Fila(r));
-                Console.Write(Rendimiento.Dicho(r));
+                Console.WriteLine("-- " + g);
+                foreach (string[] p in Rendimiento.De(g))
+                {
+                    Rendimiento.Medida r = Rendimiento.Medir(c, p, () => false, t => { });
+                    Console.Write(Rendimiento.Fila(p, r) + Rendimiento.Dicho(r));
+                    if (r.Error != null) { Console.WriteLine(r.Error); return 1; }
+                }
             }
         }
-        return malos;
+        return 0;
     }
     static void Correr(Maquina m, long limite) { while (!m.Termino && m.Ciclos < limite) m.Ciclo(); }
 
@@ -160,7 +165,9 @@ static class Inicio
             if (Path.GetFileNameWithoutExtension(hex) == "placa") continue;     // Es para la placa: no termina
             Cargar(hex, m).Mandar(new byte[] { 13, 10 });       // Un Enter, para los que preguntan algo: toman lo de siempre
             Correr(m, 2000000000);
-            bool bien = m.Termino && m.Resultado == 0;
+            // Los de Rendimiento, además, terminan con el renglón por el que la aplicación sabe en la placa que acabaron
+            string[] medido = Rendimiento.De(null).FirstOrDefault(p => p[0] == Path.GetFileNameWithoutExtension(hex));
+            bool bien = m.Termino && m.Resultado == 0 && (medido == null || Rendimiento.Resumen(medido, m.Consola.ToString()) != null);
             if (!bien) malos++;
             Console.WriteLine("{0,9}  {1,9}  {2,7}  {3,7}  {4}  {5}", m.Ciclos, m.Instrucciones, m.Trampas, m.Esperas,
                               bien ? "ok   " : "FALLA " + m.Resultado, Path.GetFileNameWithoutExtension(hex));
