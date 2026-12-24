@@ -236,13 +236,15 @@ while (1) ;
         m.Chip.Grabar = 100; m.Chip.Borrar = 250;        // Los tiempos acortados de tb/w25q.svh
         foreach (string hex in Directory.GetFiles(Path.Combine(repo, @"sw\hex"), "*.hex").OrderBy(x => x))
         {
-            // Un Enter, para los que preguntan algo: toman lo de siempre. Los que siguen hasta una q la reciben, y a placa y a modelo
+            // Un Enter, para los que preguntan algo: toman lo de siempre. Los que siguen hasta una q la reciben (los de Rendimiento,
+            // después de su último renglón, por el que la aplicación sabe en la placa que ya midieron), y a placa y a modelo
             // se les platica; modelo contesta unas letras hasta el ESC y revisa que todas le costaran los mismos ciclos
             string nombre = Path.GetFileNameWithoutExtension(hex);
-            Cargar(hex, m).Mandar(Encoding.GetEncoding(28591).GetBytes(nombre == "placa" ? PLATICA : nombre == "modelo" ? HOLA : "giro mundo pintar plaza".Split().Contains(nombre) ? "q" : "\r\n"));
-            Correr(m, 2000000000);
-            // Los de Rendimiento, además, terminan con el renglón por el que la aplicación sabe en la placa que acabaron
+            Cargar(hex, m).Mandar(Encoding.GetEncoding(28591).GetBytes(nombre == "placa" ? PLATICA : nombre == "modelo" ? HOLA : "atrapa giro jacaranda luciernagas mundo mundo_base pintar plaza".Split().Contains(nombre) ? "q" : "\r\n"));
             string[] medido = Rendimiento.De(null).FirstOrDefault(p => p[0] == nombre);
+            for (long k = 1; medido != null && k <= 200 && !m.Termino && Rendimiento.Resumen(medido, m.Consola.ToString()) == null; k++) Correr(m, k * 10000000);
+            if (medido != null) m.Mandar(new[] { (byte)'q' });
+            Correr(m, 2000000000);
             bool bien = m.Termino && m.Resultado == 0 && (medido == null || Rendimiento.Resumen(medido, m.Consola.ToString()) != null)
                         && (nombre != "placa" || m.Consola.ToString().Replace("\r", "").EndsWith(CONTESTA.Replace("\r", "")));
             if (!bien) malos++;
