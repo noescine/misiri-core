@@ -12,7 +12,7 @@ using System.Threading;
 
 class Canal : IDisposable
 {
-    public const string USB = "USB ";                   // Así empieza el nombre de un USB: "USB 218IHEFU"
+    public const string USB = "USB ";                   // Así empieza el nombre de un USB: "USB ABC12345"
     static readonly Encoding Latin1 = Encoding.GetEncoding(28591);   // Cada byte, un carácter
 
     readonly SerialPort p;

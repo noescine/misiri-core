@@ -229,27 +229,54 @@ while (1) ;
 > *(u32 *)0x20000004 = 0;
 ";
     static readonly string HOLA = "hola\n" + new string('\x01', 40000) + "\x1b" + new string('\x01', 1000) + "\x1b";
-    static int Probar(string repo)
+    // Los que no terminan nunca: empiezan jugando solos, salvo tetris, que espera una p
+    public static readonly string[] JUEGOS = { "contra", "flappibird", "mario5", "oblea", "pacman", "tetris", "voxel", "vuelo" };
+    static Maquina Nueva()
     {
-        int malos = 0;
         Maquina m = new Maquina();
         m.Chip.Grabar = 100; m.Chip.Borrar = 250;        // Los tiempos acortados de tb/w25q.svh
-        foreach (string hex in Directory.GetFiles(Path.Combine(repo, @"sw\hex"), "*.hex").OrderBy(x => x))
+        return m;
+    }
+    // De un juego se revisa que siga corriendo a los 5.5 s, sin un solo error, y que haya algo dibujado
+    static bool Jugar(Maquina m)
+    {
+        Correr(m, 300000000);
+        int[] px = new int[1920 * 1080]; int w, h;
+        m.Componer(px, out w, out h);
+        return !m.Termino && (m.Trampas == 0 || m.mtvec != 0) && px.Distinct().Count() > 16;
+    }
+    static string Revisar(string hex)
+    {
+        // Un Enter, para los que preguntan algo: toman lo de siempre. Los que siguen hasta una q la reciben (los de Rendimiento,
+        // después de su último renglón, por el que la aplicación sabe en la placa que ya midieron), y a placa y a modelo
+        // se les platica; modelo contesta unas letras hasta el ESC y revisa que todas le costaran los mismos ciclos
+        string nombre = Path.GetFileNameWithoutExtension(hex);
+        bool juego = JUEGOS.Contains(nombre), bien;
+        Maquina m = Cargar(hex, Nueva());
+        m.Mandar(Encoding.GetEncoding(28591).GetBytes(nombre == "placa" ? PLATICA : nombre == "modelo" ? HOLA : nombre == "tetris" ? "p" : juego ? "" : "atrapa giro jacaranda luciernagas mundo mundo_base pintar plaza".Split().Contains(nombre) ? "q" : "\r\n"));
+        if (juego) bien = Jugar(m);
+        else
         {
-            // Un Enter, para los que preguntan algo: toman lo de siempre. Los que siguen hasta una q la reciben (los de Rendimiento,
-            // después de su último renglón, por el que la aplicación sabe en la placa que ya midieron), y a placa y a modelo
-            // se les platica; modelo contesta unas letras hasta el ESC y revisa que todas le costaran los mismos ciclos
-            string nombre = Path.GetFileNameWithoutExtension(hex);
-            Cargar(hex, m).Mandar(Encoding.GetEncoding(28591).GetBytes(nombre == "placa" ? PLATICA : nombre == "modelo" ? HOLA : "atrapa giro jacaranda luciernagas mundo mundo_base pintar plaza".Split().Contains(nombre) ? "q" : "\r\n"));
             string[] medido = Rendimiento.De(null).FirstOrDefault(p => p[0] == nombre);
             for (long k = 1; medido != null && k <= 200 && !m.Termino && Rendimiento.Resumen(medido, m.Consola.ToString()) == null; k++) Correr(m, k * 10000000);
             if (medido != null) m.Mandar(new[] { (byte)'q' });
             Correr(m, 2000000000);
-            bool bien = m.Termino && m.Resultado == 0 && (medido == null || Rendimiento.Resumen(medido, m.Consola.ToString()) != null)
-                        && (nombre != "placa" || m.Consola.ToString().Replace("\r", "").EndsWith(CONTESTA.Replace("\r", "")));
-            if (!bien) malos++;
-            Console.WriteLine("{0,9}  {1,9}  {2,7}  {3,7}  {4}  {5}", m.Ciclos, m.Instrucciones, m.Trampas, m.Esperas,
-                              bien ? "ok   " : "FALLA " + m.Resultado, nombre);
+            bien = m.Termino && m.Resultado == 0 && (medido == null || Rendimiento.Resumen(medido, m.Consola.ToString()) != null)
+                   && (nombre != "placa" || m.Consola.ToString().Replace("\r", "").EndsWith(CONTESTA.Replace("\r", "")));
+        }
+        return string.Format("{0,9}  {1,9}  {2,7}  {3,7}  {4}  {5}", m.Ciclos, m.Instrucciones, m.Trampas, m.Esperas,
+                             bien ? "ok   " : "FALLA " + m.Resultado, nombre);
+    }
+    static int Probar(string repo)
+    {
+        int malos = 0;
+        Maquina m = Nueva();
+        // Cuatro a la vez: cada máquina aparta hasta 150 MB, casi todos de sus imágenes
+        foreach (string r in Directory.GetFiles(Path.Combine(repo, @"sw\hex"), "*.hex").OrderBy(x => x).AsParallel().AsOrdered()
+                             .WithDegreeOfParallelism(4).WithMergeOptions(ParallelMergeOptions.NotBuffered).Select(x => Revisar(x)))
+        {
+            if (r.Contains("FALLA")) malos++;
+            Console.WriteLine(r);
         }
         string ofi = Path.Combine(repo, @"build\oficiales"), lista = Path.Combine(ofi, "lista.txt");
         if (File.Exists(lista))
