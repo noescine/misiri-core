@@ -42,7 +42,7 @@ Ocho juegos completos, cada uno en un solo archivo de C que cabe, con todo y dib
 | ![Una isla de cubos con pasto, piedra y playa junto al mar, y ocho bloques para escoger abajo](docs/img/voxel.png) | ![Un soldado que corre y dispara en una selva al atardecer, con puentes, cascadas y enemigos](docs/img/contra.png) |
 | **`voxel`**: una isla de cubos para recorrer, cavar y construir | **`contra`**: correr y disparar en ocho direcciones |
 
-Los otros cuatro son `mario5` (*Super MISIRI Bros*, ocho mundos), `pacman`, `tetris` y `flappibird`. Son versiones propias, escritas para este chip; los nombres de los juegos en que se inspiran son de sus dueños.
+Los otros cuatro son `mario5` (*Super MISIRI Bros*, ocho mundos), `pacman`, `tetris` y `flappibird`. Son versiones propias, escritas para este chip como pruebas de concepto: sirven para probar el circuito y para enseñar a programarlo. No son copias ni productos oficiales, no tienen relación con los dueños de los juegos en que se inspiran y no hay fines de lucro. Los nombres son de sus dueños: si alguno pide que se retire un juego, se retira; basta con abrir un [issue](https://github.com/noescine/misiri-core/issues).
 
 ---
 
