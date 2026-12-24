@@ -1,14 +1,13 @@
 // Ventana: el editor, la consola y los botones. F5 compila el programa y lo simula en la PC: el
 // simulador corre en otro hilo y la ventana lo mira varias veces por segundo. La consola dice lo que
 // hace la aplicación (las líneas con ==, en color) y lo que imprime el programa simulado; lo que se
-// escribe bajo ella le llega por la UART, como en la placa. La pestaña Placa es el monitor del
-// puerto serie de la placa de verdad.
+// escribe bajo ella le llega por la UART, como en la placa. La pestaña Placa es el monitor de la
+// placa de verdad, por su UART o por su USB 2.0.
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.Drawing;
 using System.IO;
-using System.IO.Ports;
 using System.Linq;
 using System.Runtime.InteropServices;
 using System.Text;
@@ -58,9 +57,9 @@ class Ventana : Form
     readonly TextBox monitor = Texto();
     readonly TextBox enviar = Campo();
     TabPage pPlaca;
-    SerialPort serie;                                    // null: el monitor está desconectado
+    Canal serie;                                         // null: el monitor está desconectado
     volatile bool quemando;                              // Vivado está poniendo un circuito en la placa
-    volatile bool cargando;                              // Un programa va por la UART: el monitor no lee
+    volatile bool cargando;                              // Un programa va a la placa: el monitor no lee
     string carpetaBit;
 
     static TextBox Texto()
@@ -103,27 +102,34 @@ class Ventana : Form
         mPrograma.DropDownItems.Add(new ToolStripSeparator());
         quietos.Add(Opcion(mPrograma, "Elegir c&ompilador...", Keys.None, delegate { ElegirCompilador(); }));
 
-        quietos.Add(Opcion(mPlaca, "&Cargar el programa por la UART", Keys.F8, delegate { CargarPrograma(); }));
-        Opcion(mPlaca, "Cargar un .&hex por la UART...", Keys.None, delegate { CargarHex(); });
-        Opcion(mPlaca, "&Monitor serie", Keys.Control | Keys.M, delegate { pestanas.SelectedTab = pPlaca; enviar.Focus(); });
+        quietos.Add(Opcion(mPlaca, "&Cargar el programa en la placa", Keys.F8, delegate { CargarPrograma(); }));
+        Opcion(mPlaca, "Cargar un .&hex en la placa...", Keys.None, delegate { CargarHex(); });
+        Opcion(mPlaca, "&Monitor de la placa", Keys.Control | Keys.M, delegate { pestanas.SelectedTab = pPlaca; enviar.Focus(); });
         mPlaca.DropDownItems.Add(new ToolStripSeparator());
         Opcion(mPlaca, "Poner un circuito en la &FPGA (JTAG)...", Keys.None, delegate { Circuito(false); });
         Opcion(mPlaca, "&Grabar un circuito en la flash...", Keys.None, delegate { Circuito(true); });
         Opcion(mPlaca, "Elegir &Vivado...", Keys.None, delegate { ElegirVivado(); });
 
-        quietos.Add(Opcion(mRendimiento, "&Medir todo", Keys.None, delegate { Medir(); }));
+        quietos.Add(Opcion(mRendimiento, "Medir &todo", Keys.None, delegate { Medir(null); }));
         mRendimiento.DropDownItems.Add(new ToolStripSeparator());
-        // Las pruebas revisan el núcleo con COMPROBAR; los de rendimiento lo exigen; lo demás es para ver qué hace MISIRI
-        string[] pruebas = { "enteros", "flash", "flotantes", "funciones", "interrupciones", "mandelbrot", "memoria", "tiempos", "trampas" };
-        var mPruebas = new ToolStripMenuItem("&Pruebas del núcleo");
+        foreach (string g in Rendimiento.GRUPOS) { string grupo = g; quietos.Add(Opcion(mRendimiento, "Medir &" + g, Keys.None, delegate { Medir(grupo); })); }
+        // Los ejemplos, por lo que muestran; el que no está aquí queda suelto en el menú. Las pruebas revisan el núcleo con COMPROBAR
+        string[][] grupos = {
+            new[] { "&2D", "atrapa", "fractal", "gpu", "vida", "video" },
+            new[] { "&3D", "anillos", "laberinto", "raytracer" },
+            new[] { "&Cálculo", "matrices", "pi", "sha256" },
+            new[] { "&Pruebas del núcleo", "enteros", "flash", "flotantes", "funciones", "interrupciones", "mandelbrot", "memoria", "tiempos", "trampas" } };
+        var submenus = grupos.Select(g => new ToolStripMenuItem(g[0])).ToArray();
+        mEjemplos.DropDownItems.AddRange(submenus);
+        mEjemplos.DropDownItems.Add(new ToolStripSeparator());
         foreach (string n in Compilador.Ejemplos())
         {
-            string nombre = n, corto = Path.GetFileNameWithoutExtension(n);
-            quietos.Add(Opcion(pruebas.Contains(corto) ? mPruebas : Rendimiento.Es(corto) ? mRendimiento : mEjemplos, Path.GetFileName(n), Keys.None,
+            string nombre = n;
+            int g = Array.FindIndex(grupos, x => x.Skip(1).Contains(Path.GetFileNameWithoutExtension(nombre)));
+            quietos.Add(Opcion(g < 0 ? mEjemplos : submenus[g], Path.GetFileName(n), Keys.None,
                                delegate { Nuevo(Compilador.Recurso(nombre).Replace("\r", ""), nombre.EndsWith(".S")); }));
         }
         mEjemplos.DropDownItems.Add(new ToolStripSeparator());
-        mEjemplos.DropDownItems.Add(mPruebas);
         // Los programas del usuario, de su carpeta: no van dentro de MISIRI.exe ni al repositorio
         var mMios = new ToolStripMenuItem("&Mis programas");
         mMios.DropDownItems.Add("...");                  // Sin uno, el submenú no se abre
@@ -278,11 +284,11 @@ class Ventana : Form
     Control MonitorSerie()
     {
         var arriba = new FlowLayoutPanel { Dock = DockStyle.Top, AutoSize = true, WrapContents = false, Padding = new Padding(0, 0, 0, 4) };
-        arriba.Controls.Add(new Label { Text = "Puerto serie:", AutoSize = true, Margin = new Padding(0, 7, 4, 0) });
+        arriba.Controls.Add(new Label { Text = "Puerto:", AutoSize = true, Margin = new Padding(0, 7, 4, 0) });
         arriba.Controls.Add(puertos); arriba.Controls.Add(conectar);
         var alMomento = new CheckBox { Text = "Cada tecla al momento", AutoSize = true, Margin = new Padding(8, 5, 0, 0) };
         arriba.Controls.Add(alMomento);
-        arriba.Controls.Add(new Label { Text = "921600 8N1. Lo que escribas abajo se manda al dar Enter, o cada tecla, flechas incluidas, con la casilla (para juegos).",
+        arriba.Controls.Add(new Label { Text = "COM: la UART, a 921600 8N1; USB: el USB 2.0 de la placa. Lo que escribas abajo se manda al dar Enter, o cada tecla, flechas incluidas, con la casilla (para juegos).",
                                         AutoSize = true, ForeColor = Tema.Tenue, Margin = new Padding(8, 7, 0, 0) });
         puertos.DropDown += delegate { ListarPuertos(); };
         conectar.Click += delegate { if (serie == null) Conectar(); else Desconectar(); };
@@ -343,7 +349,7 @@ class Ventana : Form
         string nombre = puertos.SelectedItem as string;
         if (nombre == null) { Error(Placa.SIN_PUERTO); return false; }
         string error;
-        SerialPort s = Placa.Abrir(nombre, out error);
+        Canal s = Canal.Abrir(nombre, out error);
         if (s == null) { Error(error); return false; }
         s.DataReceived += delegate
         {
@@ -353,7 +359,7 @@ class Ventana : Form
             BeginInvoke((Action)(() => Mostrar(t)));
         };
         serie = s; conectar.Text = "Desconectar"; puertos.Enabled = false;
-        estado.Text = "Monitor serie en " + nombre;
+        estado.Text = "Monitor de la placa en " + nombre;
         return true;
     }
     void Desconectar()
@@ -396,8 +402,8 @@ class Ventana : Form
         pestanas.SelectedTab = pPlaca;
         // Siempre se vuelve a abrir: si el cable se desconectó y volvió, el puerto abierto ya no sirve
         Desconectar(); ListarPuertos();
-        if (!Conectar()) { Decir("No se cargó en la placa: no se abrió el puerto serie."); return; }
-        SerialPort s = serie;
+        if (!Conectar()) { Decir("No se cargó en la placa: no se abrió su puerto."); return; }
+        Canal s = serie;
         cargando = true; conectar.Enabled = false;
         Decir("En la placa, por " + s.PortName + ": esto no es una simulación. Lo que imprime sale en la pestaña Placa.");
         monitor.AppendText((monitor.TextLength > 0 ? "\r\n" : "") + "--- " + nombre + " ---\r\n");
@@ -626,7 +632,8 @@ class Ventana : Form
     }
     // ---------------------------------------------------------------- Rendimiento
     volatile string midiendo;                            // El programa que se está midiendo; null: no se mide
-    void Medir()                                         // Los programas de rendimiento, uno tras otro, con su .hex de siempre
+    int medidos;
+    void Medir(string grupo)                             // Los programas de rendimiento, uno tras otro, con su .hex de siempre; null: todos
     {
         if (hilo != null && hilo.IsAlive) return;
         Limpiar();
@@ -634,15 +641,18 @@ class Ventana : Form
         Decir("RENDIMIENTO en la PC, con los ciclos de la placa. En la pestaña Pantalla se ve lo que dibujan");
         Pintar("\n" + Rendimiento.TITULO + "\n", Tema.Texto);
         detener = false; midiendo = "";
+        string[][] programas = Rendimiento.De(grupo);
+        medidos = programas.Length;
         hilo = new Thread(delegate()
         {
-            int n = Rendimiento.Programas.Length;
-            for (int k = 0; k < n && !detener; k++)
+            string antes = null;
+            for (int k = 0; k < programas.Length && !detener; k++)
             {
-                string[] p = Rendimiento.Programas[k];
-                midiendo = p[0] + " (" + (k + 1) + " de " + n + ")";
-                Rendimiento.Medida r = Rendimiento.Medir(maquina, p, () => detener);
-                BeginInvoke((Action)(() => { Pintar(Rendimiento.Fila(r) + "\n", Tema.Texto); Pintar(Rendimiento.Dicho(r), Tema.Tenue); }));
+                midiendo = programas[k][0] + " (" + (k + 1) + " de " + programas.Length + ")";
+                Rendimiento.Medida r = Rendimiento.Medir(maquina, programas[k], () => detener);
+                string titulo = r.Grupo == antes ? "" : "\n" + r.Grupo + "\n";
+                antes = r.Grupo;
+                BeginInvoke((Action)(() => { Pintar(titulo, Tono("Listo")); Pintar(Rendimiento.Fila(r) + "\n", Tema.Texto); Pintar(Rendimiento.Dicho(r), Tema.Tenue); }));
             }
         }) { IsBackground = true, Priority = ThreadPriority.BelowNormal };
         Corriendo(true);
@@ -656,7 +666,7 @@ class Ventana : Form
         if (hilo.IsAlive) return;
         midiendo = null;
         Corriendo(false);
-        estado.Text = detener ? "Medición detenida" : "Listo: medidos los " + Rendimiento.Programas.Length + " programas";
+        estado.Text = detener ? "Medición detenida" : "Listo: medidos " + medidos + " programas";
         Decir(estado.Text + (detener ? "" : ". En la placa tardan algo más: allí cada carácter que mandan por la UART espera 590 ciclos"));
     }
     void MostrarPantalla()
@@ -703,18 +713,19 @@ class Editor : Panel
 {
     class Margen : Panel { public Margen() { DoubleBuffered = true; } }
 
-    [DllImport("user32.dll")] static extern IntPtr SendMessage(IntPtr h, int msg, IntPtr w, IntPtr l);
-    [DllImport("user32.dll")] static extern IntPtr SendMessage(IntPtr h, int msg, IntPtr w, ref Point l);
+    [DllImport("user32.dll")] static extern IntPtr SendMessage(IntPtr h, int msg, ref Point w, IntPtr l);
     [DllImport("user32.dll")] static extern IntPtr SendMessage(IntPtr h, int msg, IntPtr w, out IntPtr l);
-    const int WM_SETREDRAW = 11, EM_GETOLEINTERFACE = 0x43C, EM_GETSCROLLPOS = 0x4DD, EM_SETSCROLLPOS = 0x4DE;
+    const int EM_POSFROMCHAR = 0xD6, EM_GETOLEINTERFACE = 0x43C;
 
     public readonly RichTextBox Caja = new RichTextBox { Dock = DockStyle.Fill, BorderStyle = BorderStyle.None, AcceptsTab = true, WordWrap = false,
         DetectUrls = false, HideSelection = false, Font = new Font("Consolas", 11), BackColor = Tema.Fondo, ForeColor = Tema.Texto };
     readonly Margen margen = new Margen { Dock = DockStyle.Left, Width = 52, BackColor = Tema.Fondo };
     readonly System.Windows.Forms.Timer espera = new System.Windows.Forms.Timer { Interval = 350 };
     public bool Pintando;
+    bool pendiente;                                      // Ya se pidió colorear lo que se ve
     Regex reglas;
-    object documento;                                    // ITextDocument, para que Deshacer no cuente los colores
+    dynamic documento;                                   // ITextDocument: colorea sin mover el cursor
+    Match[] partes = new Match[0];                       // Lo que lleva color; null: ya se pintó
 
     static readonly Regex C = new Regex(@"(?<com>//.*|/\*[\s\S]*?\*/)|(?<tex>""(?:\\.|[^""\\\n])*""|'(?:\\.|[^'\\\n])*')|(?<pre>^[ \t]*#\w+)|" +
         @"(?<pal>\b(?:asm|break|case|char|const|continue|default|do|double|else|enum|extern|float|for|if|inline|int|long|return|short|signed|sizeof|static|struct|switch|typedef|union|unsigned|void|volatile|while|u8|u16|u32|u64|s8|s16|s32|s64)\b)|" +
@@ -727,9 +738,9 @@ class Editor : Panel
         Dock = DockStyle.Fill;
         Controls.Add(Caja); Controls.Add(margen);
         margen.Paint += Numeros;
-        Caja.VScroll += delegate { margen.Invalidate(); };
-        Caja.Resize += delegate { margen.Invalidate(); };
-        Caja.TextChanged += delegate { margen.Invalidate(); if (!Pintando) { espera.Stop(); espera.Start(); } };
+        Caja.VScroll += delegate { Moverse(); };
+        Caja.Resize += delegate { Moverse(); };
+        Caja.TextChanged += delegate { margen.Invalidate(); if (!Pintando) { partes = new Match[0]; espera.Stop(); espera.Start(); } };
         espera.Tick += delegate { espera.Stop(); Colorear(); };
         Caja.KeyDown += Teclas;
         Caja.HandleCreated += delegate
@@ -780,35 +791,49 @@ class Editor : Panel
         }
     }
 
-    void Deshacer(int valor)
+    // Busca las partes con color en todo el texto, pero solo pinta las que se ven: cada una tarda 0.1 ms, y un
+    // programa largo tiene miles. Las demás se pintan al llegar a ellas
+    public void Colorear()
     {
-        if (documento == null) return;
-        try { documento.GetType().InvokeMember("Undo", System.Reflection.BindingFlags.InvokeMethod, null, documento, new object[] { valor }); }
-        catch (COMException) { documento = null; }
-        catch (System.Reflection.TargetInvocationException) { documento = null; }
+        if (reglas == null || Caja.Handle == IntPtr.Zero || documento == null) return;    // Pedir Handle crea el control, y con él documento
+        partes = reglas.Matches(Caja.Text).Cast<Match>().ToArray();
+        Pintar(delegate { documento.Range(0, Caja.TextLength).Font.ForeColor = ColorTranslator.ToWin32(Tema.Texto); });
+        ColorearVista();
     }
-
-    void Colorear()
+    void Moverse()                                       // Se ven otros renglones
     {
-        if (reglas == null || Caja.TextLength > 200000) return;
-        Pintando = true;
-        int ini = Caja.SelectionStart, largo = Caja.SelectionLength;
-        Point lugar = Point.Empty;
-        SendMessage(Caja.Handle, EM_GETSCROLLPOS, IntPtr.Zero, ref lugar);
-        SendMessage(Caja.Handle, WM_SETREDRAW, IntPtr.Zero, IntPtr.Zero);
-        Deshacer(-9999995);                              // tomSuspend
-        Caja.SelectAll(); Caja.SelectionColor = Tema.Texto;
-        foreach (Match m in reglas.Matches(Caja.Text))
+        margen.Invalidate();
+        if (pendiente || !Caja.IsHandleCreated) return;
+        pendiente = true;                                // Después, no aquí: Caja todavía se está moviendo y colorear la rompe
+        Caja.BeginInvoke((Action)(() => { pendiente = false; ColorearVista(); }));
+    }
+    void ColorearVista()
+    {
+        if (partes.Length == 0) return;
+        int desde = Caja.GetFirstCharIndexFromLine(Caja.GetLineFromCharIndex(Caja.GetCharIndexFromPosition(new Point(0, 2))));
+        int hasta = Caja.GetFirstCharIndexFromLine(Caja.GetLineFromCharIndex(Caja.GetCharIndexFromPosition(new Point(0, Caja.Height))) + 1);
+        if (hasta < 0) hasta = int.MaxValue;             // El último renglón se ve
+        Pintar(delegate
         {
-            Caja.Select(m.Index, m.Length);
-            Caja.SelectionColor = m.Groups["com"].Success ? Color.FromArgb(106, 153, 85) : m.Groups["tex"].Success ? Color.FromArgb(206, 145, 120) :
-                m.Groups["pal"].Success ? Color.FromArgb(86, 156, 214) : m.Groups["pre"].Success ? Color.FromArgb(197, 134, 192) : Color.FromArgb(181, 206, 168);
-        }
-        Caja.Select(ini, largo);
-        Deshacer(-9999994);                              // tomResume
-        SendMessage(Caja.Handle, EM_SETSCROLLPOS, IntPtr.Zero, ref lugar);
-        SendMessage(Caja.Handle, WM_SETREDRAW, new IntPtr(1), IntPtr.Zero);
-        Caja.Invalidate();
+            for (int k = 0; k < partes.Length; k++)
+            {
+                Match m = partes[k];
+                if (m == null || m.Index >= hasta || m.Index + m.Length <= desde) continue;
+                documento.Range(m.Index, m.Index + m.Length).Font.ForeColor = ColorTranslator.ToWin32(
+                    m.Groups["com"].Success ? Color.FromArgb(106, 153, 85) : m.Groups["tex"].Success ? Color.FromArgb(206, 145, 120) :
+                    m.Groups["pal"].Success ? Color.FromArgb(86, 156, 214) : m.Groups["pre"].Success ? Color.FromArgb(197, 134, 192) : Color.FromArgb(181, 206, 168));
+                partes[k] = null;                        // Ya está
+            }
+        });
+    }
+    void Pintar(Action colores)                          // Deshacer no cuenta los colores, y el programa no cambió
+    {
+        bool fija = Caja.ReadOnly;                       // Mientras se simula: así tampoco dejaría cambiar los colores
+        Pintando = true; Caja.ReadOnly = false;
+        documento.Undo(-9999995);                        // tomSuspend
+        colores();
+        documento.Undo(-9999994);                        // tomResume
+        Caja.ReadOnly = fija;
         Pintando = false;
     }
 
@@ -820,7 +845,9 @@ class Editor : Panel
         {
             int c = Caja.GetFirstCharIndexFromLine(k);
             if (c < 0) break;
-            int y = Caja.GetPositionFromCharIndex(c).Y;
+            Point lugar = Point.Empty;                   // Caja.GetPositionFromCharIndex copia todo el texto cada vez
+            SendMessage(Caja.Handle, EM_POSFROMCHAR, ref lugar, new IntPtr(c));
+            int y = lugar.Y;
             if (y > Caja.Height) break;
             TextRenderer.DrawText(e.Graphics, (k + 1).ToString(), Caja.Font, new Rectangle(0, y, margen.Width - 8, Caja.Font.Height + 2),
                                   Tema.Tenue, TextFormatFlags.Right | TextFormatFlags.NoPadding);

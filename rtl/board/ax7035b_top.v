@@ -1,8 +1,8 @@
 `timescale 1ns / 1ps
 // -----------------------------------------------------------------------------
 // ax7035b_top: misiri_soc en la placa Alinx AX7035B. Lo conecta con el oscilador de 50 MHz, el botón
-// de reset, los cuatro LEDs, el display de siete segmentos, la UART (por el chip USB de la placa)
-// y una flash SPI externa para los programas, en el conector J10.
+// de reset, los cuatro LEDs, el display de siete segmentos, la UART (por el chip USB de la placa),
+// el USB 2.0 (su FT232H) y una flash SPI externa para los programas, en el conector J10.
 //
 // - La flash N25Q128 de la placa es solo de la configuración de la FPGA: el diseño no la usa y la
 //   deja sin seleccionar (qspi_cs_n en 1).
@@ -15,6 +15,12 @@
 //   ocupada; 0x2000_0018 dice si está ocupada (bit 0) y si hay bytes en su cola de 16 (bit 1);
 //   leer 0x2000_001C da el más viejo y lo saca. Ocupada en 1 hace que la simulación, donde esa
 //   dirección da 0, nunca espere.
+// - El USB 2.0, por el FT232H en FIFO 245 asíncrono (usb), se usa como la UART: 0x2000_003C (SALIDA)
+//   escoge por dónde sale CONSOLA: bit 0 la UART, bit 1 el USB. Cada programa empieza con el canal
+//   por el que se cargó, también después del botón de reset; al encender, la UART. El bit 0 de
+//   0x2000_0018 ve solo los escogidos, su bit 1 dice si hay bytes de cualquiera de los dos, y
+//   0x2000_001C da primero los de la UART. Con uno solo escogido, el otro repite cada AVISO ciclos
+//   (2.5 s) "MISIRI: consola por USB" o "por UART", para quien lo esté viendo.
 // - HDMI1 da 1920×1080 a 30 Hz con una terminal de texto (pantalla y hdmi). CONSOLA también escribe en
 //   ella, y el bit 0 de 0x2000_0018 está en 1 si la UART o la pantalla están ocupadas: quien espera
 //   a la UART espera a las dos. 0x2000_0020 (PANTALLA) escribe solo en la pantalla; leído, su bit 0
@@ -33,16 +39,23 @@
 //   escoge la imagen que se ve, de 0 a 31, cada una de 4 MiB; leído da la que se ve. De
 //   0x2000_0400 a 0x2000_07FC, con palabras completas, los 256 colores de la paleta (0x00RRGGBB);
 //   leídos dan 0.
+// - gpu dibuja en esa imagen sin el núcleo: de 0x2000_1004 a 0x2000_1068 están sus registros (ver
+//   gpu), que se escriben con palabras completas y entran a una cola; con la cola llena, el núcleo
+//   espera. Leído, de 0x2000_1000 (GPU_ESTADO) a 0x2000_107C da lo mismo: en el bit 0, si queda
+//   algo por hacer, y en 14:8, los lugares libres de la cola. Su aviso es la interrupción 1. Con
+//   CON_GPU en 0 no está, y todo eso da 0.
 // - La DDR3 la maneja la MIG de Xilinx (el IP ddr3, que genera build.tcl desde ddr3.prj) a 400 MHz,
 //   con 200 MHz de un PLL: su lado de usuario va a 100 MHz.
-// - El cargador escucha la UART: con la marca A5 5A C3 3C detiene el núcleo, recibe un programa,
-//   lo escribe en imem y lo arranca (protocolo en cargador.v). Mientras carga, la UART es suya y
-//   los LEDs y el display se apagan.
+// - El cargador escucha la UART y el USB: con la marca A5 5A C3 3C por uno de los dos detiene el
+//   núcleo, recibe un programa por ese, lo escribe en imem y lo arranca (protocolo en cargador.v).
+//   Mientras carga, la UART y el USB son suyos y los LEDs y el display se apagan.
 //   Las demás direcciones del bus contestan 0 y no guardan nada.
 // -----------------------------------------------------------------------------
 module ax7035b_top #(
     parameter IMEM_FILE = "",
-    parameter SILENCIO  = 27000000           // Medio segundo sin bytes a media carga: el cargador la deja
+    parameter SILENCIO  = 27000000,          // Medio segundo sin bytes a media carga: el cargador la deja
+    parameter AVISO     = 134217728,         // 2.5 s entre avisos de por dónde va la consola
+    parameter CON_GPU   = 1                  // 0: sin gpu; grafico va directo a la MIG
 )(
     input  wire       clk_50m,
     input  wire       rst_n,              // Botón RESET: 0 mientras está apretado
@@ -51,6 +64,14 @@ module ax7035b_top #(
     output wire [5:0] sel_n,              // Dígito del display, sel_n[0] el de la derecha: 0 lo prende
     input  wire       uart_rx,            // Lo que manda la PC
     output wire       uart_tx,            // Lo que recibe la PC
+
+    inout  wire [7:0] usb_d,              // USB 2.0: el FT232H, en FIFO 245 asíncrono
+    input  wire       usb_rxf_n,
+    input  wire       usb_txe_n,
+    output wire       usb_rd_n,
+    output wire       usb_wr_n,
+    output wire       usb_siwu_n,
+    output wire       usb_oe_n,           // Solo sirve en el modo síncrono: siempre en 1
 
     output wire       flash_cs_n,         // Flash externa del programa (J10)
     output wire       flash_sck,
@@ -81,6 +102,7 @@ module ax7035b_top #(
     output wire [0:0]  ddr3_odt
 );
     assign qspi_cs_n   = 1'b1;
+    assign usb_oe_n    = 1'b1;
     assign hdmi_out_en = 1'b1;
 
     // ---- El reloj del núcleo: 50 MHz × 27 = 1,350 MHz en el MMCM, entre 25 da 54 MHz. Hasta que el
@@ -223,9 +245,11 @@ module ax7035b_top #(
     wire        en_escala   = x_req & (x_addr == 26'd10);
     wire        en_pagina   = x_req & (x_addr == 26'd11);
     wire        en_modo     = x_req & (x_addr == 26'd14);
+    wire        en_salida   = x_req & (x_addr == 26'd15);
     wire        en_color    = x_req & (x_addr[27:10] == 18'd1);     // 0x2000_0400 a 0x2000_07FC
     wire        en_imagen   = x_req & x_addr[27];                   // 0x2800_0000 en adelante
     wire        a_imagen    = en_imagen & (x_we != 4'd0);
+    wire        en_gpu      = x_req & (x_addr[27:7] == 21'h20);     // 0x2000_1000 a 0x2000_107C
     wire        g_lleno, g_lista;
     wire [3:0]  g_escala;
     wire [4:0]  g_mostrada;
@@ -233,7 +257,9 @@ module ax7035b_top #(
     wire [15:0] cursor;
     wire        ocupada, recibido, llego;
     wire [7:0]  dato_rx, ultimo;
-    wire        cargando, carga_we, c_enviar;
+    wire        u_ocupada, u_recibido, u_llego;
+    wire [7:0]  u_dato, u_ultimo;
+    wire        cargando, carga_we, c_enviar, c_usb;
     wire [12:0] carga_indice;                // imem: 8,192 palabras
     wire [31:0] carga_dato;
     wire [7:0]  c_dato;
@@ -251,6 +277,40 @@ module ax7035b_top #(
         modo_visto <= {modo_visto[0], modo_activo};
     end
     assign led_n = ~leds;
+
+    reg [1:0] salida;                        // SALIDA: bit 0 la UART, bit 1 el USB
+    always @(posedge clk) begin
+        if (!corre || !rst_n) salida <= {c_usb, ~c_usb};   // Por donde se cargó el programa
+        else if (en_salida & x_we[0]) salida <= x_wdata[1:0];
+    end
+
+    // ---- El aviso, por el que no se escogió: a_pos es la letra que va, de 0 a 24 o 25
+    reg [$clog2(AVISO)-1:0] t_aviso;
+    reg        avisando, a_usb;              // a_usb: el aviso va por el USB (la consola, por la UART)
+    reg  [4:0] a_pos;
+    wire [8*26-1:0] a_texto = a_usb ? {"MISIRI: consola por UART", 8'h0D, 8'h0A}
+                                    : {"MISIRI: consola por USB", 8'h0D, 8'h0A, 8'h00};
+    wire [7:0] a_letra = a_texto[8 * (25 - a_pos) +: 8];
+    wire       a_libre = a_usb ? ~salida[1] : ~salida[0];   // Si el programa lo escoge, el aviso se calla
+    wire       a_manda = corre & avisando & a_libre & ~(a_usb ? u_ocupada : ocupada);
+    always @(posedge clk) begin
+        if (!corre || !rst_n) begin
+            t_aviso  <= 0;
+            avisando <= 1'b0;
+            a_usb    <= 1'b0;
+            a_pos    <= 5'd0;
+        end else begin
+            t_aviso <= (t_aviso == AVISO - 1) ? 0 : t_aviso + 1'b1;
+            if (!avisando) begin
+                if (t_aviso == AVISO - 1 && salida[0] != salida[1]) begin
+                    avisando <= 1'b1;
+                    a_usb    <= salida[0];
+                    a_pos    <= 5'd0;
+                end
+            end else if (!a_libre || (a_manda && a_pos == (a_usb ? 5'd25 : 5'd24))) avisando <= 1'b0;
+            else if (a_manda) a_pos <= a_pos + 5'd1;
+        end
+    end
 
     siete_segmentos u_display (
         .clk      (clk),
@@ -280,6 +340,67 @@ module ax7035b_top #(
         .letra        (letra)
     );
 
+    // La imagen va a la DDR3 por gpu, que mete lo que dibuja cuando grafico no pide nada
+    wire [27:0]  g_addr;
+    wire [2:0]   g_cmd;
+    wire         g_en, g_rdy, g_wdf_end, g_wdf_wren, g_wdf_rdy, g_rd_valid;
+    wire [127:0] g_wdf_data;
+    wire [15:0]  g_wdf_mask;
+    wire         gpu_llena, gpu_ocupada, gpu_irq;
+    wire [6:0]   gpu_libres;
+    wire [6:0]   irq_ack;
+    generate if (CON_GPU) begin : con_gpu
+        gpu u_gpu (
+            .clk          (clk),
+            .rst_n        (rst_n & corre),
+            .escribir     (en_gpu & (x_we == 4'b1111)),
+            .cual         (x_addr[6:2]),
+            .dato         (x_wdata),
+            .llena        (gpu_llena),
+            .ocupada      (gpu_ocupada),
+            .libres       (gpu_libres),
+            .irq          (gpu_irq),
+            .ack          (irq_ack[0]),
+            .ui_clk       (ui_clk),
+            .ui_rst_n     (~ui_clk_sync_rst),
+            .g_addr       (g_addr),
+            .g_cmd        (g_cmd),
+            .g_en         (g_en),
+            .g_rdy        (g_rdy),
+            .g_wdf_data   (g_wdf_data),
+            .g_wdf_mask   (g_wdf_mask),
+            .g_wdf_wren   (g_wdf_wren),
+            .g_wdf_rdy    (g_wdf_rdy),
+            .g_rd_data_valid (g_rd_valid),
+            .app_addr     (app_addr),
+            .app_cmd      (app_cmd),
+            .app_en       (app_en),
+            .app_rdy      (app_rdy),
+            .app_wdf_data (app_wdf_data),
+            .app_wdf_end  (app_wdf_end),
+            .app_wdf_mask (app_wdf_mask),
+            .app_wdf_wren (app_wdf_wren),
+            .app_wdf_rdy  (app_wdf_rdy),
+            .app_rd_data  (app_rd_data),
+            .app_rd_data_valid (app_rd_data_valid)
+        );
+    end else begin : sin_gpu
+        assign app_addr     = g_addr;
+        assign app_cmd      = g_cmd;
+        assign app_en       = g_en;
+        assign g_rdy        = app_rdy;
+        assign app_wdf_data = g_wdf_data;
+        assign app_wdf_end  = g_wdf_end;
+        assign app_wdf_mask = g_wdf_mask;
+        assign app_wdf_wren = g_wdf_wren;
+        assign g_wdf_rdy    = app_wdf_rdy;
+        assign g_rd_valid   = app_rd_data_valid;
+        assign gpu_llena    = 1'b0;
+        assign gpu_ocupada  = 1'b0;
+        assign gpu_libres   = 7'd0;
+        assign gpu_irq      = 1'b0;
+    end endgenerate
+
     grafico u_grafico (
         .clk          (clk),
         .rst_n        (rst_n & corre),
@@ -298,17 +419,17 @@ module ax7035b_top #(
         .ui_clk       (ui_clk),
         .ui_rst_n     (~ui_clk_sync_rst),
         .calibrada    (calibrada),
-        .app_addr     (app_addr),
-        .app_cmd      (app_cmd),
-        .app_en       (app_en),
-        .app_rdy      (app_rdy),
-        .app_wdf_data (app_wdf_data),
-        .app_wdf_end  (app_wdf_end),
-        .app_wdf_mask (app_wdf_mask),
-        .app_wdf_wren (app_wdf_wren),
-        .app_wdf_rdy  (app_wdf_rdy),
+        .app_addr     (g_addr),
+        .app_cmd      (g_cmd),
+        .app_en       (g_en),
+        .app_rdy      (g_rdy),
+        .app_wdf_data (g_wdf_data),
+        .app_wdf_end  (g_wdf_end),
+        .app_wdf_mask (g_wdf_mask),
+        .app_wdf_wren (g_wdf_wren),
+        .app_wdf_rdy  (g_wdf_rdy),
         .app_rd_data  (app_rd_data),
-        .app_rd_data_valid (app_rd_data_valid),
+        .app_rd_data_valid (g_rd_valid),
         .clk_pixel    (clk_pixel),
         .rst_pixel_n  (video_listo[1]),
         .modo         (modo_activo),
@@ -322,8 +443,8 @@ module ax7035b_top #(
         .rst_n    (rst_n & encendido),
         .rx       (uart_rx),
         .tx       (uart_tx),
-        .enviar   (cargando ? c_enviar & ~callado : en_consola & x_we[0]),
-        .dato_tx  (cargando ? c_dato : x_wdata[7:0]),
+        .enviar   (cargando ? c_enviar & ~callado & ~c_usb : (en_consola & x_we[0] & salida[0]) | (a_manda & ~a_usb)),
+        .dato_tx  (cargando ? c_dato : salida[0] ? x_wdata[7:0] : a_letra),
         .ocupada  (ocupada),
         .leido    ((en_dato & (x_we == 4'd0)) | cargando),   // Los bytes de una carga son del cargador, no del programa
         .dato_rx  (dato_rx),
@@ -332,12 +453,34 @@ module ax7035b_top #(
         .ultimo   (ultimo)
     );
 
+    usb u_usb (
+        .clk      (clk),
+        .rst_n    (rst_n & encendido),
+        .enviar   (cargando ? c_enviar & ~callado & c_usb : (en_consola & x_we[0] & salida[1]) | (a_manda & a_usb)),
+        .dato_tx  (cargando ? c_dato : salida[1] ? x_wdata[7:0] : a_letra),
+        .ocupada  (u_ocupada),
+        .leido    ((en_dato & (x_we == 4'd0) & ~recibido) | cargando),   // La UART va primero
+        .dato_rx  (u_dato),
+        .recibido (u_recibido),
+        .llego    (u_llego),
+        .ultimo   (u_ultimo),
+        .d        (usb_d),
+        .rxf_n    (usb_rxf_n),
+        .txe_n    (usb_txe_n),
+        .rd_n     (usb_rd_n),
+        .wr_n     (usb_wr_n),
+        .siwu_n   (usb_siwu_n)
+    );
+
     cargador #(.SILENCIO(SILENCIO)) u_cargador (
         .clk          (clk),
         .rst_n        (rst_n & encendido),
         .llego        (listo ? llego : a_llego),
         .byte_rx      (listo ? ultimo : a_dato),
-        .ocupada      (ocupada & ~callado),
+        .llego_usb    (listo & u_llego),
+        .byte_usb     (u_ultimo),
+        .usb          (c_usb),
+        .ocupada      ((c_usb ? u_ocupada : ocupada) & ~callado),
         .enviar       (c_enviar),
         .dato_tx      (c_dato),
         .cargando     (cargando),
@@ -353,16 +496,16 @@ module ax7035b_top #(
         .carga_we     (carga_we),
         .carga_indice (carga_indice),
         .carga_dato   (carga_dato),
-        .irq_vect    (7'd0),
-        .irq_ack     (),
+        .irq_vect    ({6'd0, gpu_irq}),
+        .irq_ack     (irq_ack),
         .x_addr      (x_addr),
         .x_wdata     (x_wdata),
         .x_we        (x_we),
         .x_req       (x_req),
         .x_rdata     (en_leds    ? {28'd0, leds}
                     : en_display ? {2'd0, display}
-                    : en_estado  ? {30'd0, recibido, ocupada | p_ocupada}
-                    : en_dato    ? {24'd0, dato_rx}
+                    : en_estado  ? {30'd0, recibido | u_recibido, (salida[0] & ocupada) | (salida[1] & u_ocupada) | p_ocupada}
+                    : en_dato    ? {24'd0, recibido ? dato_rx : u_dato}
                     : en_pantalla ? {31'd0, p_ocupada}
                     : en_cursor  ? {16'd0, cursor}
                     : en_formato ? formato
@@ -370,8 +513,10 @@ module ax7035b_top #(
                     : en_escala  ? {23'd0, g_lista, 4'd0, g_escala}
                     : en_pagina  ? {27'd0, g_mostrada}
                     : en_modo    ? {31'd0, modo_visto[1]}
+                    : en_salida  ? {30'd0, salida}
+                    : en_gpu     ? {17'd0, gpu_libres, 7'd0, gpu_ocupada}
                     : 32'd0),
-        .x_ready     (~(a_imagen & g_lleno)),
+        .x_ready     (~((a_imagen & g_lleno) | (en_gpu & (x_we != 4'd0) & gpu_llena))),
         .flash_sck   (s_sck),
         .flash_cs_n  (s_cs_n),
         .flash_mosi  (s_mosi),

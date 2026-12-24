@@ -21,8 +21,9 @@ typedef long long          s64;
 #define AZAR    (*(volatile u32 *)0x2000000C)   // Leer: un número al azar
 #define LEDS    (*(volatile u32 *)0x20000010)   // En la placa AX7035B: bit k en 1 prende el LED k+1
 #define DISPLAY (*(volatile u32 *)0x20000014)   // En la placa: seis dígitos hex (bits 23:0) y sus puntos (29:24)
-#define UART_ESTADO (*(volatile u32 *)0x20000018) // En la placa: bit 0, la UART o la terminal ocupadas; bit 1, hay bytes por leer
-#define UART_DATO   (*(volatile u32 *)0x2000001C) // En la placa: leer saca el más viejo de una cola de 16
+#define UART_ESTADO (*(volatile u32 *)0x20000018) // En la placa: bit 0, la terminal o la salida escogida ocupadas; bit 1, hay bytes por leer
+#define UART_DATO   (*(volatile u32 *)0x2000001C) // En la placa: leer saca el más viejo de una cola de 16 (primero la de la UART, luego la del USB)
+#define SALIDA      (*(volatile u32 *)0x2000003C) // En la placa: por dónde sale CONSOLA. Bit 0, la UART; bit 1, el USB 2.0. Al empezar, por donde se cargó el programa
 
 // ---- HDMI1 en la placa: 1920x1080 a 30 Hz o 1280x720 a 60. Atrás, una imagen en la DDR3; encima, la terminal de texto
 #define VIDEO_MODO       (*(volatile u32 *)0x20000038) // 0: 1920x1080 a 30 Hz; 1: 1280x720 a 60, con sw. Leído, el que ya se ve
@@ -41,6 +42,56 @@ void grafico_esperar(void);                           // Hasta que la DDR3 esté
 void grafico_ver(u32 pagina, u32 escala);             // Escoge la imagen y espera a que se vea
 void video_modo(u32 modo);                            // 0 o 1 (VIDEO_MODO), y espera a que se vea
 void grafico_renglon(u32 pagina, u32 y, const u8 *puntos, u32 n); // n puntos (múltiplo de 4) desde x = 0
+
+// ---- gpu, en la placa: dibuja en las imágenes de la DDR3 sin el núcleo. Las órdenes entran a una cola
+// de 64 y se hacen en orden; con la cola llena, el núcleo espera. Se escriben con sw. Un lugar es GPU_LUGAR
+#define GPU_ESTADO  (*(volatile u32 *)0x20001000)     // Bit 0: queda algo por hacer; 14:8: lugares libres en la cola
+#define GPU_DESTINO (*(volatile u32 *)0x20001004)     // Lugar de la esquina de arriba a la izquierda
+#define GPU_ORIGEN  (*(volatile u32 *)0x20001008)     // Lo mismo, de lo que se copia
+#define GPU_TAMANO  (*(volatile u32 *)0x2000100C)     // ancho | alto << 16, en puntos, hasta 4095
+#define GPU_LLENAR  (*(volatile u32 *)0x20001010)     // Llena el rectángulo con este color
+#define GPU_COPIAR  (*(volatile u32 *)0x20001014)     // Copia, con las opciones de abajo; no debe encimarse con el origen
+#define GPU_AVISO   (*(volatile u32 *)0x20001018)     // Interrupción 1 cuando termine todo lo anterior
+#define GPU_CARGAR  (*(volatile u32 *)0x2000101C)     // Copia el rectángulo del origen a la memoria de gpu, desde este byte
+#define GPU_U       (*(volatile u32 *)0x20001020)     // Punto de la textura donde empieza un tramo, en 16.16: da la vuelta en la orilla
+#define GPU_V       (*(volatile u32 *)0x20001024)
+#define GPU_DU      (*(volatile u32 *)0x20001028)     // Lo que avanza por cada punto, en 16.16, o por cada f en perspectiva
+#define GPU_DV      (*(volatile u32 *)0x2000102C)
+#define GPU_DL      (*(volatile u32 *)0x20001030)     // Lo que cambia el nivel de luz, en 16.16 con signo
+#define GPU_TRAMO   (*(volatile u32 *)0x20001034)     // Pinta tantos puntos como el ancho, con las opciones de abajo
+// Medio triángulo: usa también U, V, DU, DV y DL. gpu_triangulo los llena; al terminar quedan listos para la otra mitad
+#define GPU_L         (*(volatile u32 *)0x20001038)   // Nivel de luz en el primer renglón, en 16.16 con signo
+#define GPU_DLY       (*(volatile u32 *)0x2000103C)   // Lo que cambia por renglón la luz
+#define GPU_XI        (*(volatile u32 *)0x20001040)   // Lado izquierdo, en 16.16 desde el destino, nunca negativo: el primer punto
+#define GPU_DXI       (*(volatile u32 *)0x20001044)   // Lo que cambia por renglón
+#define GPU_XD        (*(volatile u32 *)0x20001048)   // Lado derecho: el primer punto que ya no se pinta
+#define GPU_DXD       (*(volatile u32 *)0x2000104C)
+#define GPU_DUY       (*(volatile u32 *)0x20001050)   // Lo que cambian por renglón u y v
+#define GPU_DVY       (*(volatile u32 *)0x20001054)
+#define GPU_Z         (*(volatile u32 *)0x20001058)   // Z en 16.16: de 0 a 65535, menor es más cerca
+#define GPU_DZ        (*(volatile u32 *)0x2000105C)   // Por punto
+#define GPU_DZY       (*(volatile u32 *)0x20001060)   // Por renglón
+#define GPU_IMAGEN_Z  (*(volatile u32 *)0x20001064)   // La imagen, de 0 a 31, que guarda la Z: 2 bytes por punto; se borra llenándola con 255
+#define GPU_TRIANGULO (*(volatile u32 *)0x20001068)   // Pinta tantos renglones como el alto: medio triángulo
+#define GPU_LUGAR(p, x, y)  ((p) * 0x400000 + (y) * 2048 + (x))   // El punto (x, y) de la imagen p
+#define GPU_TRANSPARENTE(c) (0x100 | (c))             // Opciones de copiar: el color c del origen no se pinta
+#define GPU_ESPEJO_X        0x200                     // De izquierda a derecha
+#define GPU_ESPEJO_Y        0x400                     // De arriba a abajo
+#define GPU_ESCALA(n)       ((n) << 12)               // Cada punto del origen, de n x n, de 1 a 15
+#define GPU_ABAJO           0x200                     // Opciones de un tramo, además de GPU_TRANSPARENTE: hacia abajo, no a la derecha
+#define GPU_PERSPECTIVA(d)  (0x400 | (d) << 23)       // f = 65536 / d; d, de 1 a 511, sube de uno en uno: un piso, desde el horizonte
+#define GPU_D_BAJA          0x800                     // d baja: un techo, hacia el horizonte
+#define GPU_TEXTURA(n, lado) ((n) << 12 | (lado) >> 5 << 17)      // Empieza en el byte n * 256, múltiplo de su tamaño; lado: 16, 32 o 64
+#define GPU_LUZ(l)          (((l) & 15) << 19)        // Nivel de luz donde empieza, de -8 a 7; se recorta de 0 a 7
+#define GPU_LUCES           8192                      // Para GPU_CARGAR: las texturas, del byte 0 al 8191; desde aquí, 8 niveles de 256 colores
+#define GPU_CON_Z           (1 << 19)                 // Opción de un triángulo, además de GPU_TEXTURA y GPU_TRANSPARENTE: solo lo que no tape otro
+typedef struct { float x, y, z, u, v, luz; } gpu_vertice;  // x, y: puntos de la imagen; z: de 0 a 32767; u, v: puntos de la textura; luz: de 0 a 7
+void gpu_cargar(u32 origen, u32 interno, u32 ancho, u32 alto);
+// El triángulo a, b, c, si va en el sentido del reloj (si no, está de espaldas). Tiene que caber en la imagen
+void gpu_triangulo(u32 imagen, const gpu_vertice *a, const gpu_vertice *b, const gpu_vertice *c, u32 opciones);
+void gpu_llenar(u32 destino, u32 ancho, u32 alto, u32 color);
+void gpu_copiar(u32 origen, u32 destino, u32 ancho, u32 alto, u32 opciones);  // El tamaño es el del origen
+void gpu_esperar(void);                               // Hasta que no quede nada: antes de escribir encima de lo que dibuja
 
 // ---- Temporizador: una interrupción en la línea 0 cada PERIODO ciclos; 0 lo detiene
 #define TIMER_PERIODO (*(volatile u32 *)0x40000000)
@@ -66,10 +117,10 @@ void flash_grabar(u32 dir, const void *datos, u32 n); // n bytes, ya borrados, d
 void fin(u32 resultado) __attribute__((noreturn));
 #define COMPROBAR(bien) do { if (!(bien)) fin(__LINE__); } while (0)
 
-void imprimir_car(char c);                            // En la placa, espera a que la UART y la pantalla estén libres
+void imprimir_car(char c);                            // En la placa, espera a que la pantalla y la salida escogida estén libres
 void pantalla_car(char c);                            // Solo en la terminal de HDMI1, sin esperar a la UART
 void pantalla_cursor(u32 fila, u32 columna);
-char leer_car(void);                                  // Espera a que llegue un byte por la UART
+char leer_car(void);                                  // Espera a que llegue un byte por la UART o por el USB
 void imprimir(const char *texto);
 void imprimir_num(u32 n);
 void imprimir_hex(u32 n);

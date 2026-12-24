@@ -35,6 +35,73 @@ void grafico_renglon(u32 pagina, u32 y, const u8 *puntos, u32 n) {
     for (u32 k = 0; k < n / 4; k++) d[k] = s[k];
 }
 
+void gpu_llenar(u32 destino, u32 ancho, u32 alto, u32 color) {
+    GPU_DESTINO = destino;
+    GPU_TAMANO  = ancho | alto << 16;
+    GPU_LLENAR  = color;
+}
+
+void gpu_copiar(u32 origen, u32 destino, u32 ancho, u32 alto, u32 opciones) {
+    GPU_ORIGEN  = origen;
+    GPU_DESTINO = destino;
+    GPU_TAMANO  = ancho | alto << 16;
+    GPU_COPIAR  = opciones;
+}
+
+void gpu_cargar(u32 origen, u32 interno, u32 ancho, u32 alto) {
+    GPU_ORIGEN = origen;
+    GPU_TAMANO = ancho | alto << 16;
+    GPU_CARGAR = interno;
+}
+
+static s32 fijo(float x) { return (s32)(x * 65536.0f); }
+
+void gpu_triangulo(u32 imagen, const gpu_vertice *a, const gpu_vertice *b, const gpu_vertice *c, u32 opciones) {
+    if ((b->x - a->x) * (c->y - a->y) <= (c->x - a->x) * (b->y - a->y)) return;
+    const gpu_vertice *t;
+    if (b->y < a->y) { t = a; a = b; b = t; }                 // De arriba a abajo
+    if (c->y < b->y) { t = b; b = c; c = t; }
+    if (b->y < a->y) { t = a; a = b; b = t; }
+    // El punto (x, y) cubre el centro (x + 0.5, y + 0.5): el primer renglón y el que ya no
+    s32 y0 = (s32)(a->y + 0.5f), y1 = (s32)(b->y + 0.5f), y2 = (s32)(c->y + 0.5f);
+    if (y0 == y2) return;
+    float xb = b->x - a->x, yb = b->y - a->y, xc = c->x - a->x, yc = c->y - a->y;
+    float area = xb * yc - xc * yb, inv = 1.0f / area;
+    float menor = a->x < b->x ? a->x : b->x;
+    s32 x0 = (s32)(c->x < menor ? c->x : menor);
+    float fx = (float)x0 + 0.5f - a->x, fy = (float)y0 + 0.5f - a->y, base = (float)x0 - 0.5f;
+#define PLANO(campo, V0, DX, DY) do { \
+        float p_ = b->campo - a->campo, q_ = c->campo - a->campo, gx_ = (p_ * yc - q_ * yb) * inv, gy_ = (q_ * xb - p_ * xc) * inv; \
+        V0 = fijo(a->campo + gx_ * fx + gy_ * fy); DX = fijo(gx_); DY = fijo(gy_); } while (0)
+    PLANO(u, GPU_U, GPU_DU, GPU_DUY);
+    PLANO(v, GPU_V, GPU_DV, GPU_DVY);
+    PLANO(luz, GPU_L, GPU_DL, GPU_DLY);
+    if (opciones & GPU_CON_Z) PLANO(z, GPU_Z, GPU_DZ, GPU_DZY);
+#undef PLANO
+    // El lado largo, de a a c, sirve para las dos mitades; b queda a su derecha si area > 0
+    volatile u32 *largo = area > 0 ? &GPU_XI : &GPU_XD, *corto = area > 0 ? &GPU_XD : &GPU_XI;
+    float d = xc / yc;
+    largo[0] = fijo(a->x + d * fy - base); largo[1] = fijo(d);
+    if (y1 > y0) {
+        d = xb / yb;
+        corto[0] = fijo(a->x + d * fy - base); corto[1] = fijo(d);
+        GPU_DESTINO = GPU_LUGAR(imagen, x0, y0);
+        GPU_TAMANO  = (y1 - y0) << 16;
+        GPU_TRIANGULO = opciones;
+    }
+    if (y2 > y1) {
+        d = (c->x - b->x) / (c->y - b->y);
+        corto[0] = fijo(b->x + d * ((float)y1 + 0.5f - b->y) - base); corto[1] = fijo(d);
+        GPU_DESTINO = GPU_LUGAR(imagen, x0, y1);
+        GPU_TAMANO  = (y2 - y1) << 16;
+        GPU_TRIANGULO = opciones;
+    }
+}
+
+void gpu_esperar(void) {
+    while (GPU_ESTADO & 1) {}
+}
+
 void imprimir_car(char c) {
     while (UART_ESTADO & 1) {}
     CONSOLA = (u8)c;

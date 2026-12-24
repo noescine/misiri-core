@@ -1,7 +1,7 @@
 // Maquina: simulador de misiri_soc, exacto en ciclos. Avanza de uno en uno, igual que el circuito.
 // En el bus externo tiene lo de las pruebas (consola, fin, líneas, azar) y lo de la placa (LEDs,
 // display, la UART, que aquí manda al instante, y HDMI1: la terminal, que nunca está ocupada, y la
-// imagen de la DDR3, siempre lista).
+// imagen de la DDR3, siempre lista). Lo que tarda gpu es aproximado: en la placa depende de la DDR3. SALIDA se guarda, pero aquí la UART y el USB son una sola consola.
 using System;
 using System.Collections.Generic;
 using System.Text;
@@ -43,7 +43,7 @@ class Maquina
     Random azar = new Random(1);
 
     // ---- Lo de la placa
-    uint leds, display;
+    uint leds, display, salida;
     bool escrito;                                        // El display muestra guiones hasta que se escribe
     readonly Queue<byte> entrada = new Queue<byte>();   // Lo que mandó la persona y no ha llegado
     readonly byte[] cola = new byte[16];                // Como en la placa: con la cola llena, lo que llega se pierde
@@ -73,6 +73,104 @@ class Maquina
     public readonly uint[] Paleta = new uint[256];
     public readonly byte[][] Imagen = new byte[32][];
 
+    // ---- gpu.v: dibuja al llegar la orden, y se queda ocupada lo que tardaría. En la cola, cuándo termina cada una
+    readonly Queue<long> gpu = new Queue<long>(), avisos = new Queue<long>();
+    long gpuLibre;
+    uint gDestino, gOrigen, gTamano, gU, gV, gDu, gDv;
+    int gL, gDl;                                         // La luz, en 8.16
+    readonly uint[] medio = new uint[26];                // Los registros 15 a 25, de los triángulos
+    readonly byte[] interna = new byte[16384];           // Las texturas y, desde el 8192, la tabla de luz
+    byte LeerPunto(uint b) { b &= 0x7FFFFFF; byte[] img = Imagen[b >> 22]; return img == null ? (byte)0 : img[b & 0x3FFFFF]; }
+    void Pintar(uint b, byte c)
+    {
+        b &= 0x7FFFFFF;
+        (Imagen[b >> 22] ?? (Imagen[b >> 22] = new byte[1 << 22]))[b & 0x3FFFFF] = c;
+    }
+    // El color del punto de factor f de un tramo o un triángulo, ya con su luz; -1 si es el transparente
+    int Textura(uint op, uint f)
+    {
+        int s = (int)Math.Min(2, op >> 17 & 3);
+        uint m = (16u << s) - 1, textura = (op >> 12 & 31 & ~((1u << 2 * s) - 1)) << 8;
+        byte c = interna[textura | (gV + f * gDv >> 16 & m) << 4 + s | gU + f * gDu >> 16 & m];
+        long luz = gL + (long)f * gDl >> 16;
+        return (op & 0x100) != 0 && c == (byte)op ? -1 : interna[8192 | (int)Math.Max(0, Math.Min(7, luz)) << 8 | c];
+    }
+    void GpuAlDia() { while (gpu.Count > 0 && gpu.Peek() <= Ciclos) gpu.Dequeue(); }
+    bool Gpu(uint cual, uint dato)                       // false: la cola está llena
+    {
+        GpuAlDia();
+        if (gpu.Count == 64) return false;
+        uint ancho = gTamano & 0xFFF, alto = gTamano >> 16 & 0xFFF;
+        double tarda = 1;                                // En ciclos de 100 MHz
+        double leer = ((gOrigen & 15) + ancho + 15) / 16 * LEER_16;    // Un renglón del origen, de 16 en 16 bytes
+        if (cual == 1) gDestino = dato;
+        else if (cual == 2) gOrigen = dato;
+        else if (cual == 3) gTamano = dato;
+        else if (cual == 4)
+        {
+            for (uint y = 0; y < alto; y++) for (uint x = 0; x < ancho; x++) Pintar(gDestino + y * 2048 + x, (byte)dato);
+            tarda = alto * (1 + ancho / 16.0) * LLENAR_16;
+        }
+        else if (cual == 5)
+        {
+            uint n = Math.Max(1, dato >> 12 & 15);
+            for (uint y = 0; y < alto * n; y++) for (uint x = 0; x < ancho * n; x++)
+            {
+                byte c = LeerPunto(gOrigen + ((dato & 0x400) != 0 ? alto - 1 - y / n : y / n) * 2048 + ((dato & 0x200) != 0 ? ancho - 1 - x / n : x / n));
+                if ((dato & 0x100) == 0 || c != (byte)dato) Pintar(gDestino + y * 2048 + x, c);
+            }
+            tarda = alto * n * (ancho * n + leer);
+        }
+        else if (cual == 7)
+        {
+            for (uint y = 0; y < alto; y++) for (uint x = 0; x < ancho; x++) interna[dato++ & 0x3FFF] = LeerPunto(gOrigen + y * 2048 + x);
+            tarda = alto * (ancho + leer);
+        }
+        else if (cual == 8) gU = dato;
+        else if (cual == 9) gV = dato;
+        else if (cual == 10) gDu = dato;
+        else if (cual == 11) gDv = dato;
+        else if (cual == 12) gDl = (int)(dato << 8) >> 8;
+        else if (cual == 14) gL = (int)(dato << 8) >> 8;
+        else if (cual > 14 && cual < 26) medio[cual] = dato;
+        else if (cual == 13)
+        {
+            uint paso = (dato & 0x200) != 0 ? 2048u : 1;
+            gL = ((int)(dato << 9) >> 28) << 16;
+            for (uint k = 0; k < ancho; k++)
+            {
+                uint d = (dato >> 23) + ((dato & 0x800) != 0 ? 0 - k : k) & 511, f = (dato & 0x400) == 0 ? k : d < 2 ? 65535 : 65536 / d;
+                int color = Textura(dato, f);
+                if (color >= 0) Pintar(gDestino + k * paso, (byte)color);
+            }
+            tarda = 14 + ancho * ((dato & 0x200) != 0 ? ABAJO : 1);
+        }
+        else if (cual == 26)
+            for (uint y = 0; y < alto; y++)
+            {
+                uint xi = (medio[16] & 0xFFFFFFF) >> 16, xd = (medio[18] & 0xFFFFFFF) >> 16, leidas = 0, antes = 0;
+                for (uint k = xi; k < xd; k++)
+                {
+                    uint d = gDestino + y * 2048 + k, z = medio[22] + k * (medio[23] & ~127u) >> 16, zd = (medio[25] & 31) << 22 | d & 0x3FF800 | (d & 0x3FF) << 1;
+                    int color = Textura(dato, k);
+                    bool conZ = (dato & 0x80000) != 0;
+                    if (conZ && antes != (zd | 15)) { antes = zd | 15; leidas++; }
+                    if (color < 0 || (conZ && z >= (uint)(LeerPunto(zd) | LeerPunto(zd + 1) << 8))) continue;
+                    Pintar(d, (byte)color);
+                    if (conZ) { Pintar(zd, (byte)z); Pintar(zd + 1, (byte)(z >> 8)); }
+                }
+                tarda += xd > xi ? 14 + xd - xi + leidas * LEER_Z : 1;
+                medio[16] += medio[17]; medio[18] += medio[19]; gU += medio[20]; gV += medio[21]; medio[22] += medio[24];
+                gL += (int)(medio[15] << 8) >> 8;
+            }
+        gpuLibre = Math.Max(Ciclos, gpuLibre) + (long)Math.Ceiling(tarda * 0.54);
+        gpu.Enqueue(gpuLibre);
+        if (cual == 6) avisos.Enqueue(gpuLibre);
+        PantallaCambios++;
+        return true;
+    }
+    const double LLENAR_16 = 1.16, LEER_16 = 28, ABAJO = 3.0, LEER_Z = 27;   // Por cada 16 puntos, y por cada uno hacia abajo: medido en la placa
+
     // ---- Lo que pasó en el ciclo
     bool iReq, espera;
     byte ack;
@@ -85,7 +183,7 @@ class Maquina
         Ciclos = Instrucciones = Trampas = Esperas = 0; Termino = false; Resultado = 0; lineas = 0;
         Chip.Seleccionar(false, 0);
         lock (Consola) Consola.Clear();
-        leds = display = 0; escrito = false; pone = saca = 0; Array.Clear(cola, 0, 16); otroByte = 0;
+        leds = display = 0; salida = 1; escrito = false; pone = saca = 0; Array.Clear(cola, 0, 16); otroByte = 0;
         lock (entrada) entrada.Clear();
         Columnas = 120; Renglones = 33; Tamano = 1; Opaca = false; X0 = 0; Y0 = 12;
         BorrarPantalla();
@@ -93,6 +191,7 @@ class Maquina
         Escala = Pagina = pedida = Modo = modoPedido = 0; hastaCuadro = CUADRO;
         for (int i = 0; i < 256; i++) Paleta[i] = (uint)((i >> 5) * 255 / 7 << 16 | ((i >> 2) & 7) * 255 / 7 << 8 | (i & 3) * 85);
         Array.Clear(Imagen, 0, Imagen.Length);
+        gpu.Clear(); avisos.Clear(); gpuLibre = 0; gDestino = gOrigen = gTamano = gU = gV = gDu = gDv = 0; gL = gDl = 0; Array.Clear(medio, 0, medio.Length); Array.Clear(interna, 0, interna.Length);
     }
 
     void BorrarPantalla()
@@ -211,6 +310,7 @@ class Maquina
         if (!espera || !iListo) dLleva = 0; else dLleva++;
         if (espera) Esperas++;
         lineas &= (byte)~ack;
+        if (avisos.Count > 0 && avisos.Peek() <= Ciclos) { avisos.Dequeue(); lineas |= 2; }
         if (!escribePeriodo)
         {
             timerIrq &= (ack & 1) == 0;
@@ -539,7 +639,9 @@ class Maquina
                     case 12: w = (uint)(Opaca ? 1 << 20 : 0) | (uint)(Tamano << 16 | Renglones << 8 | Columnas); break;
                     case 13: w = (uint)(Y0 << 16 | X0); break;
                     case 14: w = (uint)Modo; break;
+                    case 15: w = salida; break;
                 }
+                if ((dir & 0x0FFFFF80) == 0x1000) { GpuAlDia(); w = (uint)(64 - gpu.Count) << 8 | (gpu.Count > 0 ? 1u : 0); }
                 return LISTO;
             case 3:
                 if (dir >> 24 != 0x30 || elegido) return ERROR;
@@ -575,6 +677,7 @@ class Maquina
                 return LISTO;
             }
             case 2:
+                if ((dir & 0x0FFFFF80) == 0x1000 && tam == 2 && !Gpu(dir >> 2 & 31, dato)) return ESPERAR;
                 switch ((dir & 0x0FFFFFFF) >> 2)                         // Las demás direcciones no guardan nada
                 {
                     case 0: lock (Consola) Consola.Append((char)(dato & 0xFF)); ALaPantalla((byte)dato); break;
@@ -595,6 +698,7 @@ class Maquina
                     case 12: if (tam == 2) lock (Pantalla) Formato(dato); break;
                     case 13: if (tam == 2) { X0 = (int)(dato & 0x7FF); Y0 = (int)(dato >> 16 & 0x7FF); PantallaCambios++; } break;
                     case 14: if (tam == 2) modoPedido = (int)(dato & 1); break;
+                    case 15: if ((dir & 3) == 0) salida = dato & 3; break;                  // Con el byte 0, como en la placa
                 }
                 if ((dir & 0x0FFFFC00) == 0x400 && tam == 2) { Paleta[dir >> 2 & 255] = dato & 0xFFFFFF; PantallaCambios++; }
                 if ((dir & 0x08000000) != 0)                                    // La ventana de la imagen: 128 MiB

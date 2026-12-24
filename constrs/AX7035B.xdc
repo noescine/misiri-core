@@ -52,6 +52,26 @@ set_property -dict {PACKAGE_PIN G16 IOSTANDARD LVCMOS33} [get_ports uart_tx]
 set_false_path -from [get_ports uart_rx]
 set_false_path -to [get_ports uart_tx]
 
+## USB 2.0: el FT232H (U9) en FIFO 245 asíncrono, en el banco 15. RD#, WR# y SIWU# duran 3 ciclos, el dato
+## se sostiene un ciclo antes y uno después, y RXF# y TXE# pasan por dos registros: no hay tiempos que
+## restringir. Sin el cable, los pull-up dejan RXF# y TXE# en 1: no hay qué leer ni dónde escribir
+set_property -dict {PACKAGE_PIN K22 IOSTANDARD LVCMOS33} [get_ports {usb_d[0]}]
+set_property -dict {PACKAGE_PIN K21 IOSTANDARD LVCMOS33} [get_ports {usb_d[1]}]
+set_property -dict {PACKAGE_PIN J22 IOSTANDARD LVCMOS33} [get_ports {usb_d[2]}]
+set_property -dict {PACKAGE_PIN H18 IOSTANDARD LVCMOS33} [get_ports {usb_d[3]}]
+set_property -dict {PACKAGE_PIN H22 IOSTANDARD LVCMOS33} [get_ports {usb_d[4]}]
+set_property -dict {PACKAGE_PIN J15 IOSTANDARD LVCMOS33} [get_ports {usb_d[5]}]
+set_property -dict {PACKAGE_PIN H20 IOSTANDARD LVCMOS33} [get_ports {usb_d[6]}]
+set_property -dict {PACKAGE_PIN G20 IOSTANDARD LVCMOS33} [get_ports {usb_d[7]}]
+set_property -dict {PACKAGE_PIN H19 IOSTANDARD LVCMOS33 PULLUP true} [get_ports usb_rxf_n]
+set_property -dict {PACKAGE_PIN H15 IOSTANDARD LVCMOS33 PULLUP true} [get_ports usb_txe_n]
+set_property -dict {PACKAGE_PIN L21 IOSTANDARD LVCMOS33} [get_ports usb_rd_n]
+set_property -dict {PACKAGE_PIN G17 IOSTANDARD LVCMOS33} [get_ports usb_wr_n]
+set_property -dict {PACKAGE_PIN H17 IOSTANDARD LVCMOS33} [get_ports usb_siwu_n]
+set_property -dict {PACKAGE_PIN G18 IOSTANDARD LVCMOS33} [get_ports usb_oe_n]
+set_false_path -from [get_ports {usb_d[*] usb_rxf_n usb_txe_n}]
+set_false_path -to [get_ports {usb_d[*] usb_rd_n usb_wr_n usb_siwu_n usb_oe_n}]
+
 ## Flash de configuración N25Q128: solo del .bit. El diseño la deja sin seleccionar
 set_property -dict {PACKAGE_PIN T19 IOSTANDARD LVCMOS33} [get_ports qspi_cs_n]
 set_false_path -to [get_ports qspi_cs_n]

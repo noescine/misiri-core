@@ -4,9 +4,10 @@
 //                                        entre con < archivo le llega por la UART. Con imagen.png deja
 //                                        ahí lo que se ve al final en HDMI1
 //   MISIRI.exe --probar   carpeta        corre sw/hex y build/oficiales de una copia del repo
-//   MISIRI.exe --rendimiento             corre los programas de rendimiento y da sus ciclos
-//   MISIRI.exe --cargar   COM3 programa.hex [< archivo]   lo manda a la placa por el puerto serie, lo
-//                                             arranca, le manda el archivo y muestra lo que imprime hasta que se calla 15 s
+//   MISIRI.exe --rendimiento             corre los programas de rendimiento (cálculo, 2D y 3D) y da sus ciclos
+//   MISIRI.exe --cargar   COM3 programa.hex [< archivo]   lo manda a la placa por ese puerto serie (o por
+//                                             su USB 2.0, con USB), lo arranca, le manda el archivo y muestra
+//                                             lo que imprime hasta que se calla 15 s
 //   MISIRI.exe --jtag     circuito.bit   pone el circuito en la FPGA (necesita Vivado)
 //   MISIRI.exe --flash    circuito.bit   lo graba en la flash de la placa, para que arranque solo
 using System;
@@ -84,7 +85,9 @@ static class Inicio
                     if (args.Length < 3) break;
                     uint[] programa = Compilador.LeerHex(args[2]);
                     string error;
-                    using (System.IO.Ports.SerialPort p = Placa.Abrir(args[1], out error))
+                    string puerto = args[1] == "USB" ? Canal.Usbs().FirstOrDefault() : args[1];
+                    if (puerto == null) { Console.WriteLine(Placa.SIN_PUERTO); return 1; }
+                    using (Canal p = Canal.Abrir(puerto, out error))
                     {
                         if (p != null) error = Placa.Cargar(p, programa, null);
                         if (error != null) { Console.WriteLine(error); return 1; }
@@ -132,12 +135,16 @@ static class Inicio
         Console.WriteLine(Rendimiento.TITULO);
         int malos = 0;
         var m = new Maquina();
-        foreach (string[] p in Rendimiento.Programas)
+        foreach (string g in Rendimiento.GRUPOS)
         {
-            Rendimiento.Medida r = Rendimiento.Medir(m, p, () => false);
-            if (!r.Bien) malos++;
-            Console.WriteLine(Rendimiento.Fila(r));
-            Console.Write(Rendimiento.Dicho(r));
+            Console.WriteLine("-- " + g);
+            foreach (string[] p in Rendimiento.De(g))
+            {
+                Rendimiento.Medida r = Rendimiento.Medir(m, p, () => false);
+                if (!r.Bien) malos++;
+                Console.WriteLine(Rendimiento.Fila(r));
+                Console.Write(Rendimiento.Dicho(r));
+            }
         }
         return malos;
     }
@@ -176,8 +183,37 @@ static class Inicio
             }
             Console.WriteLine("riscv-tests: pasan {0} de {1}", pasan, total);
         }
-        malos += ProbarPantalla();
+        malos += ProbarPantalla() + ProbarEditor();
         return malos;
+    }
+
+    // Pegar un programa largo no detiene la ventana, y los colores salen también al volver al principio,
+    // aunque esté en solo lectura, como mientras se simula
+    static int ProbarEditor()
+    {
+        string largo = string.Concat(Enumerable.Repeat(Compilador.Recurso("ejemplos/video.c").Replace("\r", ""), 10));    // Empieza con un comentario
+        using (var f = new Form { ClientSize = new System.Drawing.Size(1000, 400), ShowInTaskbar = false })
+        {
+            var e = new Editor();
+            f.Controls.Add(e); f.Show();
+            e.Poner("int main(void) {}\n", false);
+            var t = System.Diagnostics.Stopwatch.StartNew();
+            e.Caja.SelectedText = largo;
+            e.Colorear();
+            long ms = t.ElapsedMilliseconds;
+            e.Caja.ReadOnly = true;
+            e.Ir(0);
+            for (int k = 0; k < 5; k++) { Application.DoEvents(); Thread.Sleep(20); }
+            e.Caja.ReadOnly = false;
+            e.Caja.Select(1, 1);
+            bool verde = e.Caja.SelectionColor.ToArgb() == System.Drawing.Color.FromArgb(106, 153, 85).ToArgb();
+            e.Caja.Undo();
+            bool deshizo = e.Caja.Text == "int main(void) {}\n";
+            bool bien = ms < 300 && verde && deshizo;
+            Console.WriteLine("editor: {0}, {1:N0} letras pegadas y coloreadas en {2} ms{3}{4}", bien ? "ok" : "FALLA", largo.Length, ms,
+                              verde ? "" : ", sin color al principio", deshizo ? "" : ", deshacer no quitó lo pegado");
+            return bien ? 0 : 1;
+        }
     }
 
     // La pantalla de HDMI1 con casos escogidos, como tb/tb_pantalla.sv
