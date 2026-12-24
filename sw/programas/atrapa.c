@@ -3,7 +3,7 @@
 // aprisa. Una fruta en el suelo o una bomba en la canasta cuestan una vida; una estrella la regresa. q termina.
 // Es atrapa_base, el juego del manual, ya crecido: varias cosas a la vez, dibujos, velocidad y otra partida.
 //
-// El fondo se calcula una vez y se guarda en otra imagen. Copiarlo entero no cabe en 1/60 s, así que en cada cuadro
+// El fondo se calcula una vez y se guarda en otra imagen. Copiarlo entero se llevaría 62 % del cuadro, así que cada vez
 // gpu nada más repone los pedazos donde había algo y dibuja encima: el núcleo casi no trabaja.
 #include "misiri.h"
 

@@ -1,24 +1,45 @@
 # MISIRI Core
 
+![Un ajolote dormido sobre un chip que dice MISIRI, en el fondo de un canal con flores, burbujas y la luna reflejada en el agua](docs/img/ajolote.png)
+
 Procesador RISC-V de 32 bits, en Verilog, en el que **cada instrucción tarda siempre lo mismo, sin importar los datos**. El tiempo de un programa se cuenta, no se estima.
 
 Ejecuta 78 instrucciones: enteros, multiplicación y división, punto flotante de 32 bits, registros de control e interrupciones. Corre programas en C compilados con GCC. Lee programas y datos de una memoria flash, y trae un temporizador. En los términos del estándar es un RV32IM con Zicsr y Zfinx, en modo máquina.
 
 | | |
 |---|---|
-| 🚀 **[MISIRI.exe](https://github.com/noescine/misiri-core/releases)** | Para escribir un programa, correrlo en la PC sin Vivado ni placa, medir cuánto tarda y mandarlo a la placa |
-| 📘 **[Manual del programador](docs/MANUAL_DEL_PROGRAMADOR.pdf)** | Cómo hacer un juego o un programa para MISIRI, o traer uno que ya existe: qué puede hacer la máquina y qué no, un juego completo explicado parte por parte, dibujar en 2D y en 3D, cada función de `misiri.h` con lo que tarda, y recetas |
-| 📄 **[Documento de arquitectura (PDF)](docs/arquitectura/arquitectura.pdf)** | Cada módulo por dentro, el recorrido de los datos paso a paso, las 78 instrucciones y el porqué del diseño |
+| **[MISIRI.exe](https://github.com/noescine/misiri-core/releases)** | Para escribir un programa, correrlo en la PC sin Vivado ni placa, medir cuánto tarda y mandarlo a la placa |
+| **[Manual del programador](docs/MANUAL_DEL_PROGRAMADOR.pdf)** | Cómo hacer un juego o un programa para MISIRI, o traer uno que ya existe: qué puede hacer la máquina y qué no, un juego completo explicado parte por parte, dibujar en 2D y en 3D, cada función de `misiri.h` con lo que tarda, y recetas |
+| **[Documento de arquitectura (PDF)](docs/arquitectura/arquitectura.pdf)** | Cada módulo por dentro, el recorrido de los datos paso a paso, las 78 instrucciones y el porqué del diseño |
 
 ---
 
-## 🚀 Pruébalo
+## Hecho en MISIRI
+
+Todo esto lo dibujan programas de MISIRI: el núcleo decide, la GPU pinta y sale por HDMI1. Las tres pinturas están hechas en `pintar`, con las mismas teclas que tendría que apretar una persona. Las imágenes se guardaron con el simulador de `MISIRI.exe`.
+
+| | |
+|---|---|
+| ![Un taller: a la izquierda, un relojero de bigote pone notas en una banda; a la derecha, un pulpo morado con boina las recibe y pinta un cuadro con muchos brazos; al fondo, tres puertas cerradas](docs/img/taller.png) | ![Un atardecer en el mar, con un velero y una jacaranda en flor sobre un cerro](docs/img/atardecer.png) |
+| **El taller.** Así es MISIRI por dentro: el núcleo es un relojero que nunca se atrasa y deja sus pedidos en una cola de 64; la GPU los toma y pinta. Las puertas del fondo son lo que todavía no tiene | **Atardecer con jacaranda** |
+| ![Un árbol de flores moradas que crece desde un chip enterrado](docs/img/jacaranda.png) | ![Un cuarto en primera persona, con paredes de ladrillo y de madera, dos orbes azules, piso de losas y techo con vigas](docs/img/laberinto.png) |
+| **`jacaranda`**, un programa: el árbol crece solo y cada vez sale distinto | **`laberinto`**, en 3D a 60 cuadros por segundo |
+
+Para ver cómo se pinta una, trazo por trazo, en tu monitor:
+
+```
+MISIRI.exe --cargar USB sw\hex\pintar.hex < sw\dibujos\taller.txt
+```
+
+---
+
+## Pruébalo
 
 ![La aplicación con el ejemplo jacaranda: el código arriba y, en la pestaña Pantalla, lo que dibuja en HDMI1, un árbol en flor que creció desde un chip enterrado](docs/img/aplicacion.png)
 
 1. Descarga `MISIRI.exe` de la [página de versiones](https://github.com/noescine/misiri-core/releases). Es para Windows y no se instala.
 2. Descarga un GCC para RISC-V: el menú *Ayuda* lleva a uno gratuito.
-3. Elige un programa en *Ejemplos*, o escribe el tuyo, y compílalo con **F7**: la consola dice qué avisó el compilador. **F5** simula en la PC lo último que compilaste, en las pestañas del simulador: qué imprimió el programa y cuántos ciclos tardaría en la placa. Lo que escribas bajo su salida le llega por la UART, y abajo se ven los LEDs y el display, como en la placa. Lo que dibuja en HDMI1 sale en la pestaña *Pantalla*, y con ella a la vista cada tecla le llega al programa al momento. Los ejemplos van separados en 2D, 3D, cálculo y pruebas del núcleo. Para empezar el tuyo están `atrapa_base`, un juego mínimo; `mundo_base`, donde se camina y se salta por un mundo más ancho que la pantalla (`atrapa` y `mundo` son los mismos dos, ya crecidos); `plaza`, la base de un juego en 3D, y `giro`, un programa escrito como los de la PC con la capa que lo trae a MISIRI. `pintar` es un lienzo para dibujar con las flechas; `jacaranda`, un árbol que crece desde un chip y florece; `luciernagas`, 380 luces que acaban brillando juntas; `modelo`, un modelo de lenguaje de 22,632 pesos que le sigue a lo que le escribas, y siempre tarda lo mismo en cada letra. Lo que guardes en `Documentos\MISIRI` sale en *Ejemplos › Mis programas*.
+3. Elige un programa en *Ejemplos*, o escribe el tuyo, y compílalo con **F7**: la consola dice qué avisó el compilador. **F5** simula en la PC lo último que compilaste, en las pestañas del simulador: qué imprimió el programa y cuántos ciclos tardaría en la placa. Lo que escribas bajo su salida le llega por la UART, y abajo se ven los LEDs y el display, como en la placa. Lo que dibuja en HDMI1 sale en la pestaña *Pantalla*, y con ella a la vista cada tecla le llega al programa al momento. Los ejemplos van separados en 2D, 3D, cálculo, el núcleo y la GPU paso a paso, y las pruebas del núcleo. Para empezar el tuyo están `atrapa_base`, un juego mínimo; `mundo_base`, donde se camina y se salta por un mundo más ancho que la pantalla (`atrapa` y `mundo` son los mismos dos, ya crecidos); `plaza`, la base de un juego en 3D, y `giro`, un programa escrito como los de la PC con la capa que lo trae a MISIRI. `pintar` es un lienzo para dibujar con las flechas; `jacaranda`, un árbol que crece desde un chip y florece; `luciernagas`, 380 luces que acaban brillando juntas; `modelo`, un modelo de lenguaje de 96,000 pesos y 160 neuronas con memoria, que le sigue a lo que le escribas y siempre tarda lo mismo en cada letra. Lo que guardes en `Documentos\MISIRI` sale en *Ejemplos › Mis programas*.
 4. Con la placa, **F8** le manda lo último que compilaste por el cable de la UART o por el USB 2.0 de la placa, el que escojas en la pestaña *Placa* (si están los dos, empieza con el USB, que es más rápido), y ahí mismo se ve lo que imprime. El menú *Rendimiento* mide en la FPGA los diez programas más exigentes, todos o por grupo, y da una tabla con lo que tardó cada uno y los ciclos que contó. El menú *Placa* también pone el circuito (`.bit`) en la FPGA o en su flash, con el Vivado que tengas instalado; eso se hace una vez.
 5. Sin cargarle nada, la placa enciende con un programa que dice MISIRI en el monitor y muestra el texto que le mandes desde la pestaña *Placa*, por la UART o por el USB. Si es C o ensamblador, lo ejecuta y dice el resultado: un renglón, una función o un programa corto. Con `help` dice qué hace cada parte de la placa y cómo probarla.
 
@@ -40,7 +61,7 @@ La aplicación cuenta los mismos ciclos que el circuito. ¿Hiciste algo con MISI
 
 ---
 
-## 📌 En cifras
+## En cifras
 
 | Qué | Cuánto |
 |---|---|
@@ -49,16 +70,16 @@ La aplicación cuenta los mismos ciclos que el circuito. ¿Hiciste algo con MISI
 | Reloj | 54 MHz en la placa; 56.2 MHz como máximo, 56.7 sin punto flotante |
 | Tamaño | 4,945 LUT, el 24 % de la FPGA; 2,469 sin punto flotante |
 | Punto flotante | 33 veces más rápido que calcularlo con instrucciones de enteros, en la prueba `mandelbrot` |
-| Gráficos 2D, en la placa | A 1280 × 720 y 60 cuadros por segundo, con una GPU que dibuja mientras el núcleo hace otra cosa: 1,800 mariposas con color transparente, un toro de alambre de 4,096 líneas o 512 pelotas de 32 × 32, que al núcleo le cuestan 0.23 ms por cuadro. Llena la pantalla 18 veces más rápido que él. Son los ejemplos `video` y `gpu` |
-| Gráficos 3D, en la placa | También a 1280 × 720 y 60 cuadros por segundo: un laberinto en primera persona con paredes, piso y techo con seis texturas de 64 × 64 y luz, en 12.8 ms por cuadro, y dos anillos enlazados de 3,072 triángulos con textura, luz y brillo, en 14.4 ms, de los 16.7 que hay. Son `laberinto` y `anillos` |
+| Gráficos 2D, en la placa | A 1280 × 720 y 60 cuadros por segundo, con una GPU que dibuja mientras el núcleo hace otra cosa: 1,800 mariposas con color transparente, un toro de alambre de 4,096 líneas o 512 pelotas de 32 × 32, que al núcleo le cuestan 0.23 ms por cuadro. Llena la pantalla 18 veces más rápido que él, y copia una imagen de 1280 × 720 en 10.3 ms. Son los ejemplos `video`, `gpu` y `costos` |
+| Gráficos 3D, en la placa | También a 1280 × 720 y 60 cuadros por segundo: un laberinto en primera persona con paredes, piso y techo con seis texturas de 64 × 64 y luz, en 12.5 ms por cuadro, y dos anillos enlazados de 3,072 triángulos con textura, luz y brillo, en 14.4 ms, de los 16.7 que hay. Son `laberinto` y `anillos` |
 | Cálculo, a 54 MHz, medido en la placa | 1,000 dígitos de π en 49 ms y 5,000 en 1.14 s; una matriz de 64 × 64 por otra en 14 ms, a 2.8 ciclos por multiplicación con su suma (38 MFLOPS); un hash SHA-256 cada 3,869 ciclos; una generación del juego de la vida de 640 × 352 células en 24.6 ms, con su dibujo; un plasma de 640 × 344 en 8.1 ms; un Mandelbrot de 1920 × 1080 en 2.4 s, y un raytracer de cinco esferas con sombras y reflejos, también de 1920 × 1080, en 7.8 s. Son `pi`, `matrices`, `sha256`, `vida`, `video`, `fractal` y `raytracer`; *Rendimiento › Medir todo* (o `MISIRI.exe --rendimiento`) los mide de una vez en la placa, con los de la GPU |
 | Comprobado | En simulación, también con las pruebas que publica la organización de RISC-V, y en la placa AX7035B: arranca desde su flash, cuenta en los LEDs, escribe en el display, habla por la UART y por el USB 2.0 y recibe programas por los dos, el botón de reset reinicia el programa y la GPU dibuja; un programa leyó 1 MiB seguido por el USB sin perder un byte; a 54 MHz, los programas del menú *Rendimiento* dan ahí los mismos ciclos que en el simulador de `MISIRI.exe`, salvo lo que esperan a la UART y a la GPU, y `atrapa_base` se juega con las teclas que manda su pestaña *Placa*. En 1280 × 720, un cuadro mide en la placa 900,378 ciclos: 59.97 por segundo. En el monitor, por HDMI1, se vieron la terminal, las imágenes que calcula el núcleo y las que dibuja la GPU. El arranque desde la flash de J10, por ahora solo en simulación |
 
-El reloj máximo y el tamaño son los que da Vivado, después del ruteo, para la FPGA de la placa Alinx AX7035B: una Artix-7 35T. En la placa, a 54 MHz, sobran 0.36 ns por ciclo.
+El reloj máximo y el tamaño son los que da Vivado, después del ruteo, para la FPGA de la placa Alinx AX7035B: una Artix-7 35T. En la placa, a 54 MHz, sobran 0.32 ns por ciclo.
 
 ---
 
-## 🎯 Qué promete y qué no
+## Qué promete y qué no
 
 **Promete**, y las pruebas lo comprueban, que cada instrucción tarda esto:
 
@@ -80,7 +101,7 @@ Un salto tarda lo mismo si se toma o no, y una división, lo mismo con cualquier
 
 ---
 
-## 🧭 Qué es el núcleo y qué no
+## Qué es el núcleo y qué no
 
 ![Núcleo, memorias y lo que los rodea](docs/arquitectura/capas.svg)
 
@@ -92,7 +113,7 @@ Un salto tarda lo mismo si se toma o no, y una división, lo mismo con cualquier
 
 ---
 
-## 🔄 Camino de datos
+## Camino de datos
 
 ![Camino de datos de MISIRI](docs/arquitectura/camino_de_datos.svg)
 
@@ -108,7 +129,7 @@ Si la instrucción o su dato están en una memoria que tarda, el paso 5 no ocurr
 
 ---
 
-## 💾 Cómo se conecta
+## Cómo se conecta
 
 Puertos de `misiri_soc`:
 
@@ -143,7 +164,7 @@ En la placa AX7035B lo envuelve [`ax7035b_top`](rtl/board/ax7035b_top.v): le da 
 
 ---
 
-## 📋 Instrucciones
+## Instrucciones
 
 | Grupo | Instrucciones |
 |---|---|
@@ -161,7 +182,7 @@ Cualquier otra combinación de bits es una trampa de instrucción ilegal: nada s
 
 ---
 
-## ⏱️ Un programa, contado
+## Un programa, contado
 
 Las primeras instrucciones de [`basico`](sw/programas/basico.S): diez instrucciones, 17 ciclos.
 
@@ -183,7 +204,7 @@ El programa completo tiene nueve instrucciones más, de un ciclo, que revisan el
 
 ---
 
-## 🧪 Verificación
+## Verificación
 
 Cada prueba compara el RTL con un modelo de referencia escrito aparte, salvo `tb_oficiales`, que no depende de él.
 
@@ -193,7 +214,7 @@ Cada prueba compara el RTL con un modelo de referencia escrito aparte, salvo `tb
 | `tb_isa_sin_fpu` | Lo mismo, en la versión sin punto flotante | 120,000 instrucciones |
 | `tb_fpu` | Cada operación de punto flotante, con los cinco redondeos | 132,000 casos |
 | `tb_memoria` | El controlador, la flash y el temporizador, con los dos buses trabajando a la vez y accesos que se abandonan | 400,000 ciclos; en 29,969 se escribió un dato y se cargó una instrucción |
-| `tb_programas` | Doce programas completos: el resultado, y que los ciclos sean la suma de lo que tarda cada instrucción más las esperas | 223,498 ciclos |
+| `tb_programas` | Catorce programas completos: el resultado, y que los ciclos sean la suma de lo que tarda cada instrucción más las esperas | 207,987 ciclos |
 | `tb_placa` | El sistema en la placa: la flash queda libre mientras arranca; el programa con el que enciende muestra la flash en el display, prende un LED, saluda por la UART, por el USB y en la pantalla, regresa un texto y ejecuta el C y el ensamblador que le llegan, aunque vengan de un golpe; el botón de reset apaga los LEDs; un programa nuevo llega por la UART o por el USB y corre, y con la suma mala no arranca; la consola sale por donde se cargó, también después del botón de reset, o por donde dice `SALIDA`, y el otro canal avisa; uno que escribe en la imagen espera mientras la DDR3 no acepta nada y sus palabras llegan completas; otro le pide un rectángulo a la GPU, que lo dibuja y lo avisa por la interrupción 1 | `placa.hex` y 600 palabras en la DDR3 |
 | `tb_arranque` | El encendido con la flash de J10: un programa bien guardado llega al cargador sin respuesta por la UART y corre; con la suma mal, con un tamaño que no cabe o con la flash vacía, `imem` no se toca y corre `placa.hex`; el núcleo espera a que la flash quede libre, el botón de reset no repite el arranque y nada corre antes de que el reloj del núcleo sea estable | 4 placas con su flash |
 | `tb_uart` | La UART con su salida en su entrada: la duración de cada bit, los bytes de ida y vuelta, la cola de 16, y que descarta el ruido y los bytes sin bit de parada | 27 bytes y 2 malos |
@@ -201,14 +222,26 @@ Cada prueba compara el RTL con un modelo de referencia escrito aparte, salvo `tb
 | `tb_hdmi` | La imagen de HDMI1: cada símbolo TMDS se decodifica y da su byte, con la disparidad acotada a ±8; tres cuadros completos de 1920 × 1080 y dos de 1280 × 720, píxel por píxel, con terminales de distinto tamaño, lugar y fondo, contra la fuente y la imagen de atrás, con sus sincronías, y el modo cambiando solo entre cuadros; y los serializadores, leídos como los lee un monitor | 20,000 símbolos, 3 cuadros de 2200 × 1125, 2 de 1650 × 750 y 2,008 símbolos en serie |
 | `tb_pantalla` | La terminal de texto contra un modelo que sube el texto copiando renglones: cada ciclo, el cursor, el formato, el lugar y cuánto le falta de borrar; letras, `\r`, `\n`, `\b`, `\f`, cursores y formatos al azar, con lo que llega mientras borra perdido; y la terminal completa leída por el puerto del video | 40,000 bytes, cursores y formatos; 3,887 bajadas |
 | `tb_grafico` | La imagen en la DDR3, con un modelo de la MIG que a ratos no acepta órdenes ni datos: escrituras de bytes sueltos y de palabras, la paleta, y cuadros completos con escalas 7, 1, 3 y 0 en 1920 × 1080 y 1 y 3 en 1280 × 720, punto por punto contra un modelo, con las lecturas que pide cada renglón | 13,696 escrituras, 271,300 lecturas, 4 cuadros de 1920 × 1080 y 2 de 1280 × 720 |
-| `tb_gpu` | La GPU contra un modelo que dibuja punto por punto, con la DDR3 que a ratos no acepta nada, y HDMI1 y el núcleo usándola a la vez: rectángulos llenos en todas las orillas; copias con transparente, espejos y escalas; tramos con textura, luz y perspectiva; triángulos con Z; lo que se sale por una orilla; que cada orden vea lo que se escribió antes; que un programa no herede los registros del anterior; el aviso, y la cola llena | 169 copias, 300 tramos y 120 triángulos; 38,975 escrituras y 24,757 lecturas; 11,481 puntos pasaron por la Z y 11,380 se taparon |
+| `tb_gpu` | La GPU contra un modelo que dibuja punto por punto, con la DDR3 que a ratos no acepta nada, y HDMI1 y el núcleo usándola a la vez: rectángulos llenos en todas las orillas; copias con transparente, espejos y escalas; tramos con textura, luz y perspectiva; triángulos con Z; lo que se sale por una orilla; que cada orden vea lo que se escribió antes; que un programa no herede los registros del anterior; el aviso, y la cola llena | 169 copias, 300 tramos y 120 triángulos; 44,907 escrituras y 23,753 lecturas; 11,481 puntos pasaron por la Z y 11,380 se taparon |
 | `tb_oficiales` | [`riscv-tests`](https://github.com/riscv-software-src/riscv-tests), de la organización de RISC-V | 73 pruebas: todas las que aplican |
+
+**Compruébalo en tu placa.** Estos ejemplos vienen en `MISIRI.exe` y sirven para saber si una placa, otro `.bit` o un cambio en el circuito está bien:
+
+| Programa | Qué revisa | Qué debe salir |
+|---|---|---|
+| `raros` | Lo que contesta el núcleo en los casos raros: dividir entre 0, NaN, un `float` que no cabe en un entero | `todo como debe` |
+| `sha256` | Muchas cuentas seguidas con enteros | El hash de `"abc"`, que empieza con `ba7816bf`, a 3,869 ciclos cada uno |
+| `tiempos`, `ensamblador` | Los ciclos de cada instrucción y los de una función completa | 1, 2 o 6 junto a cada una; `suma 100, en 29 ciclos` |
+| `trampas`, `temporizador` | Los errores que atiende y que los avisos llegan a tiempo exacto | `trampas atendidas: 20`; `separados entre 1000 y 1000 ciclos` |
+| `costos` | Lo que tarda cada orden de la GPU, contra lo que se midió en la placa | `todo como debe` |
+
+`enteros`, `flotantes`, `funciones`, `memoria` e `interrupciones` se revisan en el simulador, que dice si terminaron bien.
 
 Para saber si las pruebas encuentran errores, se metieron 197 a propósito en el RTL, uno a la vez. Detectaron 194; los otros tres no cambian lo que hace el circuito, porque quitan una protección que otra parte ya cumple.
 
 ---
 
-## 🛠️ Trabajar con el circuito
+## Trabajar con el circuito
 
 Desde la raíz del repo, con Vivado y Python 3:
 
@@ -227,21 +260,21 @@ Los programas ya compilados están en `sw/hex`, así que para simular no hace fa
 
 ---
 
-## 📁 Carpetas
+## Carpetas
 
 | Carpeta | Contenido |
 |---|---|
 | `rtl/` | El núcleo, las memorias y los periféricos, un módulo por archivo; `rtl/board/`, el sistema en la placa; `rtl/CORE/CORE.xpr` es el proyecto de Vivado |
 | `tb/` | Las pruebas y el modelo de referencia |
 | `ide/` | El código de `MISIRI.exe`; se construye con `ide\compilar.cmd` |
-| `sw/` | Programas en C y en ensamblador, y lo que necesitan para arrancar |
+| `sw/` | Programas en C y en ensamblador, y lo que necesitan para arrancar; `sw/dibujos/`, tres pinturas para `pintar`; `sw/modelo/`, cómo se entrena `modelo` con tu propio texto |
 | `constrs/` | Pines de la placa AX7035B que usa `ax7035b_top`: reloj, botón de reset, LEDs, display, UART, USB 2.0, flash y HDMI1 |
 | `scripts/` | Compilar los programas, simular, sintetizar y medir |
 | `docs/` | El manual del programador y el documento de arquitectura |
 
 ---
 
-## 📄 Licencia
+## Licencia
 
 **Creative Commons BY-NC-ND 4.0**  
 - Uso no comercial.  
