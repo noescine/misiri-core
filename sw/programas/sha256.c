@@ -1,4 +1,6 @@
 // sha256: calcula hashes SHA-256 y busca una prueba de trabajo, como las de una cadena de bloques.
+// Las 64 vueltas van escritas de 16 en 16: así las ocho variables cambian de papel sin moverse de registro,
+// y del mensaje extendido solo se guardan las últimas 16 palabras.
 #include "misiri.h"
 
 static const u32 K[64] = {
@@ -11,27 +13,32 @@ static const u32 K[64] = {
     0x19a4c116, 0x1e376c08, 0x2748774c, 0x34b0bcb5, 0x391c0cb3, 0x4ed8aa4a, 0x5b9cca4f, 0x682e6ff3,
     0x748f82ee, 0x78a5636f, 0x84c87814, 0x8cc70208, 0x90befffa, 0xa4506ceb, 0xbef9a3f7, 0xc67178f2};
 
-static u32 rot(u32 x, int n) { return x >> n | x << (32 - n); }
+static inline u32 rot(u32 x, int n) { return x >> n | x << (32 - n); }
+// Una vuelta: d y h cambian, y en la siguiente cada quien es la de al lado. El "o exclusivo" de a y b sirve dos veces
+#define VUELTA(a, b, c, d, e, f, g, h, k) do { \
+    u32 ab_ = a ^ b; h += (rot(e, 6) ^ rot(e, 11) ^ rot(e, 25)) + (g ^ (e & (f ^ g))) + K_[k] + w[k]; \
+    d += h; h += (rot(a, 2) ^ rot(a, 13) ^ rot(a, 22)) + (b ^ (ab_ & bc)); bc = ab_; } while (0)
+#define OCHO(k) do { \
+    VUELTA(a, b, c, d, e, f, g, i, k);     VUELTA(i, a, b, c, d, e, f, g, k + 1); VUELTA(g, i, a, b, c, d, e, f, k + 2); VUELTA(f, g, i, a, b, c, d, e, k + 3); \
+    VUELTA(e, f, g, i, a, b, c, d, k + 4); VUELTA(d, e, f, g, i, a, b, c, k + 5); VUELTA(c, d, e, f, g, i, a, b, k + 6); VUELTA(b, c, d, e, f, g, i, a, k + 7); } while (0)
+// Las palabras que siguen, encima de las que ya se usaron
+#define PALABRA(k) do { u32 x = w[(k + 1) & 15], y = w[(k + 14) & 15]; w[k] += (rot(x, 7) ^ rot(x, 18) ^ x >> 3) + w[(k + 9) & 15] + (rot(y, 17) ^ rot(y, 19) ^ y >> 10); } while (0)
+#define PALABRAS(k) PALABRA(k); PALABRA(k + 1); PALABRA(k + 2); PALABRA(k + 3)
 
 // shortcut: un solo bloque, mensajes de hasta 55 bytes; para más, repetir la compresión por bloque
 static void sha256(const char *m, u32 n, u32 h[8]) {
     static const u32 H0[8] = {0x6a09e667, 0xbb67ae85, 0x3c6ef372, 0xa54ff53a,
                               0x510e527f, 0x9b05688c, 0x1f83d9ab, 0x5be0cd19};
-    u32 w[64];
+    u32 w[16];
     for (int k = 0; k < 16; k++) w[k] = 0;
     for (u32 k = 0; k < n; k++) w[k / 4] |= (u8)m[k] << (24 - 8 * (k % 4));
     w[n / 4] |= 0x80u << (24 - 8 * (n % 4));            // Un 1 después del mensaje
     w[15] = n * 8;                                       // Y su largo en bits
-    for (int k = 16; k < 64; k++) {
-        u32 s0 = rot(w[k - 15], 7) ^ rot(w[k - 15], 18) ^ w[k - 15] >> 3;
-        u32 s1 = rot(w[k - 2], 17) ^ rot(w[k - 2], 19) ^ w[k - 2] >> 10;
-        w[k] = w[k - 16] + s0 + w[k - 7] + s1;
-    }
-    u32 a = H0[0], b = H0[1], c = H0[2], d = H0[3], e = H0[4], f = H0[5], g = H0[6], i = H0[7];
-    for (int k = 0; k < 64; k++) {
-        u32 t1 = i + (rot(e, 6) ^ rot(e, 11) ^ rot(e, 25)) + ((e & f) ^ (~e & g)) + K[k] + w[k];
-        u32 t2 = (rot(a, 2) ^ rot(a, 13) ^ rot(a, 22)) + ((a & b) ^ (a & c) ^ (b & c));
-        i = g; g = f; f = e; e = d + t1; d = c; c = b; b = a; a = t1 + t2;
+    u32 a = H0[0], b = H0[1], c = H0[2], d = H0[3], e = H0[4], f = H0[5], g = H0[6], i = H0[7], bc = b ^ c;
+    for (const u32 *K_ = K;;) {
+        OCHO(0); OCHO(8);
+        if ((K_ += 16) == K + 64) break;
+        PALABRAS(0); PALABRAS(4); PALABRAS(8); PALABRAS(12);
     }
     h[0] = H0[0] + a; h[1] = H0[1] + b; h[2] = H0[2] + c; h[3] = H0[3] + d;
     h[4] = H0[4] + e; h[5] = H0[5] + f; h[6] = H0[6] + g; h[7] = H0[7] + i;

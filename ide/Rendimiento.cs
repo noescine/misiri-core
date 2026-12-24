@@ -16,14 +16,14 @@ static class Rendimiento
     static readonly string[][] Programas = {
         new[] { "pi",        "1,000 dígitos de π: enteros, multiplicar y dividir", "Cálculo", @"^\d+ digitos en", null },
         new[] { "sha256",    "prueba de trabajo con SHA-256: operaciones de bits", "Cálculo", @"^\d+ hashes en", null },
-        new[] { "matrices",  "matrices de 4 × 4 a 64 × 64, enteros y float", "Cálculo", @"^\s*64\s", @"^\s*N\s" },
-        new[] { "fractal",   "Mandelbrot 960 × 540: la mitad la copia gpu", "2D", "^Dibujo", "^Calculo" },
-        new[] { "vida",      "929 generaciones del juego de la vida", "2D", @"^\d+ generaciones de", null },
-        new[] { "video",     "270 cuadros: plasma, cubo de alambre y 32 sprites", "2D", "^3 escenas", "escena  .*|^(plasma|cubo|32 sprites)" },
-        new[] { "gpu",       "300 cuadros de 48 pelotas que copia gpu", "2D", "^300 cuadros", "^(ciclos|llenar|copiar)" },
-        new[] { "raytracer", "tres esferas con sombras y reflejos", "3D", "^Dibujo", "^Calculo" },
+        new[] { "matrices",  "matrices de 4 × 4 a 64 × 64, enteros y float", "Cálculo", "^De uno en uno", @"^\s*(N|64)\s" },
+        new[] { "fractal",   "Mandelbrot 1920 × 1080, en punto fijo", "2D", "^Dibujo", "^Mandelbrot" },
+        new[] { "vida",      "300 generaciones del juego de la vida, de 640 × 352", "2D", @"^\d+ generaciones de", null },
+        new[] { "video",     "900 cuadros: plasma, toro de alambre y 1,800 sprites", "2D", "^3 escenas", "escena  .*|^(plasma|toro|1,800 mariposas)" },
+        new[] { "gpu",       "300 cuadros de 512 pelotas que copia gpu", "2D", "^300 cuadros", "^(ciclos|llenar|copiar)" },
+        new[] { "raytracer", "cinco esferas con sombras y reflejos, 1920 × 1080", "3D", "^Dibujo", "^Raytracer" },
         new[] { "laberinto", "600 cuadros de paredes, piso y techo con textura", "3D", "^y gpu", "^(laberinto|Un cuadro)" },
-        new[] { "anillos",   "600 cuadros de 1,536 triángulos con luz y Z", "3D", "^y gpu", "^(anillos|Un cuadro)" },
+        new[] { "anillos",   "600 cuadros de 3,072 triángulos con luz", "3D", "^y gpu", "^(anillos|Un cuadro)" },
     };
     public static string[][] De(string grupo) { return Programas.Where(p => grupo == null || p[2] == grupo).ToArray(); }    // null: todos
     const string COLUMNAS = "{0,-11} {1,-52} {2}";
