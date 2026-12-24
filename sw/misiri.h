@@ -94,6 +94,45 @@ void gpu_llenar(u32 destino, u32 ancho, u32 alto, u32 color);
 void gpu_copiar(u32 origen, u32 destino, u32 ancho, u32 alto, u32 opciones);  // El tamaño es el del origen
 void gpu_esperar(void);                               // Hasta que no quede nada: antes de escribir encima de lo que dibuja
 
+// ---- Pines de J9, en la placa: el puerto A en los pines 3 a 18 del conector y el B en los 19 a 34. 3.3 V, no aguantan
+// 5. Empiezan de entrada y, sin nada conectado, se leen en 1. Con las palabras completas, A es 15:0 y B 31:16
+#define GPIO_SALIDA      (*(volatile u32 *)0x20000040) // Lo que saca cada pin de salida
+#define GPIO_DIRECCION   (*(volatile u32 *)0x20000044) // 1: de salida
+#define GPIO_ENTRADA     (*(volatile u32 *)0x20000048) // Lo que hay en cada pin, también en los de salida
+#define GPIO_A_SALIDA    (*(volatile u16 *)0x20000040)
+#define GPIO_B_SALIDA    (*(volatile u16 *)0x20000042)
+#define GPIO_A_DIRECCION (*(volatile u16 *)0x20000044)
+#define GPIO_B_DIRECCION (*(volatile u16 *)0x20000046)
+#define GPIO_A_ENTRADA   (*(volatile u16 *)0x20000048)
+#define GPIO_B_ENTRADA   (*(volatile u16 *)0x2000004A)
+#define GPIO_FUNCION     (*(volatile u32 *)0x2000004C) // Con sw. Bit 0: A0 saca el PWM 1; 1: A1, el PWM 2; 2 y 3: A2 y A3, SONIDO, izquierdo y derecho
+
+// ---- Dos temporizadores de 16 bits con PWM, en la placa: interrupciones 2 y 3. Se escriben con sw
+#define T1_PREESCALA (*(volatile u32 *)0x20000050)    // La cuenta sube uno cada PREESCALA + 1 ciclos
+#define T1_PERIODO   (*(volatile u32 *)0x20000054)    // Cuenta de 0 a PERIODO - 1 y avisa; 0 lo detiene
+#define T1_COMPARA   (*(volatile u32 *)0x20000058)    // El PWM está en 1 mientras la cuenta es menor. Cambia al empezar un periodo
+#define T1_CUENTA    (*(volatile u32 *)0x2000005C)    // Solo lectura
+#define T2_PREESCALA (*(volatile u32 *)0x20000060)
+#define T2_PERIODO   (*(volatile u32 *)0x20000064)
+#define T2_COMPARA   (*(volatile u32 *)0x20000068)
+#define T2_CUENTA    (*(volatile u32 *)0x2000006C)
+void pwm(u32 cual, u32 frecuencia, u32 milesimas);     // El 1 en A0 o el 2 en A1, a esa frecuencia (Hz), en 1 esas milésimas del tiempo
+
+// ---- Sonido, en la placa: 48,000 muestras por segundo (una cada 1,125 ciclos), de dos canales, en A2 y A3
+#define SONIDO (*(volatile u32 *)0x20000070)          // Escribir mete una muestra a la cola de 256; llena, el núcleo espera. Leído, cuántas caben. Interrupción 4 con 128 o menos, desde que se escribe la primera
+#define SONIDO_MUESTRA(izq, der) ((u32)(u16)(izq) | (u32)(der) << 16) // De -32768 a 32767 cada una
+
+// ---- I2C, en la placa: 0, la EEPROM (0x50 y 0x51, 256 bytes cada una); 1, el sensor de temperatura (0x48); 2, J9: SCL en el pin 35 y SDA en el 36
+#define I2C_ORDEN  (*(volatile u32 *)0x20000078)      // Un byte, con las opciones de abajo. Leído: bit 9, ocupado; bit 8, nadie contestó; 7:0, el que llegó
+#define I2C_MODO   (*(volatile u32 *)0x2000007C)      // Las líneas (0 a 2), a 100 kHz; más I2C_RAPIDO, a 375
+#define I2C_RAPIDO 4
+#define I2C_INICIO 0x100                              // Antes del byte, un inicio
+#define I2C_FINAL  0x200                              // Después, un final
+#define I2C_LEER   0x400                              // Leer un byte en vez de mandarlo
+#define I2C_ULTIMO 0x800                              // Es el último que se lee
+void i2c_abrir(u32 modo);                             // Escoge las líneas y saca del paso a quien se quedó a medias
+u32  i2c(u32 direccion, const void *manda, u32 n, void *recibe, u32 m); // Manda n bytes y luego recibe m. 1 si contestaron; con n y m en 0, si está ahí
+
 // ---- Temporizador: una interrupción en la línea 0 cada PERIODO ciclos; 0 lo detiene
 #define TIMER_PERIODO (*(volatile u32 *)0x40000000)
 #define TIMER_CUENTA  (*(volatile u32 *)0x40000004)   // Ciclos desde el último aviso; solo lectura
