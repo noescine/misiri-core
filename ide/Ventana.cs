@@ -124,7 +124,7 @@ class Ventana : Form
         string[][] grupos = {
             new[] { "&2D", "atrapa", "fractal", "giro", "gpu", "mundo", "pintar", "vida", "video" },
             new[] { "&3D", "anillos", "laberinto", "plaza", "raytracer" },
-            new[] { "&Cálculo", "matrices", "pi", "sha256" },
+            new[] { "&Cálculo", "matrices", "modelo", "pi", "sha256" },
             new[] { "&Pruebas del núcleo", "enteros", "flash", "flotantes", "funciones", "interrupciones", "mandelbrot", "memoria", "tiempos", "trampas" } };
         var submenus = grupos.Select(g => new ToolStripMenuItem(g[0])).ToArray();
         mEjemplos.DropDownItems.AddRange(submenus);

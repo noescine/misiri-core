@@ -206,6 +206,7 @@ while (1) ;
   ! detenido
 > *(u32 *)0x20000004 = 0;
 ";
+    static readonly string HOLA = "hola\n" + new string('\x01', 40000) + "\x1b" + new string('\x01', 1000) + "\x1b";
     static int Probar(string repo)
     {
         int malos = 0;
@@ -213,9 +214,10 @@ while (1) ;
         m.Chip.Grabar = 100; m.Chip.Borrar = 250;        // Los tiempos acortados de tb/w25q.svh
         foreach (string hex in Directory.GetFiles(Path.Combine(repo, @"sw\hex"), "*.hex").OrderBy(x => x))
         {
-            // Un Enter, para los que preguntan algo: toman lo de siempre. Los que siguen hasta una q la reciben, y a placa se le platica
+            // Un Enter, para los que preguntan algo: toman lo de siempre. Los que siguen hasta una q la reciben, y a placa y a modelo
+            // se les platica; modelo contesta unas letras hasta el ESC y revisa que todas le costaran los mismos ciclos
             string nombre = Path.GetFileNameWithoutExtension(hex);
-            Cargar(hex, m).Mandar(Encoding.GetEncoding(28591).GetBytes(nombre == "placa" ? PLATICA : "giro mundo pintar plaza".Split().Contains(nombre) ? "q" : "\r\n"));
+            Cargar(hex, m).Mandar(Encoding.GetEncoding(28591).GetBytes(nombre == "placa" ? PLATICA : nombre == "modelo" ? HOLA : "giro mundo pintar plaza".Split().Contains(nombre) ? "q" : "\r\n"));
             Correr(m, 2000000000);
             // Los de Rendimiento, además, terminan con el renglón por el que la aplicación sabe en la placa que acabaron
             string[] medido = Rendimiento.De(null).FirstOrDefault(p => p[0] == nombre);
