@@ -93,11 +93,11 @@ static class Inicio
                         if (p != null) error = Placa.Cargar(p, programa, null);
                         if (error != null) { Console.WriteLine(error); return 1; }
                         Console.WriteLine("Cargado: corre en la placa. Lo que imprime:");
-                        if (Console.IsInputRedirected)                    // Lo de "< archivo" le llega por la UART, como en --correr
+                        if (Console.IsInputRedirected)                    // Lo de "< archivo" le llega por el mismo cable, completo
                         {
                             byte[] entra = new byte[1 << 16];
-                            int n = Console.OpenStandardInput().Read(entra, 0, entra.Length);
-                            if (n > 0) p.Write(entra, 0, n);
+                            using (Stream s = Console.OpenStandardInput())
+                                for (int n; (n = s.Read(entra, 0, entra.Length)) > 0; ) p.Write(entra, 0, n);
                         }
                         // shortcut: un programa que nunca se calla sigue hasta Ctrl+C
                         p.ReadTimeout = 15000;  // fractal y raytracer calculan segundos sin imprimir
@@ -155,6 +155,57 @@ static class Inicio
     }
     static void Correr(Maquina m, long limite) { while (!m.Termino && m.Ciclos < limite) m.Ciclo(); }
 
+    // Lo que se le escribe al programa por defecto, y cómo queda con lo que contesta. Los \x01, que ignora, son por los
+    // 2 ms que tarda en empezar; el ESC del final detiene el while. Escribir en FIN termina la simulación
+    static readonly string PLATICA = new string('\x01', 400) + @"Hola, ¿qué tal?
+2 + 3 * 4
+int fact(int n) { return n < 2 ? 1 : n * fact(n - 1); }
+fact(10)
+    li   a0, 10
+    li   a1, 0
+1:  add  a1, a1, a0   # suma 10 + 9 + ... + 1
+    addi a0, a0, -1
+    bnez a0, 1b
+int main(void) {
+    float r = raiz(2);
+    for (int i = 0; i < 3; i++) printf(""%d "", i * i);
+    printf(""y %.3f"", r);
+    return 0;
+}
+lw a0, 1(zero)
+mul a2, a0, a0
+x = 5;
+while (1) ;
+" + new string('\x01', 2000) + "\x1b" + new string('\x01', 100) + "*(u32 *)0x20000004 = 0;\n",
+    CONTESTA = @"> Hola, ?que tal?
+> 2 + 3 * 4
+  = 14 (0xe)
+> int fact(int n) { return n < 2 ? 1 : n * fact(n - 1); }
+> fact(10)
+  = 3628800 (0x375f00)
+>     li   a0, 10
+      li   a1, 0
+  1:  add  a1, a1, a0   # suma 10 + 9 + ... + 1
+      addi a0, a0, -1
+      bnez a0, 1b
+  a0 = 0  a1 = 55 (0x37)
+> int main(void) {
+      float r = raiz(2);
+      for (int i = 0; i < 3; i++) printf(""%d "", i * i);
+      printf(""y %.3f"", r);
+      return 0;
+  }
+0 1 4 y 1.414
+  main = 0
+> lw a0, 1(zero)
+  mul a2, a0, a0
+  ! lectura desalineada: 0x1, en el renglon 1
+> x = 5;
+  ! no conozco x
+> while (1) ;
+  ! detenido
+> *(u32 *)0x20000004 = 0;
+";
     static int Probar(string repo)
     {
         int malos = 0;
@@ -162,15 +213,17 @@ static class Inicio
         m.Chip.Grabar = 100; m.Chip.Borrar = 250;        // Los tiempos acortados de tb/w25q.svh
         foreach (string hex in Directory.GetFiles(Path.Combine(repo, @"sw\hex"), "*.hex").OrderBy(x => x))
         {
-            if (Path.GetFileNameWithoutExtension(hex) == "placa") continue;     // Es para la placa: no termina
-            Cargar(hex, m).Mandar(new byte[] { 13, 10 });       // Un Enter, para los que preguntan algo: toman lo de siempre
+            // Un Enter, para los que preguntan algo: toman lo de siempre. Los que siguen hasta una q la reciben, y a placa se le platica
+            string nombre = Path.GetFileNameWithoutExtension(hex);
+            Cargar(hex, m).Mandar(Encoding.GetEncoding(28591).GetBytes(nombre == "placa" ? PLATICA : "giro mundo pintar plaza".Split().Contains(nombre) ? "q" : "\r\n"));
             Correr(m, 2000000000);
             // Los de Rendimiento, además, terminan con el renglón por el que la aplicación sabe en la placa que acabaron
-            string[] medido = Rendimiento.De(null).FirstOrDefault(p => p[0] == Path.GetFileNameWithoutExtension(hex));
-            bool bien = m.Termino && m.Resultado == 0 && (medido == null || Rendimiento.Resumen(medido, m.Consola.ToString()) != null);
+            string[] medido = Rendimiento.De(null).FirstOrDefault(p => p[0] == nombre);
+            bool bien = m.Termino && m.Resultado == 0 && (medido == null || Rendimiento.Resumen(medido, m.Consola.ToString()) != null)
+                        && (nombre != "placa" || m.Consola.ToString().Replace("\r", "").EndsWith(CONTESTA.Replace("\r", "")));
             if (!bien) malos++;
             Console.WriteLine("{0,9}  {1,9}  {2,7}  {3,7}  {4}  {5}", m.Ciclos, m.Instrucciones, m.Trampas, m.Esperas,
-                              bien ? "ok   " : "FALLA " + m.Resultado, Path.GetFileNameWithoutExtension(hex));
+                              bien ? "ok   " : "FALLA " + m.Resultado, nombre);
         }
         string ofi = Path.Combine(repo, @"build\oficiales"), lista = Path.Combine(ofi, "lista.txt");
         if (File.Exists(lista))

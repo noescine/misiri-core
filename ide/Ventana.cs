@@ -122,8 +122,8 @@ class Ventana : Form
         foreach (string g in Rendimiento.GRUPOS) { string grupo = g; quietos.Add(Opcion(mRendimiento, "Medir &" + g, Keys.None, delegate { Medir(grupo); })); }
         // Los ejemplos, por lo que muestran; el que no está aquí queda suelto en el menú. Las pruebas revisan el núcleo con COMPROBAR
         string[][] grupos = {
-            new[] { "&2D", "atrapa", "fractal", "gpu", "vida", "video" },
-            new[] { "&3D", "anillos", "laberinto", "raytracer" },
+            new[] { "&2D", "atrapa", "fractal", "giro", "gpu", "mundo", "pintar", "vida", "video" },
+            new[] { "&3D", "anillos", "laberinto", "plaza", "raytracer" },
             new[] { "&Cálculo", "matrices", "pi", "sha256" },
             new[] { "&Pruebas del núcleo", "enteros", "flash", "flotantes", "funciones", "interrupciones", "mandelbrot", "memoria", "tiempos", "trampas" } };
         var submenus = grupos.Select(g => new ToolStripMenuItem(g[0])).ToArray();
@@ -158,9 +158,9 @@ class Ventana : Form
         entrada.HandleCreated += delegate { SendMessage(entrada.Handle, 0x1501, (IntPtr)1, "Lo que escribas aquí le llega al programa simulado por la UART al dar Enter; con la pestaña Pantalla a la vista, cada tecla"); };
         entrada.KeyDown += (s, e) =>
         {
-            if (e.KeyCode != Keys.Enter) return;
-            e.SuppressKeyPress = true;
-            maquina.Mandar(Encoding.GetEncoding(28591).GetBytes(entrada.Text + "\r\n"));    // Como la pestaña Placa
+            string t = AlMandar(entrada, e);
+            if (t == null) return;
+            maquina.Mandar(Encoding.GetEncoding(28591).GetBytes(t));
             entrada.Clear();
         };
         Pestana("Consola", consola); Pestana("Instrucciones", listado);
@@ -316,9 +316,8 @@ class Ventana : Form
         enviar.KeyDown += (s, e) =>
         {
             if (alMomento.Checked && Flecha(e.KeyData) != null) { e.SuppressKeyPress = true; AlaPlaca(Flecha(e.KeyData)); return; }
-            if (e.KeyCode != Keys.Enter || alMomento.Checked) return;
-            e.SuppressKeyPress = true;
-            if (AlaPlaca(enviar.Text + "\r\n")) enviar.Clear();
+            string t = alMomento.Checked && e.KeyCode == Keys.Enter ? null : AlMandar(enviar, e);
+            if (t != null && AlaPlaca(t)) enviar.Clear();
         };
         enviar.KeyPress += (s, e) =>
         {
@@ -330,6 +329,21 @@ class Ventana : Form
         var panel = new Panel { Dock = DockStyle.Fill };
         panel.Controls.Add(monitor); panel.Controls.Add(enviar); panel.Controls.Add(arriba);    // El primero llena lo que dejan los otros
         return panel;
+    }
+    // Lo que manda una caja de un renglón, o null si esa tecla solo se escribe en ella: Enter, lo escrito; ESC, eso
+    // mismo; y pegar varios renglones, todos, que si no la caja se quedaría con el primero
+    static string AlMandar(TextBox caja, KeyEventArgs e)
+    {
+        string t = null;
+        if (e.KeyCode == Keys.Enter) t = caja.Text + "\r\n";
+        else if (e.KeyCode == Keys.Escape) t = "\x1b";
+        else if (e.KeyData == (Keys.Control | Keys.V) || e.KeyData == (Keys.Shift | Keys.Insert))
+        {
+            string p = Clipboard.GetText().Replace("\r", "");
+            if (p.IndexOf('\n') >= 0) t = caja.Text + p.TrimEnd('\n').Replace("\n", "\r\n") + "\r\n";
+        }
+        e.SuppressKeyPress = t != null;
+        return t;
     }
     // Las flechas no escriben una letra: van como en una terminal, ESC [ A a D. Con Shift o Ctrl, no
     static string Flecha(Keys k)
@@ -395,7 +409,14 @@ class Ventana : Form
         if (monitor.TextLength > 200000) monitor.Text = monitor.Text.Substring(100000);    // Que no crezca sin fin
         int f = t.LastIndexOf('\f');                       // Como en la consola: \f borra lo anterior
         if (f >= 0) { monitor.Clear(); t = t.Substring(f + 1); }
-        monitor.AppendText(t.Replace("\r", "").Replace("\n", "\r\n"));
+        t = t.Replace("\r", "").Replace("\n", "\r\n");
+        for (int k; (k = t.IndexOf('\b')) >= 0; t = t.Substring(k + 1))      // Borra la letra de antes
+        {
+            monitor.AppendText(t.Substring(0, k));
+            if (monitor.TextLength == 0 || monitor.Text[monitor.TextLength - 1] == '\n') continue;
+            monitor.Select(monitor.TextLength - 1, 1); monitor.SelectedText = "";
+        }
+        monitor.AppendText(t);
     }
 
     void CargarPrograma()
@@ -691,8 +712,9 @@ class Ventana : Form
             }
             Pintar(salida, nuevo, Tema.Texto);
         }
+        long instrucciones = maquina.Instrucciones, ciclos = maquina.Ciclos;   // En ese orden: el simulador sigue corriendo
         string cuenta = string.Format("{0:N0} ciclos ({1} en la placa), {2:N0} instrucciones, {3:N0} ciclos de espera",
-                                      maquina.Ciclos, Maquina.Tiempo(maquina.Ciclos), maquina.Instrucciones, maquina.Esperas);
+                                      ciclos, Maquina.Tiempo(ciclos), instrucciones, maquina.Esperas);
         estado.Text = (!acabo ? "Simulando: " : !maquina.Termino ? "Simulación detenida: " : maquina.Resultado == 0 ? "Simulación: terminó bien; " :
                        "Simulación: " + Final(maquina.Resultado) + "; ") + cuenta;
         luces.Text = maquina.Placa();

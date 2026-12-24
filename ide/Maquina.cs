@@ -80,12 +80,14 @@ class Maquina
     int gL, gDl;                                         // La luz, en 8.16
     readonly uint[] medio = new uint[26];                // Los registros 15 a 25, de los triángulos
     readonly byte[] interna = new byte[16384];           // Las texturas y, desde el 8192, la tabla de luz
-    byte LeerPunto(uint b) { b &= 0x7FFFFFF; byte[] img = Imagen[b >> 22]; return img == null ? (byte)0 : img[b & 0x3FFFFF]; }
-    void Pintar(uint b, byte c)
-    {
-        b &= 0x7FFFFFF;
-        (Imagen[b >> 22] ?? (Imagen[b >> 22] = new byte[1 << 22]))[b & 0x3FFFFF] = c;
-    }
+    // Lo que dejó otro programa: en la placa, un reset no borra la paleta, las imágenes ni la memoria de gpu. Aquí
+    // empiezan con basura, y así se nota si un programa no las llenó
+    static readonly byte[] Sobras = new byte[1 << 22];
+    static Maquina() { new Random(1).NextBytes(Sobras); }
+    byte[] Lienzo(uint p) { return Imagen[p] ?? (Imagen[p] = (byte[])Sobras.Clone()); }
+    byte LeerPunto(uint b) { b &= 0x7FFFFFF; return (Imagen[b >> 22] ?? Sobras)[b & 0x3FFFFF]; }
+    void Pintar(uint b, byte c) { b &= 0x7FFFFFF; Lienzo(b >> 22)[b & 0x3FFFFF] = c; }
+    void GpuEnCero() { gDestino = gOrigen = gTamano = gU = gV = gDu = gDv = 0; gL = gDl = 0; Array.Clear(medio, 0, medio.Length); }
     // El color del punto de factor f de un tramo o un triángulo, ya con su luz; -1 si es el transparente
     int Textura(uint op, uint f)
     {
@@ -103,7 +105,8 @@ class Maquina
         uint ancho = gTamano & 0xFFF, alto = gTamano >> 16 & 0xFFF;
         double tarda = 1;                                // En ciclos de 100 MHz
         double leer = ((gOrigen & 15) + ancho + 15) / 16 * LEER_16;    // Un renglón del origen, de 16 en 16 bytes
-        if (cual == 1) gDestino = dato;
+        if (cual == 0) GpuEnCero();
+        else if (cual == 1) gDestino = dato;
         else if (cual == 2) gOrigen = dato;
         else if (cual == 3) gTamano = dato;
         else if (cual == 4)
@@ -119,7 +122,7 @@ class Maquina
                 byte c = LeerPunto(gOrigen + ((dato & 0x400) != 0 ? alto - 1 - y / n : y / n) * 2048 + ((dato & 0x200) != 0 ? ancho - 1 - x / n : x / n));
                 if ((dato & 0x100) == 0 || c != (byte)dato) Pintar(gDestino + y * 2048 + x, c);
             }
-            tarda = alto * n * (ancho * n + leer);
+            tarda = alto * (n * n * ancho + (leer > LEER_16 ? n : 1) * leer);     // Agrandado, el renglón que cabe en 16 bytes se lee una vez
         }
         else if (cual == 7)
         {
@@ -187,11 +190,10 @@ class Maquina
         lock (entrada) entrada.Clear();
         Columnas = 120; Renglones = 33; Tamano = 1; Opaca = false; X0 = 0; Y0 = 12;
         BorrarPantalla();
-        // Como al configurar la FPGA: la paleta RGB 3-3-2 y la DDR3 en ceros
         Escala = Pagina = pedida = Modo = modoPedido = 0; hastaCuadro = CUADRO;
-        for (int i = 0; i < 256; i++) Paleta[i] = (uint)((i >> 5) * 255 / 7 << 16 | ((i >> 2) & 7) * 255 / 7 << 8 | (i & 3) * 85);
-        Array.Clear(Imagen, 0, Imagen.Length);
-        gpu.Clear(); avisos.Clear(); gpuLibre = 0; gDestino = gOrigen = gTamano = gU = gV = gDu = gDv = 0; gL = gDl = 0; Array.Clear(medio, 0, medio.Length); Array.Clear(interna, 0, interna.Length);
+        for (int i = 0; i < 256; i++) Paleta[i] = BitConverter.ToUInt32(Sobras, 4 * i) & 0xFFFFFF;
+        Array.Clear(Imagen, 0, Imagen.Length); Array.Copy(Sobras, interna, interna.Length);
+        gpu.Clear(); avisos.Clear(); gpuLibre = 0; GpuEnCero();
     }
 
     void BorrarPantalla()
@@ -246,14 +248,14 @@ class Maquina
         // La simulación sigue en otro hilo: cada valor se lee una vez, para que no cambie a la mitad
         int escala = Escala, x0 = X0, y0 = Y0, w = Modo == 1 ? 1280 : 1920, h = Modo == 1 ? 720 : 1080;
         ancho = w; alto = h;
-        byte[] img = escala == 0 ? null : Imagen[Pagina];
+        byte[] img = Imagen[Pagina] ?? Sobras;
         var columna = new int[w];
         for (int x = 0; x < w; x++) columna[x] = escala == 0 ? 0 : x / escala;
         for (int y = 0; y < h; y++)
         {
             int renglon = escala == 0 ? 0 : y / escala * 2048, k = y * w;
             for (int x = 0; x < w; x++)
-                pixeles[k + x] = escala == 0 ? 0 : (int)Paleta[img == null ? 0 : img[renglon + columna[x]]];
+                pixeles[k + x] = escala == 0 ? 0 : (int)Paleta[img[renglon + columna[x]]];
         }
         lock (Pantalla)
         {
@@ -704,7 +706,7 @@ class Maquina
                 if ((dir & 0x08000000) != 0)                                    // La ventana de la imagen: 128 MiB
                 {
                     uint b = dir & 0x07FFFFFF;
-                    byte[] img = Imagen[b >> 22] ?? (Imagen[b >> 22] = new byte[1 << 22]);
+                    byte[] img = Lienzo(b >> 22);
                     for (int k = 0; k < (1 << tam); k++) img[(b & 0x3FFFFF) + k] = (byte)(dato >> 8 * k);
                     PantallaCambios++;
                 }
