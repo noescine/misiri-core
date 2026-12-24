@@ -5,17 +5,18 @@
 
 // -----------------------------------------------------------------------------
 // tb_placa: ax7035b_top con sw/hex/placa.hex y una flash W25Q vacía en J10. Comprueba que el
-// programa identifica la flash, la muestra en el display y la escribe por la UART, prende el primer
-// LED, devuelve por la UART lo que le llega, que el botón de reset apaga los LEDs y que la flash de
-// configuración nunca se selecciona y que el saludo también queda en la pantalla de HDMI1. Lo que
-// hace el arranque con un programa guardado: tb_arranque. Después carga otro programa por la UART
+// programa identifica la flash y la muestra en el display, prende el primer LED, saluda en la pantalla
+// de HDMI1, en la UART y en el USB, devuelve el texto que le llega y ejecuta el C y el ensamblador,
+// también si por el USB llega de un golpe más de lo que cabe en la cola; que el botón de reset apaga
+// los LEDs y que la flash de configuración nunca se selecciona. Lo que hace el arranque con un
+// programa guardado: tb_arranque. Después carga otro programa por la UART
 // (cargador): con la suma bien corre, con la suma mal contesta ERR y deja el núcleo detenido.
 // Al final carga uno que escribe en la ventana de la DDR3 (con ddr3.svh en lugar de la MIG)
 // mientras la MIG no acepta nada: la cola se llena, el núcleo espera y, cuando la MIG vuelve, todo
 // llega a su lugar. Otro le manda una orden a gpu, que dibuja en la DDR3 y avisa con la interrupción
-// 1. El USB 2.0 (con ft232h.svh): con la consola en la UART, el USB repite el aviso;
-// lo que llega por el USB también lo lee el programa; y un programa cargado por el USB pone la
-// consola en el USB: lo que imprime sale solo por ahí, y la UART repite el aviso.
+// 1. El USB 2.0 (con ft232h.svh): con la consola en la UART, el USB repite el aviso; y un programa
+// cargado por el USB pone la consola en el USB: lo que imprime sale solo por ahí, y la UART repite
+// el aviso.
 // -----------------------------------------------------------------------------
 
 module tb_placa;
@@ -255,41 +256,48 @@ module tb_placa;
     endtask
 
     initial begin
+        automatic string hola = "Hola, MISIRI\n", codigo = "int x = 40; while (x % 7) x++; printf(\"%d\", x);\nlw a0, 1(zero)\n2.5 * 2\n";
         wait (dut.listo);
         repeat (3) @(negedge clk);
         revisar(seg_n === segmentos("-") && $countones(~sel_n) == 1,
                 $sformatf("antes de que escriba el programa no hay guiones: seg_n = %b, sel_n = %b", seg_n, sel_n));
-        esperar_leds(4'b0001, 2000, "al arrancar no se prendió el primer LED");
+        esperar_leds(4'b0001, 200000, "al arrancar no se prendió el primer LED");   // Antes borra su memoria
         revisar_display("EF4018", "el display no muestra la identificación de la flash");
-        esperar_texto("MISIRI 00ef4018\015\n", 0);
-        revisar_pantalla("MISIRI 00ef4018", 16'h0100, "el saludo no quedó en la pantalla");
-        mandar_uart("z");
-        esperar_texto("MISIRI 00ef4018\015\nz", 12 * BIT);
-        ft.de_pc.push_back("y");                  // Por el USB: el programa también lo lee
-        esperar_texto("MISIRI 00ef4018\015\nzy", 12 * BIT);
-        esperar_usb("MISIRI: consola por UART\015\n", 2 * AVISO);
-        begin                                     // Solo avisos: el saludo fue por la UART
-            automatic string h = ft.recibido(), aviso = "MISIRI: consola por UART\015\n";
-            automatic bit bien = h.len() % aviso.len() == 0;
-            for (int i = 0; i < h.len(); i += aviso.len()) bien &= h.substr(i, i + aviso.len() - 1) == aviso;
-            revisar(bien, $sformatf("por el USB salió \"%s\", no solo avisos", h));
-        end
+        esperar_final("\n> ", 1000000);           // El saludo y el lugar donde se escribe
+        revisar(texto.substr(0, 5) == "MISIRI", $sformatf("el saludo es \"%s\"", texto));
+        esperar_usb(texto, 2000);                 // Antes de que el programa escoja, el USB alcanza a repetir el aviso
+        revisar_pantalla("MISIRI", 16'h0502, "el saludo no quedó en la pantalla");
+        texto = "";
+        foreach (hola[i]) mandar_uart(hola[i]);   // Un texto se queda en texto
+        esperar_texto("Hola, MISIRI\015\n> ", 100000);
+        texto = "";
+        foreach (codigo[i]) ft.de_pc.push_back(codigo[i]);
+        esperar_texto({"int x = 40; while (x % 7) x++; printf(\"%d\", x);\015\n42\015\n",
+                       "> lw a0, 1(zero)\015\n  ! lectura desalineada: 0x1\015\n> 2.5 * 2\015\n  = 5.0\015\n> "}, 1000000);
+        revisar(led_n === 4'b1110, "escribir un texto o un programa movió los LEDs");
         rst_n = 0;
         repeat (5) @(negedge clk);
         revisar(led_n === 4'b1111, "el botón de reset no apagó los LEDs");
         revisar(seg_n === segmentos("-"), "el botón de reset no regresó los guiones");
         rst_n = 1;
-        esperar_leds(4'b0001, 2000, "después del reset no se prendió el primer LED");
+        esperar_leds(4'b0001, 200000, "después del reset no se prendió el primer LED");
         revisar(chip.faltas == 0, $sformatf("la flash vio %0d faltas; la primera: %s", chip.faltas, chip.falta));
 
         // Cargador: un programa nuevo por la UART
-        repeat (200 * BIT) @(negedge clk);       // Que termine el saludo del arranque después del reset
         texto = "";
         programa = nuevo;
         cargar(0);
         esperar_final("STRT\015\nRDY\015\n", 80 * BIT);
         revisar_display("123456", "el programa cargado no escribió en el display");
         revisar(!dut.recibido, "el último byte de la trama quedó como recibido: el programa cargado lo leería");
+        ft.a_pc.delete();                         // No escoge salida: su consola va por la UART, y el USB solo repite el aviso
+        repeat (2 * AVISO) @(negedge clk);
+        begin
+            automatic string h = ft.recibido(), aviso = "MISIRI: consola por UART\015\n";
+            automatic bit bien = h.len() > 0 && h.len() % aviso.len() == 0;
+            for (int i = 0; i < h.len(); i += aviso.len()) bien &= h.substr(i, i + aviso.len() - 1) == aviso;
+            revisar(bien, $sformatf("por el USB salió \"%s\", no solo avisos", h));
+        end
         // Una carga que se corta a la mitad (se desconectó el cable): el cargador no se queda esperando
         texto = "";
         mandar_palabra(32'h3CC35AA5);

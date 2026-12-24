@@ -53,7 +53,7 @@ class Canal : IDisposable
             var serie = new byte[16]; var nombre = new byte[64];
             uint flags, tipo, id, lugar; IntPtr x;
             if (FT_GetDeviceInfoDetail(i, out flags, out tipo, out id, out lugar, serie, nombre, out x) != 0 || tipo != 8) continue;   // 8: FT232H
-            string s = Latin1.GetString(serie).TrimEnd('\0');
+            string s = Latin1.GetString(serie).Split('\0')[0];     // Tras el \0 viene basura
             IntPtr k;
             if (s == "" || FT_OpenEx(s, 1, out k) != 0) continue;   // Abierto por otro (Vivado, con el JTAG): no es
             ushort w0, usuario = 0;

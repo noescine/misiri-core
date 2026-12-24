@@ -41,9 +41,9 @@
 //   leídos dan 0.
 // - gpu dibuja en esa imagen sin el núcleo: de 0x2000_1004 a 0x2000_1068 están sus registros (ver
 //   gpu), que se escriben con palabras completas y entran a una cola; con la cola llena, el núcleo
-//   espera. Leído, de 0x2000_1000 (GPU_ESTADO) a 0x2000_107C da lo mismo: en el bit 0, si queda
-//   algo por hacer, y en 14:8, los lugares libres de la cola. Su aviso es la interrupción 1. Con
-//   CON_GPU en 0 no está, y todo eso da 0.
+//   espera. Escribir en 0x2000_1000 (GPU_ESTADO) los deja en 0, como cada reset del núcleo. Leído,
+//   de ahí a 0x2000_107C da lo mismo: en el bit 0, si queda algo por hacer, y en 14:8, los lugares
+//   libres de la cola. Su aviso es la interrupción 1. Con CON_GPU en 0 no está, y todo eso da 0.
 // - La DDR3 la maneja la MIG de Xilinx (el IP ddr3, que genera build.tcl desde ddr3.prj) a 400 MHz,
 //   con 200 MHz de un PLL: su lado de usuario va a 100 MHz.
 // - El cargador escucha la UART y el USB: con la marca A5 5A C3 3C por uno de los dos detiene el

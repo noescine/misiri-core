@@ -39,7 +39,7 @@ int main(void) {
     x.b[1] = 0x00;   COMPROBAR(x.w == 0x12340055);
 
     // La última palabra de dmem
-    volatile u32 *ultima = (volatile u32 *)0x1000FFFC;
+    volatile u32 *ultima = (volatile u32 *)0x1001FFFC;
     u32 guardada = *ultima;
     *ultima = 0x12345678;
     COMPROBAR(*ultima == 0x12345678);
@@ -52,6 +52,22 @@ int main(void) {
     imprimir(texto); imprimir("\n");
     COMPROBAR(texto[0] == 'I' && texto[1] == 'R' && texto[2] == 'I' && texto[3] == 'S' &&
               texto[4] == 'I' && texto[5] == 'M' && texto[6] == 0);
+
+    // Copiar y llenar: alineado, sin alinear, encimado hacia los dos lados, y cuando lo pide GCC por su cuenta
+    static struct { u8 b[300]; } a, c;
+    memset(&a, 0x5A, sizeof a);
+    c = a;
+    COMPROBAR(memcmp(&a, &c, sizeof a) == 0 && c.b[299] == 0x5A);
+    for (u32 k = 0; k < 40; k++) a.b[k] = k;
+    memcpy(c.b + 1, a.b, 30);                       // c: 5A, 0 a 29, 5A
+    COMPROBAR(c.b[0] == 0x5A && c.b[1] == 0 && c.b[30] == 29 && c.b[31] == 0x5A);
+    memmove(a.b + 4, a.b, 20);                      // a: 0 a 3, 0 a 19, 24 a 39
+    COMPROBAR(a.b[3] == 3 && a.b[4] == 0 && a.b[23] == 19 && a.b[24] == 24);
+    memmove(a.b, a.b + 4, 20);                      // a: 0 a 19, 16 a 19, 24 a 39
+    COMPROBAR(a.b[0] == 0 && a.b[19] == 19 && a.b[20] == 16 && a.b[24] == 24);
+    memset(a.b + 3, 0xFF, 6);
+    COMPROBAR(a.b[2] == 2 && a.b[3] == 0xFF && a.b[8] == 0xFF && a.b[9] == 9);
+    COMPROBAR(memcmp(a.b, c.b + 1, 3) == 0 && memcmp(a.b, c.b + 1, 4) > 0 && memcmp(c.b + 1, a.b, 4) < 0);
 
     // Bus externo: dos lecturas seguidas traen números distintos
     COMPROBAR(AZAR != AZAR);

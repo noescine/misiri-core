@@ -45,7 +45,7 @@ void grafico_renglon(u32 pagina, u32 y, const u8 *puntos, u32 n); // n puntos (m
 
 // ---- gpu, en la placa: dibuja en las imágenes de la DDR3 sin el núcleo. Las órdenes entran a una cola
 // de 64 y se hacen en orden; con la cola llena, el núcleo espera. Se escriben con sw. Un lugar es GPU_LUGAR
-#define GPU_ESTADO  (*(volatile u32 *)0x20001000)     // Bit 0: queda algo por hacer; 14:8: lugares libres en la cola
+#define GPU_ESTADO  (*(volatile u32 *)0x20001000)     // Bit 0: queda algo por hacer; 14:8: lugares libres en la cola. Escribir deja en 0 los registros, como al empezar
 #define GPU_DESTINO (*(volatile u32 *)0x20001004)     // Lugar de la esquina de arriba a la izquierda
 #define GPU_ORIGEN  (*(volatile u32 *)0x20001008)     // Lo mismo, de lo que se copia
 #define GPU_TAMANO  (*(volatile u32 *)0x2000100C)     // ancho | alto << 16, en puntos, hasta 4095
@@ -87,7 +87,8 @@ void grafico_renglon(u32 pagina, u32 y, const u8 *puntos, u32 n); // n puntos (m
 #define GPU_CON_Z           (1 << 19)                 // Opción de un triángulo, además de GPU_TEXTURA y GPU_TRANSPARENTE: solo lo que no tape otro
 typedef struct { float x, y, z, u, v, luz; } gpu_vertice;  // x, y: puntos de la imagen; z: de 0 a 32767; u, v: puntos de la textura; luz: de 0 a 7
 void gpu_cargar(u32 origen, u32 interno, u32 ancho, u32 alto);
-// El triángulo a, b, c, si va en el sentido del reloj (si no, está de espaldas). Tiene que caber en la imagen
+// El triángulo a, b, c, si va en el sentido del reloj (si no, está de espaldas). Se puede asomar por las orillas de
+// una pantalla de ANCHO puntos: x, de -(2048 - ANCHO) a 2047, y con GPU_CON_Z, de -(1024 - ANCHO) a 1023
 void gpu_triangulo(u32 imagen, const gpu_vertice *a, const gpu_vertice *b, const gpu_vertice *c, u32 opciones);
 void gpu_llenar(u32 destino, u32 ancho, u32 alto, u32 color);
 void gpu_copiar(u32 origen, u32 destino, u32 ancho, u32 alto, u32 opciones);  // El tamaño es el del origen
@@ -116,6 +117,12 @@ void flash_grabar(u32 dir, const void *datos, u32 n); // n bytes, ya borrados, d
 // ---- Resultado. Si algo no se cumple, el programa termina con el número de línea
 void fin(u32 resultado) __attribute__((noreturn));
 #define COMPROBAR(bien) do { if (!(bien)) fin(__LINE__); } while (0)
+
+// ---- Copiar y llenar memoria. GCC también las llama por su cuenta, como al copiar una estructura grande
+void *memcpy(void *destino, const void *origen, u32 n);   // Sin que se encimen
+void *memmove(void *destino, const void *origen, u32 n);  // Aunque se encimen
+void *memset(void *destino, int valor, u32 n);
+int   memcmp(const void *a, const void *b, u32 n);
 
 void imprimir_car(char c);                            // En la placa, espera a que la pantalla y la salida escogida estén libres
 void pantalla_car(char c);                            // Solo en la terminal de HDMI1, sin esperar a la UART

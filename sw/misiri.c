@@ -1,5 +1,38 @@
-// misiri.c: salida de texto por la consola del bus externo y manejo de la flash.
+// misiri.c: texto, pantalla, imagen, copiar y llenar memoria, y manejo de la flash.
 #include "misiri.h"
+
+typedef u32 __attribute__((may_alias)) palabra;          // Cualquier dato, de a 4 bytes
+
+void *memcpy(void *destino, const void *origen, u32 n) {
+    u8 *d = destino;
+    const u8 *o = origen;
+    if (((u32)d | (u32)o) % 4 == 0)
+        for (; n >= 4; n -= 4, d += 4, o += 4) *(palabra *)d = *(const palabra *)o;
+    while (n--) *d++ = *o++;
+    return destino;
+}
+
+void *memmove(void *destino, const void *origen, u32 n) {
+    u8 *d = destino;
+    const u8 *o = origen;
+    if (d <= o || d >= o + n) return memcpy(d, o, n);
+    while (n--) d[n] = o[n];                             // Del final al principio
+    return destino;
+}
+
+void *memset(void *destino, int valor, u32 n) {
+    u8 *d = destino;
+    if ((u32)d % 4 == 0)
+        for (; n >= 4; n -= 4, d += 4) *(palabra *)d = (u8)valor * 0x01010101u;
+    while (n--) *d++ = valor;
+    return destino;
+}
+
+int memcmp(const void *a, const void *b, u32 n) {
+    const u8 *x = a, *y = b;
+    for (; n; n--, x++, y++) if (*x != *y) return *x - *y;
+    return 0;
+}
 
 void pantalla_car(char c) {
     while (PANTALLA & 1) {}
@@ -68,7 +101,8 @@ void gpu_triangulo(u32 imagen, const gpu_vertice *a, const gpu_vertice *b, const
     float xb = b->x - a->x, yb = b->y - a->y, xc = c->x - a->x, yc = c->y - a->y;
     float area = xb * yc - xc * yb, inv = 1.0f / area;
     float menor = a->x < b->x ? a->x : b->x;
-    s32 x0 = (s32)(c->x < menor ? c->x : menor);
+    if (c->x < menor) menor = c->x;
+    s32 x0 = (s32)menor - (menor < 0);                        // Hacia abajo también si se asoma por la izquierda: GPU_XI no puede ser negativo
     float fx = (float)x0 + 0.5f - a->x, fy = (float)y0 + 0.5f - a->y, base = (float)x0 - 0.5f;
 #define PLANO(campo, V0, DX, DY) do { \
         float p_ = b->campo - a->campo, q_ = c->campo - a->campo, gx_ = (p_ * yc - q_ * yb) * inv, gy_ = (q_ * xb - p_ * xc) * inv; \
