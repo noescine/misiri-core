@@ -271,7 +271,7 @@ proc check {} {
     puts "\n== check: sin avisos; los [llength $pins] bits de los puertos se usan"
 }
 
-# Mide el reloj máximo y el tamaño. Son las cifras del README y de la sección 10 del PDF.
+# Mide el reloj máximo y el tamaño. Son las cifras del README y de la sección 11 del PDF.
 proc measure {} {
     set dir [file join $::repo build measure]
     file mkdir $dir
