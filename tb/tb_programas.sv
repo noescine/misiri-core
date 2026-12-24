@@ -17,7 +17,8 @@ module tb_programas;
     localparam int LIMITE = 400000;                      // Ciclos
     localparam int ESPERA_D = 133, ESPERA_I = 135;       // Ciclos que tarda de más lo que está en la flash
     string PROGRAMAS [] = '{"basico", "enteros", "memoria", "funciones", "flotantes", "mandelbrot",
-                            "trampas", "interrupciones", "tiempos", "temporizador", "flash", "sha256"};
+                            "trampas", "interrupciones", "tiempos", "temporizador", "flash", "sha256",
+                            "raros", "ensamblador"};
 
     reg         clk = 0, rst_n = 0;
     reg  [7:1]  lineas = 0;
