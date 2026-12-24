@@ -122,7 +122,7 @@ class Ventana : Form
         foreach (string g in Rendimiento.GRUPOS) { string grupo = g; quietos.Add(Opcion(mRendimiento, "Medir &" + g, Keys.None, delegate { Medir(grupo); })); }
         // Los ejemplos, por lo que muestran; el que no está aquí queda suelto en el menú. Las pruebas revisan el núcleo con COMPROBAR
         string[][] grupos = {
-            new[] { "&2D", "atrapa", "fractal", "giro", "gpu", "mundo", "pintar", "vida", "video" },
+            new[] { "&2D", "atrapa", "atrapa_base", "fractal", "giro", "gpu", "jacaranda", "luciernagas", "mundo", "mundo_base", "pintar", "vida", "video" },
             new[] { "&3D", "anillos", "laberinto", "plaza", "raytracer" },
             new[] { "&Cálculo", "matrices", "modelo", "pi", "sha256" },
             new[] { "&Pruebas del núcleo", "enteros", "flash", "flotantes", "funciones", "interrupciones", "mandelbrot", "memoria", "tiempos", "trampas" } };
