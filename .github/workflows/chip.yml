@@ -18,11 +18,10 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - {nombre: a0, opciones: '-c "SYNTH_HIERARCHY_MODE=deferred_flatten" -c "SYNTH_STRATEGY=AREA 0" --to OpenROAD.GlobalRouting'}
-          - {nombre: d0, opciones: '-c "SYNTH_HIERARCHY_MODE=deferred_flatten" -c "SYNTH_STRATEGY=DELAY 0" --to OpenROAD.GlobalRouting'}
-          - {nombre: d1, opciones: '-c "SYNTH_HIERARCHY_MODE=deferred_flatten" -c "SYNTH_STRATEGY=DELAY 1" --to OpenROAD.GlobalRouting'}
-          - {nombre: d3, opciones: '-c "SYNTH_HIERARCHY_MODE=deferred_flatten" -c "SYNTH_STRATEGY=DELAY 3" --to OpenROAD.GlobalRouting'}
-          - {nombre: d4, opciones: '-c "SYNTH_HIERARCHY_MODE=deferred_flatten" -c "SYNTH_STRATEGY=DELAY 4" -c DESIGN_REPAIR_REMOVE_BUFFERS=true --to OpenROAD.GlobalRouting'}
+          - {nombre: p0, periodo: 40, opciones: '--to OpenROAD.GlobalRouting'}
+          - {nombre: p1, periodo: 40, opciones: '-c PL_TIMING_DRIVEN=true --to OpenROAD.GlobalRouting'}
+          - {nombre: p2, periodo: 40, opciones: '-c PL_TIMING_DRIVEN=true -c PL_TARGET_DENSITY_PCT=45 --to OpenROAD.GlobalRouting'}
+          - {nombre: g1, periodo: 50, opciones: '-c PL_TIMING_DRIVEN=true'}
     steps:
       - uses: AdityaGarg8/remove-unwanted-software@v5
         with: {remove-dotnet: "true", remove-android: "true", remove-haskell: "true", remove-codeql: "true", remove-docker-images: "true"}
@@ -38,8 +37,12 @@ jobs:
           git clone -q https://github.com/IHP-GmbH/ihp-sg13-librelane-template plantilla
           git -C plantilla checkout -q a7c0d22970787d7a250992b6cd4cee65a8ad356a
           nix develop ./plantilla --command ciel enable e73adb4045731ddec21634146d536380057f6a26 --pdk-root $PWD/pdk --pdk-family ihp-sg13
+      - name: Síntesis
+        run: |
+          sed -i 's/-period 40 /-period ${{ matrix.periodo }} /' chip/chip.sdc
+          PDK_ROOT=$PWD/pdk nix develop ./plantilla --command yosys -q -c chip/sintesis.tcl
       - name: LibreLane
-        run: nix develop ./plantilla --command librelane chip/config.yaml --pdk ihp-sg13g2 --pdk-root $PWD/pdk --manual-pdk --run-tag chip --hide-progress-bar --condensed ${{ matrix.opciones }}
+        run: nix develop ./plantilla --command librelane chip/config.yaml --skip Yosys.Synthesis -e nl=chip/red.v --pdk ihp-sg13g2 --pdk-root $PWD/pdk --manual-pdk --run-tag chip --hide-progress-bar --condensed ${{ matrix.opciones }}
       - name: Lo que quedó
         if: always()
         run: |

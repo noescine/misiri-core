@@ -1,0 +1,39 @@
+# -----------------------------------------------------------------------------
+# sintesis.tcl: del Verilog a las compuertas de IHP con Yosys, en chip/red.v. Se corre desde la raíz del repo, con
+# PDK_ROOT puesto: yosys -c chip/sintesis.tcl. LibreLane sigue desde ahí.
+#
+# - Las recetas de LibreLane tratan todo el circuito como un solo bloque: apuran el camino más largo, que tiene
+#   40 ns, y a lo demás le quitan velocidad para ahorrar área. Aquí cada grupo se apura por su cuenta: lo que va de
+#   la instrucción a la memoria de datos, que tiene medio ciclo; lo del reloj de la imagen, y el resto.
+# - Sin el abc general de synth, que convierte los sumadores en cadenas de acarreo.
+# - Sin amplificadores: los pone OpenROAD, cuando ya sabe a qué distancia está cada cosa.
+# -----------------------------------------------------------------------------
+yosys -import
+set pdk $::env(PDK_ROOT)/ihp-sg13g2
+set bib $pdk/libs.ref/sg13g2_stdcell/lib/sg13g2_stdcell_slow_1p08V_125C.lib
+set receta "+strash;ifraig;scorr;&get,-n;&if,-g,-K,6;&dch,-f;&if,-g,-K,6;&dch,-f;&nf;&put;topo;upsize;dnsize;stime,-p"
+
+# Los archivos y las memorias son los de config.yaml
+set f [open chip/config.yaml]; set config [read $f]; close $f
+foreach {- v} [regexp -all -inline -line {^- dir::(\S+\.v)} $config] { foreach w [glob chip/$v] { read_verilog -sv $w } }
+foreach {- v} [regexp -all -inline {vh: \[pdk_dir::(\S+)\]} $config] { read_verilog -sv -lib -D FUNCTIONAL $pdk/$v }
+read_verilog -sv -lib $pdk/libs.ref/sg13g2_io/verilog/sg13g2_io.v
+read_liberty -lib -ignore_miss_func $bib
+
+hierarchy -check -top misiri_chip
+setattr -unset keep w:*                   ;# Son para Vivado
+synth -top misiri_chip -flatten -booth -noabc -extra-map +/choices/sklansky.v
+dfflibmap -liberty $bib
+opt_clean -purge
+select -set medio t:RM_IHPSG13_1P_2048x64* t:RM_IHPSG13_1P_8192x32* %u %ci1 %cie* {t:$_*} %i
+select -set video w:u_completo.clk_pixel %co1 %ci1 %cie* {t:$_*} %i @medio %d
+select -set resto {t:$_*} @medio %d @video %d
+foreach g {medio video resto} { select -assert-min 1000 @$g; abc -liberty $bib -script $receta @$g }
+
+setundef -zero
+hilomap -hicell sg13g2_tiehi L_HI -locell sg13g2_tielo L_LO
+splitnets
+opt_clean -purge
+check -mapped -assert
+stat -liberty $bib
+write_verilog -noattr -noexpr -nohex -nodec -defparam chip/red.v

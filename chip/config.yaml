@@ -17,6 +17,7 @@ meta:
 DESIGN_NAME: misiri_chip
 VERILOG_DEFINES: [FUNCTIONAL]              # Los modelos de las memorias, sin tiempos
 RUN_LINTER: false                          # Ya lo revisan check y tb_chip; aquí las memorias son cajas negras
+# De aquí lee también sintesis.tcl; la red de compuertas que hace, red.v, se le entrega a LibreLane sin su síntesis
 VERILOG_FILES:
 - dir::misiri_chip.v
 - dir::sdram.v
@@ -60,8 +61,7 @@ CLOCK_PERIOD: 13.468
 PNR_SDC_FILE: dir::chip.sdc
 SIGNOFF_SDC_FILE: dir::chip.sdc
 FALLBACK_SDC: dir::chip.sdc
-SYNTH_CORNER: nom_slow_1p08V_125C
-EXTRA_EXCLUDED_CELLS: ["sg13g2_IOPad*"]   # Sin esto, ABC usa patas como amplificadores
+EXTRA_EXCLUDED_CELLS: ["sg13g2_IOPad*"]   # Las patas también son amplificadores en su biblioteca
 PNR_CORNERS: [nom_slow_1p08V_125C, nom_fast_1p32V_m40C]
 
 FP_SIZING: absolute
