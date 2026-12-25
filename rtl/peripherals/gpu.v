@@ -73,7 +73,6 @@ module gpu (
     output wire         app_en,
     input  wire         app_rdy,
     output wire [127:0] app_wdf_data,
-    output wire         app_wdf_end,
     output wire [15:0]  app_wdf_mask,
     output wire         app_wdf_wren,
     input  wire         app_wdf_rdy,
@@ -151,7 +150,6 @@ module gpu (
     assign app_cmd      = g_pide ? g_cmd : {2'b00, ~w_hay};
     assign app_addr     = g_pide ? g_addr : {2'b00, w_hay ? w_dir : l_dir, 3'b000};
     assign app_wdf_wren = g_wdf_wren | w_pasa;
-    assign app_wdf_end  = app_wdf_wren;
     assign app_wdf_data = g_pide ? g_wdf_data : w_dato;
     assign app_wdf_mask = g_pide ? g_wdf_mask : ~w_bytes;
     assign g_rdy        = app_rdy;

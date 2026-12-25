@@ -36,13 +36,13 @@ module fpu (
     wire neg_prod = ~op[5] & op[1];
     wire neg_c    = op[0];
 
-    wire        ma_sign, ma_cancel, ma_sticky, ma_nan, ma_inf, ma_nv;
+    wire        ma_sign, ma_cancel, ma_sticky, ma_nan, ma_inf, ma_nv, ma_borrow;
     wire [9:0]  ma_exp;
-    wire [76:0] ma_mag;
+    wire [76:0] ma_mag, ma_mag_c;
     fpu_muladd u_muladd (
         .a(a), .b(ma_b), .c(ma_c), .neg_prod(neg_prod), .neg_c(neg_c),
-        .sign(ma_sign), .cancel(ma_cancel), .exp(ma_exp), .mag(ma_mag), .sticky(ma_sticky),
-        .is_nan(ma_nan), .is_inf(ma_inf), .nv(ma_nv)
+        .sign(ma_sign), .cancel(ma_cancel), .exp(ma_exp), .mag(ma_mag), .mag_c(ma_mag_c),
+        .borrow(ma_borrow), .sticky(ma_sticky), .is_nan(ma_nan), .is_inf(ma_inf), .nv(ma_nv)
     );
 
     // ---- División
@@ -70,10 +70,12 @@ module fpu (
     wire [31:0] in_abs = in_neg ? -a : a;
 
     // ---- Registro entre el valor exacto y el redondeo
-    reg         sign, cancel, ma_rest, is_nan, is_inf, nv, dz;
+    reg         sign, cancel, ma_rest, is_nan, is_inf, nv, dz, borrow;
     reg  [9:0]  exp;
-    reg  [76:0] mag;
+    reg  [76:0] mag, mag_c;
     always @(posedge clk) if (core_enable) begin
+        mag_c  <= ma_mag_c;
+        borrow <= ma_borrow;
         case (op)
             `FP_DIV: begin
                 {sign, cancel, ma_rest, is_nan, is_inf, nv, dz} <=
@@ -107,7 +109,7 @@ module fpu (
     wire [31:0] rnd_result;
     wire [4:0]  rnd_flags;
     fpu_round u_round (
-        .sign(sign), .cancel(cancel), .exp(exp), .mag(mag), .sticky(sticky),
+        .sign(sign ^ (borrow & ~is_inf)), .cancel(cancel), .exp(exp), .mag(borrow ? mag_c : mag), .sticky(sticky),
         .is_nan(is_nan), .is_inf(is_inf), .nv(nv), .dz(dz), .rm(rm),
         .result(rnd_result), .flags(rnd_flags)
     );

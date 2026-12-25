@@ -1,4 +1,4 @@
-// OBLEA: un juego en 3D para MISIRI (54 MHz y GPU), en un solo archivo.
+// OBLEA: un juego en 3D para MISIRI (60 MHz y GPU), en un solo archivo.
 // En la fábrica de chips todas las máquinas despertaron, y solo queda la técnica del turno de noche, con su remachadora.
 // Son tres niveles: hay que hallar el fusible de cada puerta y llegar a la palanca de salida. Hay cuartos secretos.
 //
@@ -1537,7 +1537,7 @@ int main(void) {
     empezar(1);
     u32 antes = leer_csr(mcycle), color = 0;
     for (pag = 0;; pag ^= 1) {
-        u32 ahora = leer_csr(mcycle), n = (ahora - antes + 450000) / 900379;                 // Los cuadros que pasaron: el juego va igual de rápido aunque se dibuje menos
+        u32 ahora = leer_csr(mcycle), n = (ahora - antes + CUADRO_720 / 2) / CUADRO_720;                 // Los cuadros que pasaron: el juego va igual de rápido aunque se dibuje menos
         n = n < 1 ? 1 : n > 4 ? 4 : n; antes = ahora;
         leer_teclas();
         while (n--) { tic++; if (automatico) piloto(); jugar(); vivir(); mecanismos(); if (golpe > 0) golpe -= golpe > 120 ? 8 : 4; if (premio > 0) premio -= 6; }
@@ -1552,7 +1552,7 @@ int main(void) {
         if (ganado || pide) {
             u32 q = pide; pide = 0;
             if (q == 3) { gpu_esperar(); resolucion(escala == 2); continue; }
-            if (ganado) { letrero(9, "                               NIVEL TERMINADO"); while (leer_csr(mcycle) - ahora < 108000000); letrero(9, ""); }
+            if (ganado) { letrero(9, "                               NIVEL TERMINADO"); while (leer_csr(mcycle) - ahora < 2 * FRECUENCIA); letrero(9, ""); }
             nivel_ = q == 2 ? nivel_ : (nivel_ + 1) % NIVELES_N;
             empezar(q == 2);
         }

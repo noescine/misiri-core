@@ -49,7 +49,6 @@ module grafico (
     output wire         app_en,
     input  wire         app_rdy,
     output wire [127:0] app_wdf_data,
-    output wire         app_wdf_end,
     output wire [15:0]  app_wdf_mask,
     output wire         app_wdf_wren,
     input  wire         app_wdf_rdy,
@@ -249,7 +248,6 @@ module grafico (
     assign app_cmd      = leyendo ? 3'b001 : 3'b000;
     assign app_addr     = leyendo ? {2'b00, p_leer, r_leer, k_pide, 3'b000} : {2'b00, w_palabra[24:2], 3'b000};
     assign app_wdf_wren = escribiendo && !dato_dado;
-    assign app_wdf_end  = app_wdf_wren;
     assign app_wdf_data = {4{escrita[31:0]}};
     assign app_wdf_mask = ~({12'd0, w_bytes} << (4 * w_palabra[1:0]));
 endmodule

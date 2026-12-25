@@ -1,6 +1,6 @@
 // mundo: un juego de plataformas. Las flechas de los lados hacen caminar, la de arriba salta, la de abajo detiene, y q
 // termina. Se aplasta a las babas cayéndoles encima; los picos y los hoyos cuestan una vida, y la bandera guarda el lugar.
-// Es mundo_base, el juego del manual, ya crecido: un mundo de 128 cuadros, tres planos, enemigos, animación y final.
+// Es el de plataformas del manual (sección 7), ya crecido: un mundo de 128 cuadros, tres planos, enemigos, animación y final.
 //
 // A 640 x 360 puntos de 2 x 2 pixeles y 60 cuadros por segundo. Los planos se dibujan una sola vez; en cada cuadro gpu
 // copia la parte que se ve de cada uno, los de atrás más despacio, y encima lo que se mueve.

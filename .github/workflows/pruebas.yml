@@ -1,0 +1,21 @@
+# Las simulaciones de tb/ en cada PR, con Verilator: Vivado no está aquí. Cada vez empieza en otra semilla
+name: pruebas
+on: pull_request
+permissions:
+  contents: read
+jobs:
+  simular:
+    runs-on: ubuntu-latest
+    container: verilator/verilator:v5.054
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - name: riscv-tests
+        run: |
+          apt-get update -qq && apt-get install -y -qq gcc-riscv64-unknown-elf > /dev/null
+          git clone -q https://github.com/riscv-software-src/riscv-tests build/riscv-tests
+          git -C build/riscv-tests checkout -q d11abcf43810c3f3abcb3e033d4b7de165cd07e7
+          git -C build/riscv-tests submodule update -q --init env
+          python3 scripts/sw/oficiales.py build/riscv-tests
+      - name: Verilator
+        run: SEMILLA=${{ github.run_number }}000 bash scripts/verilator.sh

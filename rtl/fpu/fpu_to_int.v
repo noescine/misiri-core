@@ -36,15 +36,19 @@ module fpu_to_int (
             default: up = g & (s | fixed[33]);
         endcase
     end
-    wire [31:0] value = fixed[64:33] + {31'd0, up};
-
     wire negative = sign & ~is_nan;    // NaN se trata como un positivo enorme
-    wire overflow = is_unsigned ? (negative & (value != 32'd0))
-                                : (negative ? (value > 32'h8000_0000) : value[31]);
+
+    // Al negativo se le voltean los bits y se le suma 1, junto con el del redondeo
+    wire [31:0] value = (fixed[64:33] ^ {32{negative}}) + {31'd0, up ^ negative};
+
+    // Un número con fracción es menor que 2^24: redondearlo no lo saca de rango, salvo de -0.5 a -1
+    // cuando se pide sin signo
+    wire overflow = is_unsigned ? negative & ((exp >= 8'd127) | up)
+                                : (exp == 8'd158) & ~(negative & ~|a[22:0]);
     assign nv = too_big | overflow;
     assign nx = ~nv & (g | s);
 
     wire [31:0] limit = is_unsigned ? (negative ? 32'd0 : 32'hFFFF_FFFF)
                                     : (negative ? 32'h8000_0000 : 32'h7FFF_FFFF);
-    assign result = nv ? limit : negative ? -value : value;
+    assign result = nv ? limit : value;
 endmodule

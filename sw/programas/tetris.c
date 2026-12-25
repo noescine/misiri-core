@@ -1,4 +1,4 @@
-// tetris: Tetris a 1280x720 y 60 cuadros por segundo, dibujado con la GPU. Para MISIRI (54 MHz)
+// tetris: Tetris a 1280x720 y 60 cuadros por segundo, dibujado con la GPU. Para MISIRI (60 MHz)
 // A/D o flechas: mover     W/X/arriba: girar     Z: girar al reves     S/abajo: bajar     Espacio: caer
 // C: guardar la pieza      P: piloto automatico  R: reiniciar
 //

@@ -27,13 +27,14 @@ module fpu_round (
     wire [9:0]  room  = exp - 10'd1;
     wire        tight = ({3'd0, zeros} > room);
     wire [6:0]  shift = tight ? room[6:0] : zeros;
-    wire [76:0] n     = mag << shift;
+    wire [76:0] m     = mag << {shift[6:4], 4'd0};     // De 16 en 16, y luego lo que falte
+    wire [76:0] n     = m << shift[3:0];
     wire [9:0]  exp_n = n[76] ? exp - {3'd0, shift} : 10'd0;
 
     // ---- Redondear: g es el primer bit que se pierde, r el siguiente y s los demás
     wire g = n[52];
     wire r = n[51];
-    wire s = (|n[50:0]) | sticky;
+    wire s = (|n[50:36]) | (|m[35:0]) | sticky;        // Los de m no se salen de aquí al recorrerlos
     wire inexact = g | r | s;
     reg  up;                           // Sumar 1 al último bit que queda
     reg  up_next;                      // Lo mismo, si quedara un bit más
@@ -46,10 +47,13 @@ module fpu_round (
             default: begin up = g & (r | s | n[53]); up_next = r;               end
         endcase
     end
-    // El acarreo pasa solo de la fracción al exponente
-    wire [32:0] packed_up = {exp_n, n[75:53]} + {32'd0, up};
+    // La suma se hace antes de saber si toca. El acarreo pasa solo de la fracción al exponente, y si
+    // con él ya no cabe queda justo el infinito
+    wire [32:0] down = {exp_n, n[75:53]};
+    wire [32:0] next = down + 33'd1;
 
-    wire overflow = (packed_up[32:23] >= 10'd255);
+    wire big      = (exp_n >= 10'd255);
+    wire overflow = big | (up & (&next[30:23]));
     wire to_inf   = (rm == `RM_RNE) | (rm == `RM_RMM) | (rm == `RM_RDN & sign) | (rm == `RM_RUP & ~sign);
     // RISC-V decide si es subnormal después de redondear, como si el exponente no tuviera mínimo
     wire underflow = inexact & ~n[76] & ~((&n[75:52]) & up_next);
@@ -57,11 +61,13 @@ module fpu_round (
     wire exact_zero = ~(|mag) & ~sticky;
     wire zero_sign  = cancel ? (rm == `RM_RDN) : sign;
 
-    assign result = is_nan     ? 32'h7FC0_0000 :
-                    is_inf     ? {sign, 8'hFF, 23'd0} :
-                    exact_zero ? {zero_sign, 31'd0} :
-                    overflow   ? (to_inf ? {sign, 8'hFF, 23'd0} : {sign, 8'hFE, {23{1'b1}}}) :
-                    {sign, packed_up[30:0]};
+    wire        special = is_nan | is_inf | exact_zero | big;
+    wire [31:0] fixed   = is_nan     ? 32'h7FC0_0000 :
+                          is_inf     ? {sign, 8'hFF, 23'd0} :
+                          exact_zero ? {zero_sign, 31'd0} :
+                          to_inf     ? {sign, 8'hFF, 23'd0} :
+                          {sign, 8'hFE, {23{1'b1}}};
+    assign result = special ? fixed : {sign, up ? next[30:0] : down[30:0]};
     assign flags  = (is_nan | is_inf) ? {nv, dz, 3'b000} :
                     {2'b00, overflow, underflow, inexact | overflow};
 endmodule

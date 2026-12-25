@@ -337,7 +337,7 @@ static void dhcp_leer(void) {
     for (const u8 *o = m.b + 248, *fin = m.b + largo; o + 6 <= fin && *o != 255; o += *o ? 2 + o[1] : 1)
         if (*o < 64) memcpy(&opcion[*o], o + 2, 4);
     opcion[50] = m.w[6]; opcion[53] &= 255;
-    if (opcion[53] == 5) renueva = leer_csr(mcycleh) + v32(opcion[51]) / 160;    // A medio plazo: mcycleh sube cada 79.5 s
+    if (opcion[53] == 5) renueva = leer_csr(mcycleh) + v32(opcion[51]) / 143;    // A medio plazo: mcycleh sube cada 71.6 s
     if (opcion[53] == 6) red_placa.direccion = 0;
 }
 
@@ -516,8 +516,8 @@ u32 flash_identificar(void) {
     return id;
 }
 
-// Antes de FLASH_LIBRE está el programa que la placa carga al encender
-static void zona_libre(u32 dir) { if (dir < FLASH_LIBRE) fin(FLASH_PROTEGIDA); }
+u32 flash_libre = FLASH_LIBRE;
+static void zona_libre(u32 dir) { if (dir < flash_libre) fin(FLASH_PROTEGIDA); }
 
 void flash_borrar(u32 dir) { zona_libre(dir); orden(0x20, dir); terminar(); }
 

@@ -2,8 +2,9 @@
 // -----------------------------------------------------------------------------
 // fpu_sqrt: raíz cuadrada. Siempre tarda lo mismo.
 //
-// Es la raíz a mano, en binario: se bajan dos bits del radicando, se prueba si cabe
-// (raíz, 01) y, si cabe, el siguiente bit de la raíz es 1.
+// Es la raíz a mano, en binario: se bajan dos bits del radicando y se resta (raíz, 01); si
+// cabe, el siguiente bit de la raíz es 1. Si no cabe no se deshace la resta: el residuo queda
+// negativo y el paso siguiente suma (raíz, 11), que da lo mismo.
 // Ciclo 0: normaliza y saca el primer bit, que siempre es 1. Ciclos 1 a 4: 6 bits cada uno.
 // -----------------------------------------------------------------------------
 module fpu_sqrt (
@@ -33,10 +34,10 @@ module fpu_sqrt (
     wire [25:0] radicand = odd ? {man, 2'b00} : {1'b0, man, 1'b0};
 
     reg [23:0] rad;                    // Bits del radicando que faltan por bajar
-    reg [26:0] rem;
+    reg [27:0] rem;                    // Con signo
     reg [24:0] root;
 
-    wire [26:0] r [0:6];
+    wire [27:0] r [0:6];
     wire [24:0] q [0:6];
     wire [23:0] d [0:6];
     assign r[0] = rem;
@@ -45,18 +46,16 @@ module fpu_sqrt (
     genvar i;
     generate
         for (i = 0; i < 6; i = i + 1) begin : g_stage
-            wire [28:0] x = {r[i], d[i][23:22]};
-            wire [29:0] t = {1'b0, x} - {3'd0, q[i], 2'b01};
-            wire        fits = ~t[29];
-            assign r[i+1] = fits ? t[26:0] : x[26:0];
-            assign q[i+1] = {q[i][23:0], fits};
+            wire resta = ~r[i][27];
+            assign r[i+1] = {r[i][25:0], d[i][23:22]} + {resta, q[i] ^ {25{resta}}, 2'b11};
+            assign q[i+1] = {q[i][23:0], ~r[i+1][27]};
             assign d[i+1] = {d[i][21:0], 2'b00};
         end
     endgenerate
 
     always @(posedge clk) if (core_enable) begin
         if (step == 3'd0) begin
-            rem  <= {25'd0, radicand[25:24]} - 27'd1;
+            rem  <= {26'd0, radicand[25:24]} - 28'd1;
             root <= 25'd1;
             rad  <= radicand[23:0];
         end else begin
@@ -70,7 +69,8 @@ module fpu_sqrt (
     wire signed [10:0] exp_r = ((ea_n + 11'sd127) >>> 1) + 11'sd26;
     assign exp    = exp_r[9:0];
     assign mag    = q[6] & {25{~za}};
-    assign sticky = (|rem) & ~za;
+    wire [27:0] rest = rem + ({2'd0, root, 1'b1} & {28{rem[27]}});
+    assign sticky = (|rest) & ~za;
 
     assign nv     = xa | (sign & ~za & ~na);
     assign is_nan = nv | na;

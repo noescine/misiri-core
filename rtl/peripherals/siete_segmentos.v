@@ -8,7 +8,7 @@
 // Segmentos y dígitos se prenden con 0: seg_n[0] es A ... seg_n[6] es G y seg_n[7] el punto.
 // -----------------------------------------------------------------------------
 module siete_segmentos #(
-    parameter CICLOS = 54000                  // 1 ms por dígito a 54 MHz: el display completo, a 167 Hz
+    parameter CICLOS = 60000                  // 1 ms por dígito a 60 MHz: el display completo, a 167 Hz
 )(
     input  wire        clk,
     input  wire        rst_n,

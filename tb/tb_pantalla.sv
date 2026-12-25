@@ -194,6 +194,12 @@ module tb_pantalla;
         contar(2400, "borrar con \\f");
         leer_pantalla("después de \\f");
 
+        // Con una sola columna, cada letra cae en la última
+        ciclo(3, 32'h0000_0301);
+        contar(3, "al poner 1 × 3");
+        letras("abcd"); ciclo(1, LF); letras("e"); ciclo(1, BS); letras("fg");
+        leer_pantalla("una columna");
+
         // Al azar: sobre todo letras y \n, para que suba seguido. Casi siempre espera a que no
         // esté ocupada, como imprimir; si no, el byte se pierde. A veces cambia el formato
         for (int k = 0; k < 40000; k++) begin

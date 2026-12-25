@@ -85,7 +85,6 @@ class Ventana : Form
         Font = new Font("Segoe UI", 9);
         ToolStripManager.Renderer = new Tema();
         BackColor = Tema.Panel; ForeColor = Tema.Texto;
-        KeyPreview = true;
         try { Icon = Icon.ExtractAssociatedIcon(Application.ExecutablePath); } catch (ArgumentException) { }
 
         var menu = new MenuStrip();
@@ -111,6 +110,7 @@ class Ventana : Form
 
         quietos.Add(Opcion(mPlaca, "&Cargar el programa en la placa", Keys.F8, delegate { CargarPrograma(); }));
         quietos.Add(Opcion(mPlaca, "Cargar un .&hex en la placa...", Keys.None, delegate { CargarHex(); }));
+        quietos.Add(Opcion(mPlaca, "Guardar el programa en la flash de &J10", Keys.None, delegate { CargarPrograma(true); }));
         Opcion(mPlaca, "&Monitor de la placa", Keys.Control | Keys.M, delegate { pestanas.SelectedTab = pPlaca; enviar.Focus(); });
         mPlaca.DropDownItems.Add(new ToolStripSeparator());
         Opcion(mPlaca, "Poner un circuito en la &FPGA (JTAG)...", Keys.None, delegate { Circuito(false); });
@@ -123,9 +123,9 @@ class Ventana : Form
         // Los ejemplos, por lo que muestran; el que no está aquí queda suelto en el menú. Las pruebas revisan el núcleo con COMPROBAR
         string[][] grupos = {
             new[] { "&Juegos" }.Concat(Inicio.JUEGOS).ToArray(),
-            new[] { "&2D", "arbolito", "atrapa", "atrapa_base", "fractal", "giro", "gpu", "jacaranda", "luciernagas", "mundo", "mundo_base", "pintar", "vida", "video" },
+            new[] { "&2D", "arbolito", "atrapa", "fractal", "giro", "gpu", "jacaranda", "luciernagas", "mundo", "pintar", "vida", "video" },
             new[] { "&3D", "anillos", "laberinto", "plaza", "raytracer" },
-            new[] { "Pe&riféricos", "pines", "red", "sonido", "temperatura" },
+            new[] { "Pe&riféricos", "grabador", "pines", "red", "sonido", "temperatura" },
             new[] { "&Cálculo", "flops", "matrices", "modelo", "pi", "sha256" },
             new[] { "&Núcleo, paso a paso", "avisos", "ciclos", "ensamblador", "raros" },
             new[] { "&GPU, paso a paso", "cola", "costos", "cuadro", "estirar", "rombo" },
@@ -423,9 +423,9 @@ class Ventana : Form
         monitor.AppendText(t);
     }
 
-    void CargarPrograma()
+    void CargarPrograma(bool guardar = false)
     {
-        if (Compilado()) CargarEnPlaca(compilado.Palabras, archivo == null ? "el programa" : Path.GetFileName(archivo));
+        if (Compilado()) CargarEnPlaca(compilado.Palabras, archivo == null ? "el programa" : Path.GetFileName(archivo), guardar);
     }
     string carpetaHex;
     void CargarHex()
@@ -452,29 +452,32 @@ class Ventana : Form
         return serie;
     }
 
-    // En otro hilo: así no se pierde lo primero que imprime el programa
-    void CargarEnPlaca(uint[] palabras, string nombre)
+    // En otro hilo: así no se pierde lo primero que imprime el programa. Con guardar, queda en la flash de J10
+    void CargarEnPlaca(uint[] palabras, string nombre, bool guardar = false)
     {
         pestanas.SelectedTab = pPlaca;
         Canal s = Tomar();
         if (s == null) return;
         Decir("En la placa, por " + s.PortName + ": esto no es una simulación. Lo que imprime sale en la pestaña Placa.");
         Encabezar(nombre);
-        estado.Text = "Cargando " + nombre + " en la placa...";
+        string que = guardar ? "Guardando " + nombre + " en la flash de J10" : "Cargando " + nombre + " en la placa";
+        estado.Text = que + "...";
         new Thread(delegate()
         {
-            string error = Placa.Cargar(s, palabras, p => BeginInvoke((Action)(() => estado.Text = "Cargando " + nombre + " en la placa: " + p + " %")));
+            Action<int> avance = p => BeginInvoke((Action)(() => estado.Text = que + ": " + p + " %"));
+            string error = guardar ? Placa.Guardar(s, palabras, avance) : Placa.Cargar(s, palabras, avance);
             BeginInvoke((Action)(() =>
             {
                 cargando = false; conectar.Enabled = true;
                 if (error != null)
                 {
-                    estado.Text = "No se cargó";
-                    Decir("No se cargó: " + error);
+                    estado.Text = guardar ? "No se guardó" : "No se cargó";
+                    Decir(estado.Text + ": " + error);
                     if (!s.IsOpen) Desconectar();
                     Error(error);
                     return;
                 }
+                if (guardar) { estado.Text = Placa.GUARDADO; Decir(estado.Text); return; }
                 estado.Text = "Corre en la placa: " + nombre + ". Lo que imprime sale aquí.";
                 Decir("Cargado: " + nombre + " corre en la placa.");
                 try { Mostrar(s.ReadExisting()); } catch (Exception e) { if (!(e is IOException || e is InvalidOperationException)) throw; }
@@ -613,7 +616,7 @@ class Ventana : Form
             Decir(Regex.Replace(l.TrimEnd(), @"[^\s""]*~misiri\d+\.[cS]", nombre));
             if (Regex.IsMatch(l, @"\berror:")) errores++; else if (Regex.IsMatch(l, @"\b(warning|aviso):")) avisos++;
         }
-        if (c.Bien && c.Palabras.Length > 8192) { c.Bien = false; Decir("No cabe: el programa ocupa " + c.Palabras.Length * 4 + " bytes y hay 32,768"); }
+        if (c.Bien && c.Palabras.Length > 8191) { c.Bien = false; Decir("No cabe: el programa ocupa " + c.Palabras.Length * 4 + " bytes y hay 32,764"); }
         string cuenta = avisos == 0 ? "sin avisos" : avisos + (avisos == 1 ? " aviso" : " avisos");
         if (!c.Bien)
         {
@@ -623,7 +626,7 @@ class Ventana : Form
         }
         compilado = c;
         listado.Text = c.Listado.Replace("\r", "").Replace("\n", "\r\n");
-        estado.Text = string.Format("Compilado: ROM {0:N0} de 32,768 bytes, RAM {1:N0} de 131,072 más la pila, {2}",
+        estado.Text = string.Format("Compilado: ROM {0:N0} de 32,764 bytes, RAM {1:N0} de 131,072 más la pila, {2}",
                                     c.Palabras.Length * 4, c.Ram, cuenta);
         Decir(estado.Text + (avisos == 0 ? "" : ". Doble clic en un aviso lleva a su renglón."));
         return true;
@@ -684,8 +687,14 @@ class Ventana : Form
         Decir(salida, "SIMULACIÓN en la PC, no en la placa: cuenta los mismos ciclos que el circuito");
         inicio = salida.TextLength;
         detener = false;
-        hilo = new Thread(delegate() { while (!detener && !maquina.Termino) for (int k = 0; k < 10000 && !maquina.Termino; k++) maquina.Ciclo(); })
-            { IsBackground = true, Priority = ThreadPriority.BelowNormal };   // La ventana primero, aunque la PC esté ocupada
+        hilo = new Thread(delegate()
+        {
+            using (var bocinas = new Bocinas())
+            {
+                maquina.Aparatos.Suena = bocinas.Poner;
+                while (!detener && !maquina.Termino) maquina.Correr(maquina.Ciclos + 10000);
+            }
+        }) { IsBackground = true, Priority = ThreadPriority.BelowNormal };   // La ventana primero, aunque la PC esté ocupada
         Corriendo(true);
         hilo.Start();
         reloj.Start();

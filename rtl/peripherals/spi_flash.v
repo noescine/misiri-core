@@ -93,5 +93,5 @@ module spi_flash (
     assign ready   = done | selected;
     assign err     = selected;
     assign byte_in = shift[7:0];
-    assign busy    = sending | (|lead);
+    assign busy    = sending | (|lead) | direct;   // direct: también el ciclo en que suelta el chip
 endmodule

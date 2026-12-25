@@ -4,3 +4,6 @@
 # Los escriben los scripts del repo, con LF. Sin esto, git los marca como cambiados al regenerarlos
 *.hex                    text eol=lf
 docs/arquitectura/*.svg  text eol=lf
+
+# Los corre bash, que no entiende CRLF
+*.sh                     text eol=lf

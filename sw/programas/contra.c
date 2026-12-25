@@ -1,4 +1,4 @@
-// contra: RED FALCON, correr y disparar en ocho direcciones, a 1280x720 y 60 cuadros por segundo. Para MISIRI (54 MHz y GPU)
+// contra: RED FALCON, correr y disparar en ocho direcciones, a 1280x720 y 60 cuadros por segundo. Para MISIRI (60 MHz y GPU)
 //
 // A / D o flechas: correr        W / S: apuntar arriba, y pecho a tierra (abajo, si vas en el aire)        Espacio o K: saltar
 // F o J: disparar        T: fuego automatico        C: bajar de una plataforma
@@ -469,7 +469,7 @@ static void cargar_nivel(u32 n) {
     for (u32 k = 0; k < 20; k++) agregar_enemigo(QUIEN[k][0], QUIEN[k][1], QUIEN[k][2]);
     memset(&boss, 0, sizeof boss); boss.x = BOSS_COL * TILE; boss.core_max = boss.core_hp = 34 + nivel * 14; boss.tur_hp[0] = boss.tur_hp[1] = 14 + nivel * 5; boss.cd_tur[0] = 45; boss.cd_tur[1] = 75; boss.cd_core = 90;
     pl_x = 3 * TILE << 8; pl_y = (9 * TILE - 20) << 8; pl_vx = pl_vy = 0; pl_dir = 1; pl_aim = 0; pl_suelo = 1; pl_prone = 0; invuln_t = 60; fire_cd = muzzle_t = shake_t = coyote_t = jbuf_t = drop_t = 0; cam = cam_x = 0; estado_j = JUGANDO; pausa_t = 0; aviso_t = 0;
-    while (leer_csr(mcycle) - t < 80000000) {}             // Segundo y medio de letrero
+    while (leer_csr(mcycle) - t < FRECUENCIA / 2 * 3) {}   // Segundo y medio de letrero
 }
 static void nueva_partida(void) { puntos = 0; vidas = 3; kills = 0; pl_arma = W_RIFLE; cargar_nivel(0); }
 static void bala_jug(s32 x, s32 y, s32 vx, s32 vy, u32 dmg) { CADA(b, pbul) if (!b->act) { *b = (bala){ x << 8, y << 8, vx, vy, 54, pl_arma, dmg }; return; } }

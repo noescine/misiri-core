@@ -1,4 +1,4 @@
-// flappy: el pajaro entre tubos, a 1280x720 y 60 cuadros por segundo. Para MISIRI (54 MHz y GPU)
+// flappy: el pajaro entre tubos, a 1280x720 y 60 cuadros por segundo. Para MISIRI (60 MHz y GPU)
 // Espacio, W o flecha arriba: volar     P: piloto automatico (asi empieza)     R: reiniciar
 //
 // Todo se pinta en cada cuadro: el cielo con franjas, cinco capas que se mueven a distinta velocidad (nubes, dos cordilleras, la

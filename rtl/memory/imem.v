@@ -28,9 +28,11 @@ module imem #(
     initial if (FILE != "") $readmemh(FILE, mem);
 
     wire [$clog2(WORDS)-1:0] a = w_en ? w_index : i_index;
-    always @(posedge clk) begin
-        if (w_en) mem[a] <= w_data;
-        if (i_en) i_rdata <= mem[a];
+    always @(posedge clk) if (w_en | i_en) begin
+        if (w_en) begin
+            mem[a]  <= w_data;
+            i_rdata <= w_data;
+        end else i_rdata <= mem[a];
     end
     always @(negedge clk) if (d_en) d_rdata <= mem[d_index];
 endmodule
