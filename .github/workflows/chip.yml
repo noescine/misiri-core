@@ -21,7 +21,7 @@ jobs:
         include:
           - {nombre: h1, de: C-f1, opciones: '-c DRT_OPT_ITERS=2'}
     env:
-      LL: nix develop ./plantilla --command librelane chip/config.yaml --pdk ihp-sg13g2 --manual-pdk --run-tag chip --hide-progress-bar --condensed ${{ matrix.opciones }}
+      LL: nix develop ./plantilla --command librelane chip/config.yaml --pdk ihp-sg13g2 --manual-pdk --run-tag ruta --hide-progress-bar --condensed ${{ matrix.opciones }}
     steps:
       - uses: AdityaGarg8/remove-unwanted-software@v5
         with: {remove-dotnet: "true", remove-android: "true", remove-haskell: "true", remove-codeql: "true", remove-docker-images: "true"}
@@ -43,7 +43,7 @@ jobs:
           echo 'if { [llength [sta::scenes]] > 1 } { proc report_power {} {} }' > chip/varias.tcl
           cat > guarda.sh <<'EOS'
           # guarda.sh letra [paso]: los reportes y, si se da, lo que dejó ese paso
-          cd chip/runs/chip; tail -5 flow.log; ls; df -h . | tail -1
+          cd chip/runs/ruta; tail -5 flow.log; ls; df -h . | tail -1
           find . -type f \( -name '*.log' -o -name '*.rpt' -o -name '*.json' -o -name 'COMMANDS' -o -name '_env.tcl' -o -name '*.lyrdb' -o -name '*.xml' \) -size -80M -print0 | tar czf /tmp/$1.tgz --null -T -
           if [ -n "$2" ]; then O=$(ls -d *-$2 | tail -1); tar czf /tmp/$1o.tgz $(find $O -type f -size -1500M \( -name '*.odb' -o -name '*.def' -o -name '*.nl.v' -o -name '*.pnl.v' -o -name '*.sdc' -o -name '*.json' \)); fi
           ls -la /tmp/*.tgz
@@ -54,7 +54,7 @@ jobs:
           mkdir -p chip/runs/chip; gh run download 51846612845 -n ${{ matrix.de }} -D /tmp/c
           for t in /tmp/c/*.tgz; do tar xzf $t -C chip/runs/chip; done; ls chip/runs/chip | tail -5
       - name: Ruteo global
-        run: $LL --pdk-root $PDK_ROOT --from OpenROAD.GlobalRouting --to OpenROAD.GlobalRouting
+        run: $LL --pdk-root $PDK_ROOT --with-initial-state $PWD/$(ls chip/runs/chip/*-openroad-resizertimingpostcts/state_out.json) --from OpenROAD.GlobalRouting --to OpenROAD.GlobalRouting
       - {name: Guarda G, if: always(), run: bash guarda.sh G}
       - {uses: actions/upload-artifact@v4, if: always(), with: {name: 'G-${{ matrix.nombre }}', path: "/tmp/G*.tgz", compression-level: 0}}
       - name: Ruteo detallado
