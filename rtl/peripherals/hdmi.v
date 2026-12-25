@@ -1,6 +1,6 @@
 `timescale 1ns / 1ps
 // -----------------------------------------------------------------------------
-// hdmi: la imagen de HDMI1 (señal DVI, sin audio): 1920×1080 a 30 Hz o 1280×720 a 60. Atrás, la imagen de
+// hdmi: la imagen y el sonido de HDMI1: 1920×1080 a 30 Hz o 1280×720 a 60. Atrás, la imagen de
 // grafico; encima, la terminal de texto de letras blancas que guarda pantalla, con el tamaño, el
 // lugar y las letras que ella diga. Donde una letra no tiene punto se ve la imagen, o negro si la
 // terminal es opaca.
@@ -13,19 +13,25 @@
 // - modo 1: cada línea son 1650 píxeles: 1280, 110, 40 y 220. Cada cuadro, 750 líneas: 720, 5, 5 y
 //   20 (CEA-861, formato 4). En los dos modos las sincronías son positivas.
 // - modo_pedido llega de otro reloj; modo lo toma al terminar un cuadro, y con el reset vuelve a 0.
+// - El sonido va en paquetes (HDMI 1.3, 5.2), dos después de cada renglón, antes de la sincronía: `isla` cuenta
+//   sus ciclos. Antes, 8 de aviso, y dos de guarda de cada lado; cada canal lleva 4 bits por ciclo, en símbolos
+//   propios (terc4), y en azul siguen yendo las sincronías. Desde que hay paquetes, también cada renglón de la
+//   imagen se avisa. Un monitor DVI (con un adaptador) tomaría todo eso por imagen: para él está el modo sin sonido.
 // - El estándar pide clk_pixel de 74.25 MHz, para 30 o 60 cuadros por segundo; en la placa es
 //   0.04 % más lento.
 // - Cada punto tarda tres ciclos: pedir su letra a pantalla (dos) y leer su renglón en la fuente.
 //   grafico da su color en dos y aquí espera uno más; las sincronías esperan lo mismo, para salir
 //   juntas.
 // - Da un símbolo TMDS por canal y por ciclo, para un serializador cada uno: azul (con las
-//   sincronías en su control), verde y rojo. Un cuarto par lleva el reloj, 0000011111.
+//   sincronías en su control), verde y rojo (con los avisos). Un cuarto par lleva el reloj, 0000011111.
 // -----------------------------------------------------------------------------
 module hdmi (
     input  wire       clk_pixel,          // 74.25 MHz
     input  wire       rst_n,
-    input  wire       modo_pedido,        // 0: 1920×1080 a 30 Hz; 1: 1280×720 a 60
-    output reg        modo,               // El de este cuadro
+    input  wire [1:0] modo_pedido,        // Bit 0: 1280×720 a 60 Hz, y no 1920×1080 a 30; bit 1: solo la imagen, sin sonido
+    output reg  [1:0] modo,               // El de este cuadro
+    input  wire [31:0] muestra,           // El sonido, de otro reloj: quieta desde que cambia se voltea
+    input  wire       cambia,
     input  wire [7:0] columnas,           // La terminal: su tamaño y su lugar
     input  wire [6:0] renglones,
     input  wire [1:0] tamano,
@@ -42,29 +48,33 @@ module hdmi (
     output wire [9:0] verde,              // Canal 1
     output wire [9:0] rojo                // Canal 2
 );
-    (* ASYNC_REG = "TRUE" *) reg [1:0] pedido;
-    wire x_fin = x == (modo ? 12'd1649 : 12'd2199);
-    wire y_fin = y == (modo ? 11'd749 : 11'd1124);
+    (* ASYNC_REG = "TRUE" *) reg [1:0] pedido_1, pedido;
+    wire x_fin = x == (modo[0] ? 12'd1649 : 12'd2199);
+    wire y_fin = y == (modo[0] ? 11'd749 : 11'd1124);
     always @(posedge clk_pixel) begin
-        pedido <= {pedido[0], modo_pedido};
+        pedido_1 <= modo_pedido;
+        pedido   <= pedido_1;
         if (!rst_n) begin
             x <= 12'd0;
             y <= 11'd0;
-            modo <= 1'b0;
+            modo <= 2'd0;
         end else if (x_fin) begin
             x <= 12'd0;
             if (y_fin) begin
                 y <= 11'd0;
-                modo <= pedido[1];
+                modo <= pedido;
             end else y <= y + 11'd1;
         end else begin
             x <= x + 12'd1;
         end
     end
 
-    wire de    = modo ? x < 12'd1280 && y < 11'd720 : x < 12'd1920 && y < 11'd1080;
-    wire hsync = modo ? x >= 12'd1390 && x < 12'd1430 : x >= 12'd2008 && x < 12'd2052;
-    wire vsync = modo ? y >= 11'd725 && y < 11'd730 : y >= 11'd1084 && y < 11'd1089;
+    wire de    = modo[0] ? x < 12'd1280 && y < 11'd720 : x < 12'd1920 && y < 11'd1080;
+    wire hsync = modo[0] ? x >= 12'd1390 && x < 12'd1430 : x >= 12'd2008 && x < 12'd2052;
+    wire vsync = modo[0] ? y >= 11'd725 && y < 11'd730 : y >= 11'd1084 && y < 11'd1089;
+    // Los últimos 10 ciclos antes de un renglón con imagen: 8 de aviso y 2 de guarda
+    wire final_ = !modo[1] && x >= (modo[0] ? 12'd1640 : 12'd2190) && (y_fin || y < (modo[0] ? 11'd719 : 11'd1079));
+    wire guarda = final_ && x >= (modo[0] ? 12'd1648 : 12'd2198);
     // La terminal. Su formato cruza de clk: si cambia a medio cuadro, ese cuadro puede verse mal
     wire [12:0] tx = {1'b0, x} - {2'b0, x0};
     wire [12:0] ty = {2'b0, y} - {2'b0, y0};
@@ -184,7 +194,7 @@ module hdmi (
     // ---- Tres ciclos: la letra llega de pantalla en dos, y después su renglón de la fuente
     reg [3:0]  fila_1, fila_2;
     reg [2:0]  punto_1, punto_2, punto_3;  // Columna dentro de la letra
-    reg [3:0]  sinc_1, sinc_2, sinc_3;     // {texto, de, vsync, hsync}
+    reg [5:0]  sinc_1, sinc_2, sinc_3;     // {guarda, aviso, texto, de, vsync, hsync}
     reg [7:0]  puntos;
     reg [23:0] fondo_3;
     always @(posedge clk_pixel) begin
@@ -193,7 +203,7 @@ module hdmi (
         punto_1 <= tx_t[2:0];
         punto_2 <= punto_1;
         punto_3 <= punto_2;
-        sinc_1  <= {texto, de, vsync, hsync};
+        sinc_1  <= {guarda, final_ & ~guarda, texto, de, vsync, hsync};
         sinc_2  <= sinc_1;
         sinc_3  <= sinc_2;
         puntos  <= fuente[{letra, fila_2}];
@@ -202,7 +212,52 @@ module hdmi (
     wire [23:0] tono = (sinc_3[3] & puntos[~punto_3]) ? 24'hFFFFFF
                      : (sinc_3[3] & opaca)            ? 24'h000000 : fondo_3;
 
-    tmds u_azul  (.clk(clk_pixel), .rst_n(rst_n), .de(sinc_3[2]), .dato(tono[7:0]),   .control(sinc_3[1:0]), .simbolo(azul));
-    tmds u_verde (.clk(clk_pixel), .rst_n(rst_n), .de(sinc_3[2]), .dato(tono[15:8]),  .control(2'b00), .simbolo(verde));
-    tmds u_rojo  (.clk(clk_pixel), .rst_n(rst_n), .de(sinc_3[2]), .dato(tono[23:16]), .control(2'b00), .simbolo(rojo));
+    // ---- El sonido. isla va con sinc_3: de F6 a FD, el aviso; FE y FF, la guarda; de 0 a 63, los dos paquetes, y
+    // 64 y 65, la otra guarda. En 66 espera al renglón que sigue
+    reg  [7:0] isla;
+    always @(posedge clk_pixel) begin
+        if (!rst_n) isla <= 8'd66;
+        else if (!modo[1] && x == (modo[0] ? 12'd1282 : 12'd1922)) isla <= 8'hF0;
+        else if (isla != 8'd66) isla <= isla + 8'd1;
+    end
+    wire       paquete = isla < 8'd64;
+    wire       orilla  = isla[7:1] == 7'h7F || isla[7:1] == 7'h20;
+    wire       aviso   = isla >= 8'hF6 && isla < 8'hFE;
+    wire       cabeza, copiar;
+    wire [1:0] cuerpo;
+    paquetes u_paquetes (.clk(clk_pixel), .rst_n(rst_n), .muestra(muestra), .cambia(cambia), .cuadro(x_fin & y_fin),
+                         .elige(isla == 8'hFF || isla == 8'd31), .cabeza(cabeza), .cuerpo(cuerpo), .copiar(copiar));
+
+    function [9:0] terc4(input [3:0] n);
+        case (n)
+            4'd0:    terc4 = 10'b1010011100;
+            4'd1:    terc4 = 10'b1001100011;
+            4'd2:    terc4 = 10'b1011100100;
+            4'd3:    terc4 = 10'b1011100010;
+            4'd4:    terc4 = 10'b0101110001;
+            4'd5:    terc4 = 10'b0100011110;
+            4'd6:    terc4 = 10'b0110001110;
+            4'd7:    terc4 = 10'b0100111100;
+            4'd8:    terc4 = 10'b1011001100;
+            4'd9:    terc4 = 10'b0100111001;
+            4'd10:   terc4 = 10'b0110011100;
+            4'd11:   terc4 = 10'b1011000110;
+            4'd12:   terc4 = 10'b1010001110;
+            4'd13:   terc4 = 10'b1001110001;
+            4'd14:   terc4 = 10'b0101100011;
+            default: terc4 = 10'b1011000011;
+        endcase
+    endfunction
+    localparam [9:0] GUARDA = 10'b0100110011;              // En azul y rojo, la de la imagen es el símbolo del 8
+    wire       especial   = sinc_3[5] | orilla | paquete;
+    wire [9:0] otro_azul  = terc4(sinc_3[5] ? 4'd8 : {!paquete || isla != 8'd0, !paquete || cabeza, sinc_3[1:0]});
+    wire [9:0] otro_verde = paquete ? terc4({{3{copiar & cuerpo[0]}}, cuerpo[0]}) : GUARDA;
+    wire [9:0] otro_rojo  = paquete ? terc4({{3{copiar & cuerpo[1]}}, cuerpo[1]}) : sinc_3[5] ? terc4(4'd8) : GUARDA;
+
+    tmds u_azul  (.clk(clk_pixel), .rst_n(rst_n), .de(sinc_3[2]), .dato(tono[7:0]),   .control(sinc_3[1:0]),
+                  .especial(especial), .otro(otro_azul), .simbolo(azul));
+    tmds u_verde (.clk(clk_pixel), .rst_n(rst_n), .de(sinc_3[2]), .dato(tono[15:8]),  .control({1'b0, sinc_3[4] | aviso}),
+                  .especial(especial), .otro(otro_verde), .simbolo(verde));
+    tmds u_rojo  (.clk(clk_pixel), .rst_n(rst_n), .de(sinc_3[2]), .dato(tono[23:16]), .control({1'b0, aviso}),
+                  .especial(especial), .otro(otro_rojo), .simbolo(rojo));
 endmodule

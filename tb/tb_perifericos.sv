@@ -8,10 +8,12 @@
 //   ancho nuevo empieza con el periodo: ningún pulso sale a medias.
 // - Sonido: una muestra cada 1,125 ciclos (48 kHz a 54 MHz), en orden y sin perder ninguna; con la cola
 //   llena el núcleo espera; avisa a la mitad, y nunca si no se usa; y cada salida está en 1 la parte del tiempo que dice la muestra.
+//   Hacia HDMI va cada una, una sola vez, y cambia se voltea justo cada 1,125 ciclos, también con el reset, que las deja en 0.
 // - I2C: lee y escribe una EEPROM y un LM75 (i2c.svh, que revisa los tiempos) a 100 y a 400 kHz, espera al que
 //   estira el reloj, dice si nadie contestó, y se recupera de un reset a media lectura.
 // -----------------------------------------------------------------------------
 module tb_perifericos;
+    localparam DESFASE = 1125;                // Lo que dura el reset: así la cola y HDMI toman su muestra en el mismo ciclo
     reg         clk = 0, rst_n = 0, pedir = 0;
     reg  [3:0]  indice = 0, bytes = 0;
     reg  [31:0] dato = 0, afuera = 0;
@@ -19,6 +21,8 @@ module tb_perifericos;
     wire [31:0] leido, pines, salen, son_salida;
     wire        espera;
     wire [2:0]  irq, baja_scl, baja_sda;
+    wire [31:0] muestra;
+    wire        cambia;
     tri1 [2:0]  scl, sda;
     int         malos = 0;
     always #9.2593 clk = ~clk;                // 54 MHz
@@ -33,7 +37,7 @@ module tb_perifericos;
 
     perifericos dut (
         .clk(clk), .rst_n(rst_n), .pedir(pedir), .indice(indice), .bytes(bytes), .dato(dato), .leido(leido), .espera(espera),
-        .irq(irq), .ack(ack), .pines(pines), .salen(salen), .son_salida(son_salida),
+        .irq(irq), .ack(ack), .pines(pines), .salen(salen), .son_salida(son_salida), .muestra(muestra), .cambia(cambia),
         .scl(scl), .sda(sda), .baja_scl(baja_scl), .baja_sda(baja_sda)
     );
     i2c_esclavo                             eeprom (.scl(scl[0]), .sda(sda[0]));
@@ -99,7 +103,6 @@ module tb_perifericos;
     // ---- Sonido: lo que toca, en orden, y cuándo
     bit [31:0] mandadas[$];
     int        tocadas = 0, ciclo = 0, ultima = 0, unos[2];
-    bit [31:0] actual = 0;
     always @(posedge clk) begin
         ciclo++;
         unos[0] += salen[2]; unos[1] += salen[3];
@@ -109,6 +112,25 @@ module tb_perifericos;
             void'(mandadas.pop_front());
             ultima = ciclo;
         end
+    end
+    // Hacia HDMI: a_hdmi es la que tocó y él no ha visto
+    bit        antes = 0, seguido = 0;
+    int        quieta = 0;
+    bit [31:0] a_hdmi[$];
+    always @(posedge clk) begin
+        automatic bit toca = dut.u_sonido.toca;
+        #1 quieta++;
+        if (cambia !== antes) begin
+            revisar(quieta == 1125, $sformatf("cambia se volteó a los %0d ciclos", quieta));
+            quieta = 0; antes = cambia;
+            revisar(a_hdmi.size() > 0 || !seguido, "HDMI repitió una muestra");
+            if (a_hdmi.size() > 0) begin revisar(muestra === a_hdmi[0], $sformatf("a HDMI llegó %h y no %h", muestra, a_hdmi[0])); void'(a_hdmi.pop_front()); end
+            seguido = rst_n;
+        end
+        revisar(quieta < 1125, "cambia dejó de voltearse");
+        if (!rst_n) begin a_hdmi.delete(); seguido = 0; end
+        else if (toca) a_hdmi.push_back(dut.u_sonido.actual);
+        revisar(a_hdmi.size() < 2, "HDMI se saltó una muestra");
     end
     task automatic tocar(bit [31:0] m); mandadas.push_back(m); escribir(SONIDO, m); endtask
 
@@ -133,7 +155,7 @@ module tb_perifericos;
         automatic bit [31:0] v;
         automatic byte q[$];
         automatic int antes, cuantas;
-        repeat (4) @(negedge clk);
+        repeat (DESFASE) @(negedge clk);
         rst_n = 1;
         repeat (4) @(negedge clk);
 
@@ -267,9 +289,14 @@ module tb_perifericos;
         revisar(eeprom.faltas + lm75.faltas == 0, $sformatf("I2C: %0d faltas; %s%s", eeprom.faltas + lm75.faltas, eeprom.falta, lm75.falta));
 
         // ---- El reset
-        rst_n = 0; repeat (2) @(negedge clk); rst_n = 1; #1;
+        rst_n = 0; repeat (3000) @(negedge clk);
+        revisar(muestra === 0, "con el reset no hay silencio");
+        rst_n = 1; #1;
         revisar(son_salida === 0 && baja_scl === 0 && baja_sda === 0 && irq === 0, "el reset no soltó los pines");
         igual(SONIDO, 256, "el reset no vació la cola");
+        for (int k = 0; k < 20; k++) tocar($urandom());      // Ahora HDMI toma la muestra a medio paso de la cola
+        while (mandadas.size() > 0) @(negedge clk);
+        repeat (2000) @(negedge clk);
         if (malos == 0) $display("RESULTADO: OK");
         else            $display("RESULTADO: FALLA (%0d)", malos);
         $finish;
