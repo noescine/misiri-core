@@ -47,6 +47,8 @@
 // - De 0x2000_0040 a 0x2000_007C (perifericos): 32 pines de propósito general en J9, dos temporizadores con PWM
 //   (interrupciones 2 y 3), una cola de sonido a 48 kHz (la 4; con la cola llena, el núcleo espera) y un I2C que
 //   llega a la EEPROM y al sensor de temperatura de la placa y a dos pines más de J9.
+// - De 0x2000_0080 a 0x2000_008C (red): Ethernet a 100 Mb por el JL2121 de la placa. Hasta que un programa lo
+//   saca del reset, el chip está apagado y la placa no aparece en la red.
 // - La DDR3 la maneja la MIG de Xilinx (el IP ddr3, que genera build.tcl desde ddr3.prj) a 400 MHz,
 //   con 200 MHz de un PLL: su lado de usuario va a 100 MHz.
 // - El cargador escucha la UART y el USB: con la marca A5 5A C3 3C por uno de los dos detiene el
@@ -91,6 +93,16 @@ module ax7035b_top #(
     inout  wire [31:0] gpio,              // J9: el puerto A (15:0) en sus pines 3 a 18 y el B en los 19 a 34
     inout  wire [2:0]  i2c_scl,           // 0, la EEPROM; 1, el sensor de temperatura; 2, los pines 35 y 36 de J9
     inout  wire [2:0]  i2c_sda,
+
+    input  wire        red_rxc,           // Ethernet: el JL2121, por RGMII
+    input  wire [3:0]  red_rxd,
+    input  wire        red_rx_dv,
+    output wire        red_txc,
+    output wire [3:0]  red_txd,
+    output wire        red_tx_en,
+    output wire        red_mdc,
+    inout  wire        red_mdio,
+    output wire        red_rst_n,
 
     inout  wire [15:0] ddr3_dq,           // DDR3 MT41J128M16 (U4), en el banco 34
     inout  wire [1:0]  ddr3_dqs_n,
@@ -258,7 +270,8 @@ module ax7035b_top #(
     wire        a_imagen    = en_imagen & (x_we != 4'd0);
     wire        en_gpu      = x_req & (x_addr[27:7] == 21'h20);     // 0x2000_1000 a 0x2000_107C
     wire        en_perif    = x_req & (x_addr[27:6] == 22'd1);      // 0x2000_0040 a 0x2000_007C
-    wire [31:0] p_leido;
+    wire        en_red      = x_req & (x_addr[27:4] == 24'd8);      // 0x2000_0080 a 0x2000_008C
+    wire [31:0] p_leido, r_leido;
     wire        p_espera;
     wire        g_lleno, g_lista;
     wire [3:0]  g_escala;
@@ -383,6 +396,30 @@ module ax7035b_top #(
         .sda        (i2c_sda),
         .baja_scl   (baja_scl),
         .baja_sda   (baja_sda)
+    );
+
+    wire mdio_sale, mdio_manda;
+    assign red_mdio = mdio_manda ? mdio_sale : 1'bz;
+    red u_red (
+        .clk        (clk),
+        .rst_n      (rst_n & corre),
+        .pedir      (en_red),
+        .indice     (x_addr[3:2]),
+        .bytes      (x_we),
+        .dato       (x_wdata),
+        .leido      (r_leido),
+        .ui_clk     (ui_clk),
+        .rxc        (red_rxc),
+        .rxd        (red_rxd),
+        .rx_dv      (red_rx_dv),
+        .txc        (red_txc),
+        .txd        (red_txd),
+        .tx_en      (red_tx_en),
+        .mdc        (red_mdc),
+        .mdio_sale  (mdio_sale),
+        .mdio_manda (mdio_manda),
+        .mdio_entra (red_mdio),
+        .phy_rst_n  (red_rst_n)
     );
 
     // La imagen va a la DDR3 por gpu, que mete lo que dibuja cuando grafico no pide nada
@@ -560,6 +597,7 @@ module ax7035b_top #(
                     : en_salida  ? {30'd0, salida}
                     : en_gpu     ? {17'd0, gpu_libres, 7'd0, gpu_ocupada}
                     : en_perif   ? p_leido
+                    : en_red     ? r_leido
                     : 32'd0),
         .x_ready     (~((a_imagen & g_lleno) | (en_gpu & (x_we != 4'd0) & gpu_llena) | p_espera)),
         .flash_sck   (s_sck),
