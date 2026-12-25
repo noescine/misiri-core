@@ -270,15 +270,16 @@ module tb_placa;
 
     // Con la DDR3 detenida: leer 600 veces la ventana de la imagen da 0, no espera ni ocupa lugar en la cola
     function automatic void leer_registros();
-        int n = 7;
+        int n = 0;
+        bit [31:0] inicio [0:6] = '{32'h28000337,  // lui  t1, 0x28000
+                                    32'h25800E13,  // li   t3, 600
+                                    32'h00032383,  // 1: lw t2, 0(t1)
+                                    32'hFFFE0E13,  // addi t3, t3, -1
+                                    32'hFE0E1CE3,  // bnez t3, 1b
+                                    32'h10000537,  // lui  a0, 0x10000
+                                    32'h00752023}; // sw   t2, 0(a0)
         programa = new[8 + 6 * registros.size()];
-        programa[0:6] = '{32'h28000337,           // lui  t1, 0x28000
-                          32'h25800E13,           // li   t3, 600
-                          32'h00032383,           // 1: lw t2, 0(t1)
-                          32'hFFFE0E13,           // addi t3, t3, -1
-                          32'hFE0E1CE3,           // bnez t3, 1b
-                          32'h10000537,           // lui  a0, 0x10000
-                          32'h00752023};          // sw   t2, 0(a0)
+        foreach (inicio[i]) programa[n++] = inicio[i];
         foreach (registros[k]) begin
             bit [31:0] d = registros[k][0] & ~32'd1, v = registros[k][1], arriba = v + 32'h800;
             bit [11:0] a = 4 * (k + 1);
