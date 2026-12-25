@@ -60,6 +60,7 @@ PNR_SDC_FILE: dir::chip.sdc
 SIGNOFF_SDC_FILE: dir::chip.sdc
 FALLBACK_SDC: dir::chip.sdc
 SYNTH_CORNER: nom_slow_1p08V_125C
+EXTRA_EXCLUDED_CELLS: ["sg13g2_IOPad*"]   # Sin esto, ABC usa patas como amplificadores
 PNR_CORNERS: [nom_slow_1p08V_125C, nom_fast_1p32V_m40C]
 
 FP_SIZING: absolute

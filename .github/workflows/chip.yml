@@ -14,6 +14,13 @@ jobs:
   gds:
     runs-on: ubuntu-24.04
     timeout-minutes: 350
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {nombre: recetas, opciones: '--flow SynthesisExploration'}
+          - {nombre: area, opciones: '-c "SYNTH_STRATEGY=AREA 0" --to OpenROAD.GlobalRouting'}
+          - {nombre: retardo, opciones: '-c "SYNTH_STRATEGY=DELAY 1" --to OpenROAD.GlobalRouting'}
     steps:
       - uses: AdityaGarg8/remove-unwanted-software@v5
         with: {remove-dotnet: "true", remove-android: "true", remove-haskell: "true", remove-codeql: "true", remove-docker-images: "true"}
@@ -30,11 +37,12 @@ jobs:
           git -C plantilla checkout -q a7c0d22970787d7a250992b6cd4cee65a8ad356a
           nix develop ./plantilla --command ciel enable e73adb4045731ddec21634146d536380057f6a26 --pdk-root $PWD/pdk --pdk-family ihp-sg13
       - name: LibreLane
-        run: nix develop ./plantilla --command librelane chip/config.yaml --pdk ihp-sg13g2 --pdk-root $PWD/pdk --manual-pdk --run-tag chip --hide-progress-bar --condensed --to OpenROAD.GlobalRouting
+        run: nix develop ./plantilla --command librelane chip/config.yaml --pdk ihp-sg13g2 --pdk-root $PWD/pdk --manual-pdk --run-tag chip --hide-progress-bar --condensed ${{ matrix.opciones }}
       - name: Lo que quedó
         if: always()
         run: |
           cd chip/runs/chip && df -h . | tail -1
+          find . -type f \( -name '*.log' -o -name '*.rpt' -o -name '*.json' -o -name 'COMMANDS' \) -size -20M -print0 | tar czf /tmp/reportes.tgz --null -T -
           python3 - <<'FIN'
           import json, glob, os, tarfile
           e = sorted(glob.glob('*/state_out.json'), key=lambda p: int(p.split('-')[0]))[-1]; print(e)
@@ -48,11 +56,10 @@ jobs:
                   if k != 'metrics':
                       for r in rutas(v): t.add(os.path.relpath(os.path.join(os.environ['GITHUB_WORKSPACE'], r)))
           FIN
-          find . -type f \( -name '*.log' -o -name '*.rpt' -o -name '*.json' -o -name 'COMMANDS' \) -size -20M -print0 | tar czf /tmp/reportes.tgz --null -T -
           ls -la /tmp/*.tgz
       - uses: actions/upload-artifact@v4
         if: always()
-        with: {name: reportes, path: /tmp/reportes.tgz, compression-level: 0}
+        with: {name: 'reportes-${{ matrix.nombre }}', path: /tmp/reportes.tgz, compression-level: 0}
       - uses: actions/upload-artifact@v4
         if: always()
-        with: {name: estado, path: /tmp/estado.tgz, compression-level: 0}
+        with: {name: 'estado-${{ matrix.nombre }}', path: /tmp/estado.tgz, compression-level: 0}
