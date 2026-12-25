@@ -86,6 +86,9 @@ static class Compilador
         return "";
     }
 
+    // Para el programa que no cabe en imem: que mida menos, aunque corra más despacio. Las mismas que en scripts/sw/compilar.py
+    const string Chico = " -Os -msave-restore -fno-jump-tables -fno-tree-ch -fno-move-loop-invariants";
+
     // Dos MISIRI abiertos comparten la carpeta de salida: compilan por turnos
     public static Compilacion Compilar(string fuente)
     {
@@ -118,8 +121,14 @@ static class Compilador
             "-fno-tree-loop-distribute-patterns -nostdlib -Wall -Wextra -ffunction-sections -fdata-sections " +
             "-fdiagnostics-color=never -Wl,--gc-sections,--no-warn-rwx-segments -I" + C(sdk) + " -T" + C(Path.Combine(sdk, "enlace.ld")) + " ";
         string fuentes = (solo ? "" : C(Path.Combine(sdk, "arranque.S")) + " " + C(Path.Combine(sdk, "misiri.c")) + " ") + C(fuente);
+        string orden = opciones + fuentes + " -o " + C(elf) + Biblioteca(gcc, sdk), donde = Path.GetDirectoryName(fuente);
         int codigo;
-        r.Mensajes = Correr(gcc, opciones + fuentes + " -o " + C(elf) + Biblioteca(gcc, sdk), Path.GetDirectoryName(fuente), out codigo).Trim();
+        r.Mensajes = Correr(gcc, orden, donde, out codigo).Trim();
+        if (r.Mensajes.Contains("`imem' overflowed"))
+        {
+            r.Mensajes = Correr(gcc, orden + Chico, donde, out codigo).Trim();
+            if (codigo == 0) r.Mensajes = ("Pasaba de 32 KiB: se compiló otra vez para que ocupe menos, y así corre más despacio\n" + r.Mensajes).Trim();
+        }
         if (codigo != 0) return r;
 
         string ruta = gcc.Substring(0, gcc.LastIndexOf("gcc.exe", StringComparison.OrdinalIgnoreCase));

@@ -194,6 +194,7 @@ while (1) ;
   DISPLAY   Los 7 segmentos dicen que memoria flash hay en J10; FFFFFF: ninguna. Prueba: DISPLAY = bcd(1234);
   LEDS      Cuentan en binario hasta que ejecutas algo; desde ahi son tuyos. Prueba: LEDS = 10;
   CABLES    Escucha y contesta por la UART, a 921600 baudios, y por el USB.
+  INTERNET  Con el cable de red en el modem. Prueba: red, ping google.com y web example.com
   TIEMPO    Cada 5000 ciclos una interrupcion guarda lo que llego. ESC detiene lo que este corriendo.
   RESET     El boton empieza de nuevo y olvida lo que escribiste.
 > 2 + 3 * 4

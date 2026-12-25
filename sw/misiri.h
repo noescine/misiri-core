@@ -26,7 +26,7 @@ typedef long long          s64;
 #define SALIDA      (*(volatile u32 *)0x2000003C) // En la placa: por dónde sale CONSOLA. Bit 0, la UART; bit 1, el USB 2.0. Al empezar, por donde se cargó el programa
 
 // ---- HDMI1 en la placa: 1920x1080 a 30 Hz o 1280x720 a 60. Atrás, una imagen en la DDR3; encima, la terminal de texto
-#define VIDEO_MODO       (*(volatile u32 *)0x20000038) // 0: 1920x1080 a 30 Hz; 1: 1280x720 a 60, con sw. Leído, el que ya se ve
+#define VIDEO_MODO       (*(volatile u32 *)0x20000038) // 0: 1920x1080 a 30 Hz; 1: 1280x720 a 60, con sw. Más 2: sin sonido, para un monitor DVI. Leído, el que ya se ve
 #define PANTALLA         (*(volatile u32 *)0x20000020) // Escribir pone un carácter solo en la terminal; bit 0, ocupada
 #define PANTALLA_CURSOR  (*(volatile u32 *)0x20000024) // fila << 8 | columna, con sw
 #define PANTALLA_FORMATO (*(volatile u32 *)0x20000030) // columnas | renglones << 8 | tamaño << 16 | opaca << 20; la borra
@@ -118,7 +118,7 @@ void gpu_esperar(void);                               // Hasta que no quede nada
 #define T2_CUENTA    (*(volatile u32 *)0x2000006C)
 void pwm(u32 cual, u32 frecuencia, u32 milesimas);     // El 1 en A0 o el 2 en A1, a esa frecuencia (Hz), en 1 esas milésimas del tiempo
 
-// ---- Sonido, en la placa: 48,000 muestras por segundo (una cada 1,125 ciclos), de dos canales, en A2 y A3
+// ---- Sonido, en la placa: 48,000 muestras por segundo (una cada 1,125 ciclos), de dos canales, por HDMI1; con GPIO_FUNCION, también en A2 y A3
 #define SONIDO (*(volatile u32 *)0x20000070)          // Escribir mete una muestra a la cola de 256; llena, el núcleo espera. Leído, cuántas caben. Interrupción 4 con 128 o menos, desde que se escribe la primera
 #define SONIDO_MUESTRA(izq, der) ((u32)(u16)(izq) | (u32)(der) << 16) // De -32768 a 32767 cada una
 
@@ -139,8 +139,18 @@ u32  i2c(u32 direccion, const void *manda, u32 n, void *recibe, u32 m); // Manda
 #define RED_ENVIA  (*(volatile u32 *)0x20000088)      // Escribir sus bytes, de 60 a 1514, la manda con su CRC
 #define RED_CHIP   (*(volatile u32 *)0x2000008C)      // El JL2121. Bit 0, MDC; 1, MDIO (leído, lo que hay); 2, manda en MDIO; 3, prendido; 4, activa RED_ENVIA y lo que llega
 u32  red_abrir(void);                                 // Prende el chip y espera el enlace: tarda 3 segundos, y si no hay cable, 6. 1 si lo hay
-u32  red_recibir(void *trama);                        // Si llegó una, la copia y da sus bytes; si no, 0. trama: 1516 bytes, en múltiplo de 4
-void red_enviar(const void *trama, u32 n);            // n de 14 a 1514, desde un múltiplo de 4. Si no llega a 60, la completa
+u32  red_recibir(void *trama);                        // Si llegó una, la copia y da sus bytes; si no, 0. trama: 1516 bytes, desde un número par
+void red_enviar(const void *trama, u32 n);            // n de 14 a 1514, desde un número par. Si no llega a 60, la completa
+
+// ---- Internet, con el cable en el módem. Una dirección son sus cuatro bytes en orden: 192.168.1.50 es 0x3201A8C0
+typedef struct { u32 direccion, mascara, puerta, nombres; } red_datos;
+extern red_datos red_placa;                           // La de la placa, 0 si no tiene; la del módem es puerta
+u32  red_pedir(void);                                 // Prende la red y pide una dirección (DHCP): de 4 a 10 segundos. 1 si se la dieron
+u32  red_atender(void);                               // Contesta a quien pregunte por la placa o le haga ping, y conserva la dirección: hay que llamarla seguido. 1 si fue un ping
+u32  red_buscar(const char *nombre);                  // La dirección de "google.com" o de "8.8.8.8"; 0 si no existe
+u32  red_ping(u32 direccion);                         // Los ciclos que tardó en volver; 0 si no volvió en un segundo
+u32  red_web(const char *direccion, u32 (*recibe)(const u8 *datos, u32 n)); // Pide "example.com/pagina", sin cifrar, y le da a recibe lo que va llegando, desde los encabezados; mientras espera, recibe(0, 0): con 1, la deja. 1 si llegó completa
+void imprimir_direccion(u32 direccion);               // 192.168.1.50
 
 // ---- Temporizador: una interrupción en la línea 0 cada PERIODO ciclos; 0 lo detiene
 #define TIMER_PERIODO (*(volatile u32 *)0x40000000)

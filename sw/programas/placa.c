@@ -7,11 +7,12 @@
 //   dice cuántos ciclos tardó. Los saltos van a etiquetas del mismo bloque: el que llega sin pausas.
 // - Cada renglón se parte en fichas y se recorre dos veces: la primera solo revisa, y si no es C ni
 //   ensamblador, es texto y ahí queda. ESC o Ctrl+C detienen lo que esté corriendo.
+// - Con el cable de red en el módem: red pide una dirección, ping llama a otra máquina y web trae el texto de
+//   una página. Desde que hay dirección, mientras espera un renglón contesta a quien le haga ping.
 // - El display muestra lo que contestó la flash de J10 al identificarse (EF4018, una W25Q128; FFFFFF si no
 //   hay), y los LEDs cuentan hasta que se ejecuta algo: desde ahí son de quien escribe. Lo dice help.
 #include "misiri.h"
 #include <stdbool.h>
-#pragma GCC optimize ("Os")                                            // Con -O2 no cabe en los 32 KiB
 
 enum { FICHAS = 3000, NOMBRES = 500, SIMBOLOS = 400, MEMORIA = 44 << 10, COLA = 16 << 10, RENGLON = 1000 };
 enum { NADA, S8, U8, S16, U16, S32, U32, REAL, APUNTADOR };            // Tipos; un apuntador suma 8 por cada *
@@ -22,18 +23,18 @@ enum { VARIABLE, ARREGLO, CONSTANTE, FUNCION, API };
 typedef struct { u32 v; u8 t; u16 renglon; } ficha;
 typedef struct { u32 v; u8 t, l; } valor;                              // l: v es la dirección donde está
 typedef struct { u32 valor; u16 nombre, tapa; u8 clase, tipo; u16 n; } simbolo;   // tapa: el que se veía antes con ese nombre
-typedef struct { char nombre[11], forma; u32 codigo; } instr;
 
+// Los arreglos grandes, antes que lo demás: así GCC deja lo chico junto, donde leerlo es una instrucción y no dos
 static ficha f[FICHAS];
-static u32 p, base, fin_f;                                             // La que se lee, y las de esta entrada: [base, fin_f)
 static simbolo simb[SIMBOLOS];                                         // El 0 no se usa: es "no hay"
-static u32 simbolos = 1, globales;
 static const char *nombre[NOMBRES];
 static u16 visible[NOMBRES];                                           // El símbolo que hoy tiene ese nombre
-static u8 cual[NOMBRES];                                               // En ensamblador: 0 a 31, un registro; 32 + k, tabla[k]
-static u32 nombres;
+static u8 cual[NOMBRES];                                               // En ensamblador: 0 a 31, un registro; 32 + k, la instrucción k
 static u8 memoria[MEMORIA] __attribute__((aligned(4)));                // Nombres, textos y variables
-static u32 usada;
+static volatile u8 cola[COLA];                                         // Lo que llegó y no se ha leído
+
+static u32 p, base, fin_f;                                             // La ficha que se lee, y las de esta entrada: [base, fin_f)
+static u32 simbolos = 1, globales, nombres, usada;
 static u32 x[32];                                                      // Los registros del ensamblador
 
 static const char *volatile mal;                                       // Lo que falló; 0: nada
@@ -42,8 +43,7 @@ static bool corre, revisado, muestra, guarda, hay_funcion, hay_main;   // corre:
 static u32 salto;                                                      // ROMPE, CONTINUA o REGRESA, mientras se sale
 static valor retorno, ultimo;
 static volatile bool alto;
-static volatile u8 cola[COLA];                                         // Lo que llegó y no se ha leído
-static volatile u32 pone, saca, corta, causa, dato;                    // corta: lo que llegó hasta el ESC, que se tira
+static volatile u32 pone, saca, corta, causa, dato;                    // De la cola. corta: lo que llegó hasta el ESC, que se tira
 
 static void falla(const char *que) { if (!mal) { mal = que; donde = p; } }
 
@@ -69,19 +69,20 @@ __attribute__((interrupt, aligned(4))) static void atender(void) {
 
 // La letra que sigue, o 0. La pantalla solo tiene ASCII: las letras con acento, en UTF-8 o Latin-1, quedan sin
 // él. Una flecha son tres bytes, ESC [ A, y se ignora
+static u32 en_ascii(u32 c, u8 *antes) {
+    u32 a = *antes;
+    *antes = 0;
+    if (c == 27 || c == 0xC2 || c == 0xC3 || (a == 27 && c == '[')) { *antes = c; return 0; }
+    if (a == '[') { if (c < 'A') *antes = a; return 0; }
+    if (a == 0xC3 && c >= 0x80 && c < 0xC0) c += 0x40;
+    if (c >= 0xC0) return "AAAAAAACEEEEIIIIDNOOOOOxOUUUUYPsaaaaaaaceeeeiiiidnooooo/ouuuuypy"[c - 0xC0];
+    return c < 0x80 ? c : c == 0xA1 ? '!' : c == 0xBF ? '?' : ' ';
+}
 static u32 recibe(void) {
     static u8 antes;
-    while (saca != pone) {
-        u32 c = cola[saca++ % COLA], a = antes;
-        antes = 0;
-        if (c == 27 || c == 0xC2 || c == 0xC3 || (a == 27 && c == '[')) { antes = c; continue; }
-        if (a == '[') { if (c < 'A') antes = a; continue; }
-        if (a == 0xC3 && c >= 0x80 && c < 0xC0) c += 0x40;
-        if (c >= 0xC0) c = "AAAAAAACEEEEIIIIDNOOOOOxOUUUUYPsaaaaaaaceeeeiiiidnooooo/ouuuuypy"[c - 0xC0];
-        else if (c >= 0x80) c = c == 0xA1 ? '!' : c == 0xBF ? '?' : ' ';
-        if (c) return c;
-    }
-    return 0;
+    u32 c = 0;
+    while (!c && saca != pone) c = en_ascii(cola[saca++ % COLA], &antes);
+    return c;
 }
 static bool viene(void) {                                              // ¿Llega algo más sin pausa? Lo que se pega junto va junto
     u32 t = leer_csr(mcycle);
@@ -134,20 +135,20 @@ static void flotante(float v, s32 decimales) {                         // -1: lo
 }
 
 // ---------------------------------------------------------------- Las instrucciones
-// Cada una es una función: toma sus operandos de a0, a1 y a2 y deja el resultado en a0; un salto, si salta.
-// La forma dice qué operandos se escriben; G, W y F dan un float
+// Cada una es una función de 8 bytes: toma sus operandos de a0, a1 y a2 y deja el resultado en a0; un salto, si
+// salta. La forma, una letra, dice qué operandos se escriben; G, W y F dan un float
 asm (".macro fila forma, nombre\n"
-     "    .pushsection .rodata.tabla, \"a\"\n"
-     "7:  .ascii \"\\nombre\"\n    .zero 11 - (. - 7b)\n    .ascii \"\\forma\"\n    .word 8f\n"
-     "    .popsection\n"
-     "8:\n    .endm\n"
+     "    .pushsection .rodata.nombres, \"a\"\n    .asciz \"\\nombre\"\n    .popsection\n"
+     "    .pushsection .rodata.formas, \"a\"\n    .ascii \"\\forma\"\n    .popsection\n"
+     "    .balign 8\n    .endm\n"
      "    .macro op forma, nombre, que:vararg\n"
      "    fila \\forma, \\nombre\n    \\que\n    ret\n    .endm\n"
      "    .macro salto forma, nombre, que:vararg\n"
-     "    fila \\forma, \\nombre\n    \\nombre \\que, 1f\n    li a0, 0\n    ret\n1:  li a0, 1\n    ret\n    .endm\n"
-     "    .pushsection .rodata.tabla, \"a\"\n    .balign 4\ntabla:\n    .popsection\n"
-     "    .pushsection .text.tabla, \"ax\"\n"
-     "vacia: ret\n"
+     "    fila \\forma, \\nombre\n    \\nombre \\que, si\n    j no\n    .endm\n"
+     "    .pushsection .rodata.nombres, \"a\"\ninstr:\n    .popsection\n"
+     "    .pushsection .rodata.formas, \"a\"\nformas:\n    .popsection\n"
+     "    .pushsection .text.tabla, \"ax\"\n    .balign 8\n"
+     "no: li a0, 0\nvacia: ret\nsi: li a0, 1\n    ret\ncodigos:\n"
      "    .irp n, add,sub,sll,slt,sltu,xor,srl,sra,or,and,mul,mulh,mulhsu,mulhu,div,divu,rem,remu,feq.s,flt.s,fle.s\n"
      "    op R, \\n, \\n a0, a0, a1\n    .endr\n"
      "    .irp n, fadd.s,fsub.s,fmul.s,fdiv.s,fmin.s,fmax.s,fsgnj.s,fsgnjn.s,fsgnjx.s\n"
@@ -165,12 +166,13 @@ asm (".macro fila forma, nombre\n"
      "    .irp n, mcycle,minstret,mstatus,mie,mip,mtvec,mepc,mcause,mtval,misa,fflags,frm,fcsr\n    op X, \\n, csrr a0, \\n\n    .endr\n"
      "    op i, li\n    op u, lui\n    op a, la\n    op c, csrr\n    op j, j\n    op J, jal\n    op J, call\n    op r, ret\n    op q, jr\n"
      "    .popsection\n"
-     "    .pushsection .rodata.tabla, \"a\"\ntabla_fin:\n    .popsection\n");
-extern const instr tabla[], tabla_fin[];
+     "    .pushsection .rodata.nombres, \"a\"\n    .byte 0\n    .popsection\n");
+extern const char instr[], formas[];                                   // Los nombres, uno tras otro, y al final uno vacío
+extern const u64 codigos[];
 extern const u32 vacia[];
 static u32 tardo, de_mas;                                              // Ciclos de la última, y los de llamarla
 
-static u32 llama(u32 codigo, u32 a, u32 b, u32 c) {
+static u32 llama(const void *codigo, u32 a, u32 b, u32 c) {
     register u32 r0 asm("a0") = a, r1 asm("a1") = b, r2 asm("a2") = c;
     u32 t0, t1;
     quitar_csr(mstatus, 8);                                            // Un aviso a la mitad sumaría sus ciclos
@@ -196,7 +198,8 @@ static u8 que_es(const char *s) {
         if (!s[2]) return n;
         if (n && !s[3] && 10 * n + cifra(s[2]) < 32) return 10 * n + cifra(s[2]);
     }
-    for (const instr *i = tabla; i < tabla_fin; i++) if (igual(i->nombre, s)) return 32 + (i - tabla);
+    u32 k = 32;
+    for (const char *n = instr; *n; k++) { if (igual(n, s)) return k; while (*n++) {} }
     return 255;
 }
 static u32 nombrar(const char *s) {                                    // El número de un nombre
@@ -891,9 +894,9 @@ static void instruccion(void) {
         return;
     }
     if (T != NOMBRE || cual[V] < 32 || cual[V] == 255) { falla("no conozco"); return; }
-    const instr *i = &tabla[cual[V] - 32];
+    u32 i = cual[V] - 32;
     p++;
-    forma = i->forma;
+    forma = formas[i];
     switch (forma) {
     case 'R': case 'G': d = reg(); a = otro(); b = otro(); break;
     case 'I': d = reg(); a = otro(); pide(','); b = inmediato(); break;
@@ -901,8 +904,8 @@ static void instruccion(void) {
     case 'F': d = reg(); a = otro(); b = otro(); c = otro(); break;
     case 'L': d = reg(); pide(','); a = direccion(); break;
     case 'S': b = x[reg()]; pide(','); a = direccion(); break;
-    case 'B': a = x[reg()]; b = otro(); pide(','); va = etiqueta(); if (corre && !mal && llama(i->codigo, a, b, 0)) p = va; break;
-    case 'Z': a = x[reg()]; pide(','); va = etiqueta(); if (corre && !mal && llama(i->codigo, a, 0, 0)) p = va; break;
+    case 'B': a = x[reg()]; b = otro(); pide(','); va = etiqueta(); if (corre && !mal && llama(&codigos[i], a, b, 0)) p = va; break;
+    case 'Z': a = x[reg()]; pide(','); va = etiqueta(); if (corre && !mal && llama(&codigos[i], a, 0, 0)) p = va; break;
     case 'N': break;
     case 'i': d = reg(); pide(','); a = inmediato(); break;
     case 'u': d = reg(); pide(','); a = inmediato() << 12; break;
@@ -913,7 +916,7 @@ static void instruccion(void) {
         break;
     case 'c':
         d = reg(); pide(',');
-        if (T == NOMBRE && cual[V] < 255 && cual[V] >= 32 && tabla[cual[V] - 32].forma == 'X') i = &tabla[cual[V] - 32]; else falla("no conozco");
+        if (T == NOMBRE && cual[V] < 255 && cual[V] >= 32 && formas[cual[V] - 32] == 'X') i = cual[V] - 32; else falla("no conozco");
         p++;
         break;
     case 'j': va = etiqueta(); if (corre && !mal) p = va; break;
@@ -933,7 +936,8 @@ static void instruccion(void) {
     if (!corre || mal) return;
     instrucciones++;
     if (forma == 'i' || forma == 'u' || forma == 'a' || forma == 'J') { x[d] = a; tardo = 0; }
-    else if (!salta) { a = llama(i->codigo, a, b, c); if (!mal && forma != 'S' && forma != 'N') x[d] = a; }
+    else if (!salta) { a = llama(&codigos[i], a, b, c); if (!mal && forma != 'S' && forma != 'N') x[d] = a; }
+    else tardo = 0;                                                    // De un salto no se sabe: lleva lo de avisar si saltó
     x[0] = 0; escritos |= 1u << d;
 }
 
@@ -946,7 +950,8 @@ static void leer(const char *aviso) {                                  // Un ren
     u32 n = 0, c;
     if (aviso) texto(aviso);
     for (;;) {
-        while (!(c = recibe())) {                                      // Mientras, el cursor y los LEDs
+        while (!(c = recibe())) {                                      // Mientras, la red, el cursor y los LEDs
+            if (red_placa.direccion) red_atender();
             if (leer_csr(mcycle) - t < FRECUENCIA / 2) continue;
             t = leer_csr(mcycle); k++;
             if (!corrio) LEDS = k;
@@ -1067,8 +1072,79 @@ static void ayuda(void) {                                              // Los re
           "  DISPLAY   Los 7 segmentos dicen que memoria flash hay en J10; FFFFFF: ninguna. Prueba: DISPLAY = bcd(1234);\n"
           "  LEDS      Cuentan en binario hasta que ejecutas algo; desde ahi son tuyos. Prueba: LEDS = 10;\n"
           "  CABLES    Escucha y contesta por la UART, a 921600 baudios, y por el USB.\n"
+          "  INTERNET  Con el cable de red en el modem. Prueba: red, ping google.com y web example.com\n"
           "  TIEMPO    Cada 5000 ciclos una interrupcion guarda lo que llego. ESC detiene lo que este corriendo.\n"
           "  RESET     El boton empieza de nuevo y olvida lo que escribiste.\n");
+}
+
+// ---------------------------------------------------------------- Internet
+static bool conectar(void) {
+    texto("  Buscando el cable y una direccion...\n");
+    if (!red_pedir()) { texto("  ! no hay: revisa el cable de red\n"); return 0; }
+    texto("  Esta placa es la "); imprimir_direccion(red_placa.direccion); texto(" y contesta ping\n");
+    return 1;
+}
+
+// Lo que va llegando de una página: el primer renglón, que dice si la hay, y después de los encabezados, el texto. Si
+// empieza con <, es HTML: sin etiquetas, sin lo que va dentro de script y style, y con los espacios de uno en uno
+static struct { u8 va, acento, hueco, html, calla, n; char e[4]; } pag; // hueco: 1, lo último fue un espacio; 2, un renglón nuevo
+static u32 pagina(const u8 *s, u32 n) {
+    for (; n-- && !alto; s++) {
+        u32 c = en_ascii(*s, &pag.acento);
+        if (!c || c == '\r') continue;
+        if (pag.va < 2) {                                              // 0, el primer renglón; 1, hasta uno vacío
+            if (!pag.va) letra(c);
+            if (c == '\n') pag.va = pag.hueco ? 2 : 1;
+            pag.hueco = c == '\n';
+            continue;
+        }
+        if (pag.va == 2 && c > ' ') { pag.va = 3; pag.html = c == '<'; }
+        if (c < ' ' && c != '\n') c = ' ';
+        if (!pag.html) { letra(c); continue; }
+        if (c == '<') { memset(&pag.n, 0, 5); pag.va = 4; continue; }
+        if (pag.va == 4) {                                             // Una etiqueta: sus primeras letras
+            if (c != '>') { if (pag.n < 4) pag.e[pag.n++] = c | 32; continue; }
+            pag.va = 3;
+            const char *e = pag.e + (pag.e[0] == '/');
+            if (e[0] == 's' && (e[1] == 'c' || e[2] == 'y')) pag.calla = e == pag.e;
+            if (e[0] != 'p' && e[0] != 'h' && e[0] != 'd' && e[0] != 'l' && e[0] != 't' && (e[0] != 'b' || e[1] != 'r')) continue;
+            c = 0;                                                     // Estas empiezan un renglón
+        }
+        if (pag.calla) continue;
+        if (c > ' ') { letra(c); pag.hueco = 0; }
+        else if (c ? !pag.hueco : pag.hueco < 2) { letra(c ? ' ' : '\n'); pag.hueco = c ? 1 : 2; }
+    }
+    return alto;
+}
+
+// Un renglón que no es C: una orden. 0 si no lo es
+static bool comando(void) {
+    char *a = linea;
+    bool ping = dice("ping"), punto = 0;
+    if (dice("help") || dice("ayuda")) { ayuda(); return 1; }
+    while (*a && *a != ' ') a++;
+    while (*a == ' ') a++;
+    if (dice("red") && !*a) { conectar(); return 1; }
+    if (!ping && !dice("web")) return 0;
+    for (char *b = a; *b; b++) { if (*b == ' ') *b = 0; else punto |= *b == '.'; }
+    if (!punto) { texto("  Falta de quien: ping google.com, web example.com\n"); return 1; }
+    if (!memcmp(a, "https", 5)) { texto("  ! solo paginas sin cifrar: http, no https\n"); return 1; }
+    if (!red_placa.direccion && !conectar()) return 1;
+    bool bien = 0;
+    if (ping) {
+        u32 quien = red_buscar(a);
+        for (u32 k = 0; quien && k < 4 && !alto; k++) {
+            u32 t = red_ping(quien);
+            texto("  "); imprimir_direccion(quien);
+            if (t) { letra(' '); flotante((float)t / (FRECUENCIA / 1000), 2); texto(" ms\n"); } else texto(" no contesto\n");
+        }
+        bien = quien;
+    } else {
+        memset(&pag, 0, sizeof pag);
+        texto("  "); bien = red_web(a, pagina); renglon_nuevo();
+    }
+    if (!bien || alto) texto(alto ? "  ! detenido\n" : "  ! no existe o no contesta\n");
+    return 1;
 }
 
 int main(void) {
@@ -1091,7 +1167,7 @@ int main(void) {
     }
     for (u32 k = 0; k < sizeof api / sizeof api[0]; k++) { nuevo(nombrar(api[k].nombre), api[k].clase, api[k].tipo, api[k].valor); simb[simbolos - 1].n = api[k].n; }
     x[2] = (u32)memoria + MEMORIA;                                     // sp: la orilla de la memoria
-    llama((u32)vacia, 0, 0, 0); de_mas = tardo;
+    llama(vacia, 0, 0, 0); de_mas = tardo;
     texto("MISIRI. Lo que escribas se ve en la pantalla; si es C o ensamblador, se ejecuta. Por ejemplo:\n"
           "  2 + 3 * 4\n  LEDS = 5;\n  li a0, 7\n  for (int i = 0; i < 5; i++) printf(\"%d \", i * i);\n"
           "Escribe help para ver que hace cada parte de la placa.\n");
@@ -1103,7 +1179,8 @@ int main(void) {
         leido = 0; mal = 0; alto = 0; guarda = 0;
         fin_f = base; renglones = abiertas = 0; en_comentario = 0;
         bool bien = partir(linea);
-        if (bien && fin_f > base && ensamblador(base, 0)) {            // Un bloque de ensamblador, hasta el primer renglón que no lo sea
+        if (fin_f > base && f[base].t == NOMBRE && !visible[f[base].v] && comando()) mal = 0;
+        else if (bien && fin_f > base && ensamblador(base, 0)) {       // Un bloque de ensamblador, hasta el primer renglón que no lo sea
             while (viene()) {
                 u32 k = fin_f, r = renglones;
                 leer(0);
@@ -1133,10 +1210,8 @@ int main(void) {
                 if (!linea[0] && !viene()) { if (abiertas) { p = fin_f; falla("falta }"); } else como_c(0); break; }
                 if (!partir(linea)) break;
             }
-            if (mal) {
-                if (parece_codigo()) decir_falla();
-                else if (dice("help") || dice("ayuda")) ayuda();
-            } else {
+            if (mal) { if (parece_codigo()) decir_falla(); }
+            else {
                 corrio = 1; alto = 0;
                 como_c(1);
                 if (mal) decir_falla();

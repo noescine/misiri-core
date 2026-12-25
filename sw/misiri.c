@@ -1,7 +1,8 @@
-// misiri.c: texto, pantalla, imagen, copiar y llenar memoria, PWM, I2C, la red y manejo de la flash.
+// misiri.c: texto, pantalla, imagen, copiar y llenar memoria, PWM, I2C, la red, internet y manejo de la flash.
 #include "misiri.h"
 
-typedef u32 __attribute__((may_alias)) palabra;          // Cualquier dato, de a 4 bytes
+typedef u32 __attribute__((may_alias)) palabra;          // Cualquier dato, de a 4 bytes, o de a 2
+typedef u16 __attribute__((may_alias)) media;
 
 void *memcpy(void *destino, const void *origen, u32 n) {
     u8 *d = destino;
@@ -164,6 +165,10 @@ void imprimir_tiempo(u32 ciclos) {                       // En centésimas de se
     imprimir(ciclos >= FRECUENCIA ? " s" : ciclos >= FRECUENCIA / 1000 ? " ms" : " us");
 }
 
+void imprimir_direccion(u32 a) {
+    for (u32 k = 0; k < 32; k += 8) { if (k) imprimir_car('.'); imprimir_num(a >> k & 255); }
+}
+
 void imprimir_hex(u32 n) {
     for (int k = 28; k >= 0; k -= 4) imprimir_car("0123456789abcdef"[n >> k & 15]);
 }
@@ -247,21 +252,241 @@ u32 red_abrir(void) {
 }
 
 u32 red_recibir(void *trama) {
-    palabra *d = trama;
+    media *d = trama;
     u32 estado = RED_ESTADO, n = estado & 0x7FF;
     if (!(estado >> 31)) return 0;
     if (n > 1514) n = 0;
-    for (u32 k = 0; k < n; k += 4) *d++ = RED_DATO;
+    for (u32 k = 0; k < n; k += 4) { u32 w = RED_DATO; *d++ = w; *d++ = w >> 16; }
     RED_ESTADO = 0;
     return n;
 }
 
 void red_enviar(const void *trama, u32 n) {
-    const palabra *s = trama;
+    const media *s = trama;
     while (RED_ESTADO >> 30 & 1) {}
-    for (u32 k = 0; k < n; k += 4) RED_DATO = *s++;
+    for (u32 k = 0; k < n; k += 4, s += 2) RED_DATO = s[0] | s[1] << 16;
     for (u32 k = (n + 3) & ~3u; k < 60; k += 4) RED_DATO = 0;
     RED_ENVIA = n < 60 ? 60 : n;
+}
+
+// ---- Internet. La trama que llega o la que sale, corrida dos bytes para que lo de IP quede en múltiplos de 4. En la red va
+// primero el byte alto: las direcciones se guardan como van, y los demás números se voltean
+static struct {
+    u16 nada; u8 para[6], de[6]; u16 tipo;               // Ethernet
+    union {
+        struct {                                         // IP, y lo que lleva: ICMP, TCP o UDP
+            u16 version, largo; u32 pedazo; u8 vive, que; u16 suma; u32 origen, destino;
+            union { u8 b[1484]; u16 h[742]; palabra w[371]; };
+        };
+        struct { u32 clases; u16 largos, op; u8 mac[6]; u16 ip[2]; u8 suya[6]; u32 quien; } arp;
+    };
+} m;
+static const u8 YO[6] = { 0x02, 'M', 'I', 'S', 'I', 'R' }; // Con dos placas en la misma red, una lleva otro último byte
+static u32 largo;                                        // Lo que lleva la que llegó, en m.b
+static u32 busco, vecino;                                // ARP: de quién se quiere la mac, y de quién es la que hay
+static u8 mac[6];
+static u32 opcion[64], renueva;                          // DHCP: lo que contestó (la 50, la dirección), y cuándo renovarla, en mcycleh
+red_datos red_placa;
+
+static u32 v16(u32 n) { return (n << 8 & 0xFF00) | (n >> 8 & 0xFF); }
+static u32 v32(u32 n) { return v16(n) << 16 | v16(n >> 16); }
+
+// La suma de IP, ICMP, UDP y TCP, desde lo que ya llevaba s. Con la suma en su lugar y bien, da 0
+static u32 suma(const void *de, u32 n, u32 s) {
+    const media *p = de;
+    for (; n > 1; n -= 2) s += *p++;
+    if (n) s += *(const u8 *)p;
+    s = (s & 0xFFFF) + (s >> 16);
+    return ~(s + (s >> 16)) & 0xFFFF;
+}
+
+// Lo que está en m.b, n bytes, a la dirección a: que es 1, ICMP; 6, TCP; 17, UDP
+static void ip_enviar(const u8 *para, u32 que, u32 a, u32 n) {
+    memcpy(m.para, para, 6); memcpy(m.de, YO, 6); m.tipo = 0x0008;
+    m.version = 0x0045; m.largo = v16(20 + n); m.pedazo = 0; m.vive = 64; m.que = que; m.suma = 0; m.origen = red_placa.direccion; m.destino = a;
+    m.suma = suma(&m.version, 20, 0);
+    u16 *lugar = &m.h[que == 1 ? 1 : que == 6 ? 8 : 3];
+    *lugar = 0;
+    *lugar = que == 1 ? suma(m.b, n, 0) : suma(&m.origen, 8 + n, v16(que + n));
+    red_enviar(m.para, 34 + n);
+}
+static void udp_enviar(const u8 *para, u32 a, u32 puertos, u32 n) {
+    m.w[0] = puertos; m.h[2] = v16(8 + n);
+    ip_enviar(para, 17, a, 8 + n);
+}
+static void arp_enviar(u32 op) {
+    m.arp.op = op << 8; memcpy(m.de, YO, 6); memcpy(m.arp.mac, YO, 6); memcpy(m.arp.ip, &red_placa.direccion, 4);
+    red_enviar(m.para, 42);
+}
+
+// 1: ¿quién da direcciones?; 3: quiero la que ofreció, o seguir con la que tengo; 4: esa ya es de otro
+static void dhcp_enviar(u32 tipo) {
+    palabra *d = m.w + 2;
+    memset(d, 0, 300);
+    d[0] = 0x060101; d[1] = 0x4952534D; memcpy(d + 7, YO, 6);
+    d[59] = 0x63538263; d[60] = tipo << 16 | 1 << 8 | 53;
+    if (tipo != 1) { d[61] = 4 << 24 | 50 << 16; d[62] = opcion[50]; }
+    if (tipo != 1 && !red_placa.direccion) { d[63] = 4 << 24 | 54 << 16; d[64] = opcion[54]; }   // Al renovar no se nombra al servidor
+    d[65] = 255;
+    if (tipo != 4) memcpy(d + 65, "\x37\3\1\3\6\x0C\6MISIRI\xFF", 14);
+    udp_enviar((const u8 *)"\xFF\xFF\xFF\xFF\xFF\xFF", 0xFFFFFFFF, 0x43004400, 300);      // Del puerto 68 al 67
+}
+static void dhcp_leer(void) {
+    if (largo < 8 + 240 || m.b[8] != 2 || m.w[3] != 0x4952534D || memcmp(m.w + 9, YO, 6)) return;
+    memset(opcion, 0, sizeof opcion);
+    for (const u8 *o = m.b + 248, *fin = m.b + largo; o + 6 <= fin && *o != 255; o += *o ? 2 + o[1] : 1)
+        if (*o < 64) memcpy(&opcion[*o], o + 2, 4);
+    opcion[50] = m.w[6]; opcion[53] &= 255;
+    if (opcion[53] == 5) renueva = leer_csr(mcycleh) + v32(opcion[51]) / 160;    // A medio plazo: mcycleh sube cada 79.5 s
+    if (opcion[53] == 6) red_placa.direccion = 0;
+}
+
+u32 red_atender(void) {
+    if (red_placa.direccion && (s32)(leer_csr(mcycleh) - renueva) > 0) { renueva = leer_csr(mcycleh); dhcp_enviar(3); }
+    u32 n = red_recibir(m.para), mia = red_placa.direccion;
+    if (n < 42) return 0;
+    if (m.tipo == 0x0608) {                              // ARP
+        u32 de = m.arp.ip[0] | m.arp.ip[1] << 16;
+        if (de == busco) { memcpy(mac, m.arp.mac, 6); vecino = de; }
+        if (mia && m.arp.quien == mia && m.arp.op == 1 << 8) {
+            memcpy(m.para, m.de, 6); memcpy(m.arp.suya, m.arp.mac, 6); m.arp.quien = de;
+            arp_enviar(2);
+        }
+        return 0;
+    }
+    largo = v16(m.largo) - 20;                           // IP, sin opciones ni partida en pedazos
+    if (m.tipo != 0x0008 || (m.version & 255) != 0x45 || m.pedazo & 0xFF3F0000 || largo > n - 34 || largo < 8 || suma(&m.version, 20, 0)) return 0;
+    u32 que = m.que;
+    if (que != 17 || m.h[3]) if (que == 1 ? suma(m.b, largo, 0) : suma(&m.origen, 8 + largo, v16(que + largo))) return 0;
+    if (que == 17) { if (m.h[1] == 68 << 8) dhcp_leer(); }
+    else if (!mia || m.destino != mia) return 0;
+    if (que == 1 && m.b[0] == 8) { m.b[0] = 0; ip_enviar(m.de, 1, m.origen, largo); }
+    return que;
+}
+
+// Deja en mac a quién mandarle lo que va a la dirección a: a ella, o al módem si está afuera. 0 si nadie contesta
+static u32 alcanzar(u32 a) {
+    if ((a ^ red_placa.direccion) & red_placa.mascara) a = red_placa.puerta;
+    busco = a;
+    for (u32 k = 0; k < 3 && vecino != a; k++) {
+        memset(m.para, 0xFF, 6); m.tipo = 0x0608; m.arp.clases = 0x00080100; m.arp.largos = 0x0406; m.arp.quien = a;
+        arp_enviar(1);
+        for (u32 t = leer_csr(mcycle); vecino != a && leer_csr(mcycle) - t < FRECUENCIA * 3 / 10; ) red_atender();
+    }
+    return vecino == a;
+}
+
+static u32 dhcp(u32 tipo) {                              // Lo que contestaron: 2, esta te ofrezco; 5, es tuya; 6, no; 0, nadie
+    dhcp_enviar(tipo); opcion[53] = 0;
+    for (u32 t = leer_csr(mcycle); !opcion[53] && leer_csr(mcycle) - t < 3 * FRECUENCIA; ) red_atender();
+    return opcion[53];
+}
+
+u32 red_pedir(void) {
+    memset(&red_placa, 0, sizeof red_placa); vecino = 0;
+    if (!red_abrir()) return 0;
+    for (u32 k = 0; k < 4; k++) {
+        if (dhcp(1) != 2 || dhcp(3) != 5) continue;
+        if (!alcanzar(opcion[50])) { red_placa = (red_datos){ opcion[50], opcion[1], opcion[3], opcion[6] }; return 1; }
+        dhcp_enviar(4);                                  // El módem prestó una que ya usa otro
+        espera(10 * FRECUENCIA);
+    }
+    return 0;
+}
+
+static u32 de_nombre(u32 c) { return c - '0' < 10 || (c | 32) - 'a' < 26 || c - '-' < 2; }    // Letras, cifras, - y .
+
+u32 red_buscar(const char *nombre) {
+    u32 a = 0, v = 0, k = 0;
+    const char *s;
+    for (s = nombre; *s == '.' || (u32)*s - '0' < 10; s++)
+        if (*s == '.') { a = a >> 8 | v << 24; v = 0; k++; } else v = v * 10 + *s - '0';
+    if (k == 3 && !de_nombre(*s)) return a >> 8 | v << 24;    // Ya es una dirección
+    if (!alcanzar(red_placa.nombres)) return 0;
+    u32 yo = leer_csr(mcycle) >> 8 & 0xFFFF;             // El número de la pregunta, y el puerto
+    for (k = 0; k < 3; k++) {
+        u8 *l = m.b + 20, *o = l + 1;                    // l: donde va el largo de cada palabra
+        m.w[2] = 1 << 16 | yo; m.w[3] = 1 << 8; m.w[4] = 0;
+        for (s = nombre; ; s++) {
+            if (o > m.b + 300) return 0;
+            if (*s != '.' && de_nombre(*s)) { *o++ = *s; continue; }
+            *l = o - l - 1; l = o++;
+            if (*s != '.') break;
+        }
+        *l = 0; memcpy(o, "\0\1\0\1", 4); o += 4;        // Una dirección, de internet
+        udp_enviar(mac, red_placa.nombres, 53 << 24 | (yo | 0xC0), o - m.b - 8);
+        for (u32 t = leer_csr(mcycle); leer_csr(mcycle) - t < FRECUENCIA; )
+            if (red_atender() == 17 && m.h[0] == 53 << 8 && m.h[4] == yo) {
+                for (; o + 14 <= m.b + largo; o++) if (!memcmp(o, "\0\1\0\1", 4) && o[9] == 4) { memcpy(&a, o + 10, 4); return a; }
+                return 0;                                // No existe
+            }
+    }
+    return 0;
+}
+
+u32 red_ping(u32 a) {
+    static u32 cuenta = 0x4D53;
+    if (!alcanzar(a)) return 0;
+    m.w[0] = 8; m.w[1] = cuenta += 1 << 16;
+    ip_enviar(mac, 1, a, 8);
+    for (u32 t = leer_csr(mcycle), va; (va = leer_csr(mcycle) - t) < FRECUENCIA; )
+        if (red_atender() == 1 && m.w[1] == cuenta) return va;
+    return 0;
+}
+
+// ---- Una página por HTTP. TCP de un segmento a la vez, que es lo que guarda el circuito: la ventana es de uno
+enum { TERMINA = 1, SALUDA = 2, CORTA = 4, ENTERADO = 16, PIDE = 24 };
+static u32 con, puertos, van, llegan;                    // Con quién, y los bytes que siguen de ida y de vuelta
+static void tcp_enviar(u32 banderas, u32 n) {
+    m.w[0] = puertos; m.w[1] = v32(van); m.w[2] = v32(llegan); m.w[3] = 0x78050050 | banderas << 8; m.w[4] = 0;
+    if (banderas == SALUDA) { m.b[12] = 0x60; m.w[5] = 0x78050402; n = 4; }      // Segmentos de 1400
+    ip_enviar(mac, 6, con, 20 + n);
+}
+static u8 *pega(u8 *o, const char *s, const char *hasta) {
+    while (*s && s != hasta && o < m.b + 1400) *o++ = *s++;
+    return o;
+}
+
+u32 red_web(const char *direccion, u32 (*recibe)(const u8 *datos, u32 n)) {
+    if (!memcmp(direccion, "http://", 7)) direccion += 7;
+    const char *ruta = direccion;
+    u32 puerto = 80, n = 1, va = SALUDA, veces = 0;      // n: los números que ocupa lo que se mandó y no han contestado
+    while (de_nombre(*ruta)) ruta++;
+    if (*ruta == ':') for (puerto = 0; (u32)*++ruta - '0' < 10; ) puerto = puerto * 10 + *ruta - '0';
+    con = red_buscar(direccion);
+    if (!con || !alcanzar(con)) return 0;
+    van = leer_csr(mcycle); llegan = 0;
+    puertos = v16(puerto) << 16 | (van & 0xFFFF) | 0xC0;
+    for (u32 t = van - FRECUENCIA; ; ) {
+        if (recibe(0, 0)) { tcp_enviar(CORTA | ENTERADO, 0); return 0; }
+        if (leer_csr(mcycle) - t >= FRECUENCIA) {        // Cada segundo sin que llegue nada, lo repite
+            if (veces++ == 10) return 0;
+            t = leer_csr(mcycle);
+            if (va == PIDE) {
+                u8 *o = pega(pega(m.b + 20, *ruta == '/' ? "GET " : "GET /", 0), ruta, 0);
+                n = pega(pega(pega(o, " HTTP/1.0\r\nHost: ", 0), direccion, ruta), "\r\n\r\n", 0) - m.b - 20;
+            }
+            tcp_enviar(va, n);
+        }
+        if (red_atender() != 6 || m.origen != con || m.w[0] != (puertos << 16 | puertos >> 16)) continue;
+        u32 b = m.b[13], cabeza = m.b[12] >> 4 << 2, sec = v32(m.w[1]), hay = largo - cabeza, ya = llegan - sec;
+        if (cabeza > largo) continue;
+        if (b & CORTA) return 0;
+        if (va != ENTERADO && v32(m.w[2]) == van + n) {  // Llegó lo que se mandó
+            van += n; n = 0;
+            if (va == SALUDA) { llegan = sec + 1; va = PIDE; t -= FRECUENCIA; continue; }
+            va = ENTERADO;
+        }
+        if (va == SALUDA) continue;
+        b &= TERMINA;
+        if (ya <= hay) {                                 // ya: lo que ya se tenía. Con un hueco en medio, un número enorme
+            llegan += hay - ya + b;
+            t = leer_csr(mcycle); veces = 0;
+            if (hay > ya) recibe(m.b + cabeza + ya, hay - ya);
+        } else b = 0;
+        if (hay || ya || b) tcp_enviar(ENTERADO | b, 0);
+        if (b) return 1;
+    }
 }
 
 // ---- Flash. Cada orden va con el chip seleccionado de principio a fin
