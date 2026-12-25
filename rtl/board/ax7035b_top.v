@@ -28,7 +28,8 @@
 //   en fila << 8 | columna, y leído lo da. 0x2000_0030 (PANTALLA_FORMATO) y 0x2000_0034
 //   (PANTALLA_LUGAR), con palabras completas, cambian su tamaño y su lugar (ver pantalla), y leídos
 //   los dan. 0x2000_0038 (VIDEO_MODO), con una palabra completa, escoge 1920×1080 a 30 Hz (0) o
-//   1280×720 a 60 Hz (1) desde el cuadro siguiente; leído da el que se ve, y el reset vuelve al 0.
+//   1280×720 a 60 Hz (1) desde el cuadro siguiente; con el bit 1, sin sonido: solo la imagen, para un monitor
+//   DVI. Leído da el que se ve, y el reset vuelve al 0.
 //   Los relojes del video, 74.22 MHz de píxel y 371.09 MHz para serializar, salen de un MMCM.
 // - El núcleo y lo que habla con él van a 54 MHz, de otro MMCM: 50 × 27 / 25, exactos. Nada corre
 //   hasta que ese MMCM da su reloj estable.
@@ -45,8 +46,8 @@
 //   de ahí a 0x2000_107C da lo mismo: en el bit 0, si queda algo por hacer, y en 14:8, los lugares
 //   libres de la cola. Su aviso es la interrupción 1. Con CON_GPU en 0 no está, y todo eso da 0.
 // - De 0x2000_0040 a 0x2000_007C (perifericos): 32 pines de propósito general en J9, dos temporizadores con PWM
-//   (interrupciones 2 y 3), una cola de sonido a 48 kHz (la 4; con la cola llena, el núcleo espera) y un I2C que
-//   llega a la EEPROM y al sensor de temperatura de la placa y a dos pines más de J9.
+//   (interrupciones 2 y 3), una cola de sonido a 48 kHz (la 4; con la cola llena, el núcleo espera), que sale por
+//   HDMI1 y por dos pines, y un I2C que llega a la EEPROM y al sensor de temperatura de la placa y a dos pines más de J9.
 // - De 0x2000_0080 a 0x2000_008C (red): Ethernet a 100 Mb por el JL2121 de la placa. Hasta que un programa lo
 //   saca del reset, el chip está apagado y la placa no aparece en la red.
 // - La DDR3 la maneja la MIG de Xilinx (el IP ddr3, que genera build.tcl desde ddr3.prj) a 400 MHz,
@@ -170,10 +171,12 @@ module ax7035b_top #(
     wire [11:0] px;
     wire [10:0] py;
     wire [23:0] fondo;
-    reg         modo_pedido;                 // VIDEO_MODO, en clk
-    wire        modo_activo;                 // El que se ve, en clk_pixel
+    reg  [1:0]  modo_pedido;                 // VIDEO_MODO, en clk
+    wire [1:0]  modo_activo;                 // El que se ve, en clk_pixel
+    wire [31:0] muestra;                     // El sonido, en clk
+    wire        cambia;
     hdmi u_hdmi (.clk_pixel(clk_pixel), .rst_n(video_listo[1]), .modo_pedido(modo_pedido), .modo(modo_activo),
-                 .columnas(formato[7:0]), .renglones(formato[14:8]), .tamano(formato[17:16]), .opaca(formato[20]),
+                 .muestra(muestra), .cambia(cambia), .columnas(formato[7:0]), .renglones(formato[14:8]), .tamano(formato[17:16]), .opaca(formato[20]),
                  .x0(lugar[10:0]), .y0(lugar[26:16]), .renglon(renglon), .columna(columna), .letra(letra),
                  .x(px), .y(py), .fondo(fondo), .azul(azul), .verde(verde), .rojo(rojo));
     serializador s_reloj (.clk_pixel(clk_pixel), .clk_serial(clk_serial), .rst_n(video_listo[1]), .simbolo(10'b0000011111), .p(tmds_clk_p), .n(tmds_clk_n));
@@ -294,11 +297,12 @@ module ax7035b_top #(
         if (!corre || !rst_n) leds <= 4'd0;
         else if (en_leds & x_we[0]) leds <= x_wdata[3:0];
     end
-    (* ASYNC_REG = "TRUE" *) reg [1:0] modo_visto;
+    (* ASYNC_REG = "TRUE" *) reg [1:0] modo_visto_1, modo_visto;
     always @(posedge clk) begin
-        if (!corre || !rst_n) modo_pedido <= 1'b0;
-        else if (en_modo & (x_we == 4'b1111)) modo_pedido <= x_wdata[0];
-        modo_visto <= {modo_visto[0], modo_activo};
+        if (!corre || !rst_n) modo_pedido <= 2'd0;
+        else if (en_modo & (x_we == 4'b1111)) modo_pedido <= x_wdata[1:0];
+        modo_visto_1 <= modo_activo;
+        modo_visto   <= modo_visto_1;
     end
     assign led_n = ~leds;
 
@@ -392,6 +396,8 @@ module ax7035b_top #(
         .pines      (gpio),
         .salen      (g_sale),
         .son_salida (g_es_salida),
+        .muestra    (muestra),
+        .cambia     (cambia),
         .scl        (i2c_scl),
         .sda        (i2c_sda),
         .baja_scl   (baja_scl),
@@ -513,7 +519,7 @@ module ax7035b_top #(
         .app_rd_data_valid (g_rd_valid),
         .clk_pixel    (clk_pixel),
         .rst_pixel_n  (video_listo[1]),
-        .modo         (modo_activo),
+        .modo         (modo_activo[0]),
         .x            (px),
         .y            (py),
         .color        (fondo)
@@ -593,7 +599,7 @@ module ax7035b_top #(
                     : en_lugar   ? lugar
                     : en_escala  ? {23'd0, g_lista, 4'd0, g_escala}
                     : en_pagina  ? {27'd0, g_mostrada}
-                    : en_modo    ? {31'd0, modo_visto[1]}
+                    : en_modo    ? {30'd0, modo_visto}
                     : en_salida  ? {30'd0, salida}
                     : en_gpu     ? {17'd0, gpu_libres, 7'd0, gpu_ocupada}
                     : en_perif   ? p_leido
