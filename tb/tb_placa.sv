@@ -15,7 +15,8 @@
 // Al final carga uno que escribe en la ventana de la DDR3 (con ddr3.svh en lugar de la MIG)
 // mientras la MIG no acepta nada: la cola se llena, el núcleo espera y, cuando la MIG vuelve, todo
 // llega a su lugar. Otro le manda una orden a gpu, que dibuja en la DDR3 y avisa con la interrupción
-// 1. Otro usa los pines, un temporizador, el sonido y el I2C (con i2c.svh). El USB 2.0 (con ft232h.svh): con la consola en la UART, el USB repite el aviso; y un programa
+// 1. Otro usa los pines, un temporizador, el sonido y el I2C (con i2c.svh), y otro manda una trama por la red, que el
+// cable le regresa. El USB 2.0 (con ft232h.svh): con la consola en la UART, el USB repite el aviso; y un programa
 // cargado por el USB pone la consola en el USB: lo que imprime sale solo por ahí, y la UART repite
 // el aviso.
 // -----------------------------------------------------------------------------
@@ -36,6 +37,13 @@ module tb_placa;
     wire [2:0] tmds_p, tmds_n;
     tri1 [31:0] gpio;                         // Con las resistencias de la FPGA
     tri1 [2:0]  i2c_scl, i2c_sda;
+    wire        red_txc, red_tx_en, red_mdc, red_rst_n;
+    wire [3:0]  red_txd;
+    tri1        red_mdio;
+    reg         red_rxc = 0, red_rx_dv = 0;
+    reg  [3:0]  red_rxd = 0;                  // Lo que sale regresa, con el reloj 2 ns atrás, como en el chip
+    always @(red_txc) red_rxc <= #2 red_txc;
+    always @(posedge red_txc) {red_rx_dv, red_rxd} <= {red_tx_en, red_txd};
     int        malos = 0;
     always #9.2593 clk = ~clk;                // 54 MHz
     // El video lo prueba tb_hdmi. Aquí el MMCM se queda en reset, y el video también: los
@@ -69,6 +77,8 @@ module tb_placa;
         .flash_miso(miso), .qspi_cs_n(qspi_cs_n), .tmds_clk_p(tmds_clk_p), .tmds_clk_n(tmds_clk_n),
         .tmds_p(tmds_p), .tmds_n(tmds_n), .hdmi_out_en(hdmi_out_en),
         .gpio(gpio), .i2c_scl(i2c_scl), .i2c_sda(i2c_sda),
+        .red_rxc(red_rxc), .red_rxd(red_rxd), .red_rx_dv(red_rx_dv), .red_txc(red_txc), .red_txd(red_txd),
+        .red_tx_en(red_tx_en), .red_mdc(red_mdc), .red_mdio(red_mdio), .red_rst_n(red_rst_n),
         .ddr3_dq(ddr3_dq), .ddr3_dqs_n(ddr3_dqs_n), .ddr3_dqs_p(ddr3_dqs_p), .ddr3_addr(ddr3_addr),
         .ddr3_ba(ddr3_ba), .ddr3_ras_n(ddr3_ras_n), .ddr3_cas_n(ddr3_cas_n), .ddr3_we_n(ddr3_we_n),
         .ddr3_reset_n(ddr3_reset_n), .ddr3_ck_p(ddr3_ck_p), .ddr3_ck_n(ddr3_ck_n), .ddr3_cke(ddr3_cke),
@@ -211,6 +221,33 @@ module tb_placa;
                              32'h00000313,           // li    t1,0
                              32'h30431073,           // csrw  mie,t1
                              32'h30200073};          // mret
+    // Otro, para la red: manda 60, 56, ... 4 y pone en el display los bytes que regresan, la segunda palabra y lo que
+    // lee en MDIO cuando pone un 0 y cuando lo suelta
+    bit [31:0] lazo[] = '{32'h200002B7,            // lui   t0, 0x20000
+                         32'h01C00313,            // li    t1, 0x1C
+                         32'h0862A623,            // sw    t1, 0x8C(t0)    RED_CHIP: un 0 en MDIO
+                         32'h08C2A503,            // lw    a0, 0x8C(t0)
+                         32'h01800313,            // li    t1, 0x18
+                         32'h0862A623,            // sw    t1, 0x8C(t0)    MDIO suelto, el chip prendido y activo
+                         32'h08C2A583,            // lw    a1, 0x8C(t0)
+                         32'h03C00393,            // li    t2, 60
+                         32'h0872A223,            // 1: sw t2, 0x84(t0)    RED_DATO
+                         32'hFFC38393,            // addi  t2, t2, -4
+                         32'hFE039CE3,            // bnez  t2, 1b
+                         32'h03C00313,            // li    t1, 60
+                         32'h0862A423,            // sw    t1, 0x88(t0)    RED_ENVIA
+                         32'h0802A303,            // 2: lw t1, 0x80(t0)    RED_ESTADO
+                         32'hFE035EE3,            // bgez  t1, 2b
+                         32'h0842A383,            // lw    t2, 0x84(t0)
+                         32'h0842A383,            // lw    t2, 0x84(t0)
+                         32'h00839393,            // slli  t2, t2, 8
+                         32'h00730333,            // add   t1, t1, t2
+                         32'h01051513,            // slli  a0, a0, 16
+                         32'h00A30333,            // add   t1, t1, a0
+                         32'h01459593,            // slli  a1, a1, 20
+                         32'h00B30333,            // add   t1, t1, a1
+                         32'h0062AA23,            // sw    t1, 0x14(t0)
+                         32'h0000006F};           // j     .
     bit [31:0] programa[];
 
     task automatic mandar_usb(bit [31:0] w);      // Una palabra por el USB, como mandar_palabra
@@ -399,6 +436,13 @@ module tb_placa;
             revisar(gpio[31:1] === {16'h055A, 15'h7FFF}, $sformatf("los pines tienen %h", gpio));
             revisar(eeprom.inicios == 1 && eeprom.finales == 1 && eeprom.faltas == 0 && dut.p_irq[2] === 0, $sformatf("la EEPROM vio %0d inicios y %0d finales; %s", eeprom.inicios, eeprom.finales, eeprom.falta));
         end
+        revisar(red_rst_n === 0, "el chip de la red no empezó apagado");
+        texto = "";
+        programa = lazo;
+        cargar(0);
+        esperar_final("STRT\015\nRDY\015\n", 80 * BIT);
+        for (int k = 0; k < 20000 && dut.display != 30'h20383C; k++) @(negedge clk);
+        revisar(dut.display == 30'h20383C && red_rst_n === 1, $sformatf("la red: el display dice %h", dut.display));
         revisar(dut.u_ddr3.faltas == 0, $sformatf("la MIG vio: %s", dut.u_ddr3.falta));
 
         // Un programa por el USB: su consola sale por el USB sin que lo pida

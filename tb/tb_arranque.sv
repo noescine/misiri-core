@@ -33,7 +33,9 @@ module banco #(parameter int CASO = 0);
         .tmds_clk_p(), .tmds_clk_n(), .tmds_p(), .tmds_n(), .hdmi_out_en(),
         .ddr3_dq(dq), .ddr3_dqs_n(dqs_n), .ddr3_dqs_p(dqs_p), .ddr3_addr(), .ddr3_ba(), .ddr3_ras_n(),
         .ddr3_cas_n(), .ddr3_we_n(), .ddr3_reset_n(), .ddr3_ck_p(), .ddr3_ck_n(), .ddr3_cke(), .ddr3_cs_n(),
-        .ddr3_dm(), .ddr3_odt(), .gpio(), .i2c_scl(), .i2c_sda()
+        .ddr3_dm(), .ddr3_odt(), .gpio(), .i2c_scl(), .i2c_sda(),
+        .red_rxc(1'b0), .red_rxd(4'd0), .red_rx_dv(1'b0), .red_txc(), .red_txd(), .red_tx_en(), .red_mdc(),
+        .red_mdio(), .red_rst_n()
     );
     initial force dut.u_mmcm.RST = 1'b1;          // Sin video, como en tb_placa
     initial begin                                  // y con el reloj del núcleo del testbench

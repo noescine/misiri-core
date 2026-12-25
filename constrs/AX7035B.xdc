@@ -159,3 +159,26 @@ set_property -dict {PACKAGE_PIN E17 IOSTANDARD LVCMOS33 PULLUP true} [get_ports 
 set_property -dict {PACKAGE_PIN F16 IOSTANDARD LVCMOS33 PULLUP true} [get_ports {i2c_sda[2]}]
 set_false_path -from [get_ports {gpio[*] i2c_scl[*] i2c_sda[*]}]
 set_false_path -to [get_ports {gpio[*] i2c_scl[*] i2c_sda[*]}]
+
+## Ethernet: el JL2121 (RGMII) a 100 Mb; el KSZ9031 del esquemático es de la AX7035 anterior, con los mismos pines. Lo
+## que llega va con los 25 MHz del chip y se toma a la mitad del dato; lo que sale va con los 100 MHz de la DDR3 y cambia
+## a 10 ns de los flancos de red_txc: a los pines les sobra tiempo. Los avisos entre relojes pasan por dos registros en red
+set_property -dict {PACKAGE_PIN L14 IOSTANDARD LVCMOS33 SLEW FAST} [get_ports {red_txc}]
+set_property -dict {PACKAGE_PIN L19 IOSTANDARD LVCMOS33 SLEW FAST} [get_ports {red_tx_en}]
+set_property -dict {PACKAGE_PIN K18 IOSTANDARD LVCMOS33} [get_ports {red_rxc}]
+set_property -dict {PACKAGE_PIN M21 IOSTANDARD LVCMOS33} [get_ports {red_rx_dv}]
+set_property -dict {PACKAGE_PIN K17 IOSTANDARD LVCMOS33} [get_ports {red_mdc}]
+set_property -dict {PACKAGE_PIN K16 IOSTANDARD LVCMOS33 PULLUP true} [get_ports {red_mdio}]
+set_property -dict {PACKAGE_PIN L15 IOSTANDARD LVCMOS33} [get_ports {red_rst_n}]
+set_property -dict {PACKAGE_PIN J21 IOSTANDARD LVCMOS33 SLEW FAST} [get_ports {red_txd[0]}]
+set_property -dict {PACKAGE_PIN M20 IOSTANDARD LVCMOS33 SLEW FAST} [get_ports {red_txd[1]}]
+set_property -dict {PACKAGE_PIN L18 IOSTANDARD LVCMOS33 SLEW FAST} [get_ports {red_txd[2]}]
+set_property -dict {PACKAGE_PIN L20 IOSTANDARD LVCMOS33 SLEW FAST} [get_ports {red_txd[3]}]
+set_property -dict {PACKAGE_PIN K19 IOSTANDARD LVCMOS33} [get_ports {red_rxd[0]}]
+set_property -dict {PACKAGE_PIN M15 IOSTANDARD LVCMOS33} [get_ports {red_rxd[1]}]
+set_property -dict {PACKAGE_PIN J17 IOSTANDARD LVCMOS33} [get_ports {red_rxd[2]}]
+set_property -dict {PACKAGE_PIN J20 IOSTANDARD LVCMOS33} [get_ports {red_rxd[3]}]
+create_clock -name red_rxc -period 40.000 [get_ports red_rxc]
+set_clock_groups -asynchronous -group [get_clocks red_rxc]
+set_false_path -from [get_ports {red_rxd[*] red_rx_dv red_mdio}]
+set_false_path -to [get_ports {red_txc red_txd[*] red_tx_en red_mdc red_mdio red_rst_n}]
