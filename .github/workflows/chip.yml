@@ -7,18 +7,19 @@ on:
   workflow_dispatch:
 permissions:
   contents: read
+  actions: read
 concurrency:
   group: chip-${{ github.sha }}
   cancel-in-progress: true
 jobs:
-  gds:
+  explora:
     runs-on: ubuntu-24.04
     timeout-minutes: 350
     strategy:
       fail-fast: false
       matrix:
         include:
-          - {nombre: g1, opciones: '-c RUN_POST_GRT_DESIGN_REPAIR=true -c RUN_POST_GRT_RESIZER_TIMING=true'}
+          - {nombre: h1, de: C-f1, opciones: '-c DRT_OPT_ITERS=2'}
     env:
       LL: nix develop ./plantilla --command librelane chip/config.yaml --pdk ihp-sg13g2 --manual-pdk --run-tag chip --hide-progress-bar --condensed ${{ matrix.opciones }}
     steps:
@@ -47,24 +48,16 @@ jobs:
           if [ -n "$2" ]; then O=$(ls -d *-$2 | tail -1); tar czf /tmp/$1o.tgz $(find $O -type f -size -1500M \( -name '*.odb' -o -name '*.def' -o -name '*.nl.v' -o -name '*.pnl.v' -o -name '*.sdc' -o -name '*.json' \)); fi
           ls -la /tmp/*.tgz
           EOS
-      - name: Síntesis
-        run: nix develop ./plantilla --command yosys -q -c chip/sintesis.tcl
-      - name: Colocar, reloj y ajuste
-        run: $LL --pdk-root $PDK_ROOT --skip Yosys.Synthesis -e nl=chip/red.v --to OpenROAD.STAMidPNR-2
-      - {name: Guarda C, if: always(), run: bash guarda.sh C openroad-resizertimingpostcts}
-      - {uses: actions/upload-artifact@v4, if: always(), with: {name: 'C-${{ matrix.nombre }}', path: "/tmp/C*.tgz", compression-level: 0}}
-      - name: Cables
-        run: $LL --pdk-root $PDK_ROOT --from OpenROAD.GlobalRouting --to OpenROAD.DetailedRouting
+      - name: Lo ya colocado
+        env: {GH_TOKEN: '${{ github.token }}'}
+        run: |
+          mkdir -p chip/runs/chip; gh run download 51846612845 -n ${{ matrix.de }} -D /tmp/c
+          for t in /tmp/c/*.tgz; do tar xzf $t -C chip/runs/chip; done; ls chip/runs/chip | tail -5
+      - name: Ruteo global
+        run: $LL --pdk-root $PDK_ROOT --from OpenROAD.GlobalRouting --to OpenROAD.GlobalRouting
+      - {name: Guarda G, if: always(), run: bash guarda.sh G}
+      - {uses: actions/upload-artifact@v4, if: always(), with: {name: 'G-${{ matrix.nombre }}', path: "/tmp/G*.tgz", compression-level: 0}}
+      - name: Ruteo detallado
+        run: $LL --pdk-root $PDK_ROOT --from OpenROAD.CheckAntennas --to OpenROAD.DetailedRouting
       - {name: Guarda D, if: always(), run: bash guarda.sh D openroad-detailedrouting}
       - {uses: actions/upload-artifact@v4, if: always(), with: {name: 'D-${{ matrix.nombre }}', path: "/tmp/D*.tgz", compression-level: 0}}
-      - name: Dibujo y revisiones
-        run: $LL --pdk-root $PDK_ROOT --from Odb.RemoveRoutingObstructions
-      - {name: Guarda E, if: always(), run: 'bash guarda.sh E openroad-fillinsertion; cd chip/runs/chip; [ -d final ] && tar czf /tmp/final.tgz final; ls -la /tmp'}
-      - {uses: actions/upload-artifact@v4, if: always(), with: {name: 'E-${{ matrix.nombre }}', path: "/tmp/E*.tgz\n/tmp/final.tgz", compression-level: 0}}
-      - name: Programas sobre las compuertas
-        run: nix develop ./plantilla --command bash chip/simular.sh chip/runs/chip/final/nl/misiri_chip.nl.v
-      - name: Consumo
-        run: |
-          ls chip/runs/chip/final/spef/*
-          RED=chip/runs/chip/final/nl/misiri_chip.nl.v CABLES=chip/runs/chip/final/spef/nom/misiri_chip.nom.spef nix develop ./plantilla --command sta -no_splash -exit chip/consumo.tcl
-      - {uses: actions/upload-artifact@v4, if: always(), with: {name: 'F-${{ matrix.nombre }}', path: "build/chip/*.txt\nbuild/chip/*.saif"}}
