@@ -257,7 +257,7 @@ while (1) ;
         string nombre = Path.GetFileNameWithoutExtension(hex);
         bool juego = JUEGOS.Contains(nombre), bien;
         Maquina m = Cargar(hex, Nueva());
-        m.Mandar(Encoding.GetEncoding(28591).GetBytes(nombre == "placa" ? PLATICA : nombre == "modelo" ? HOLA : nombre == "tetris" ? "p" : juego ? "" : "atrapa giro jacaranda luciernagas mundo mundo_base pintar plaza".Split().Contains(nombre) ? "q" : "\r\n"));
+        m.Mandar(Encoding.GetEncoding(28591).GetBytes(nombre == "placa" ? PLATICA : nombre == "modelo" ? HOLA : nombre == "tetris" ? "p" : juego ? "" : "arbolito atrapa giro jacaranda luciernagas mundo mundo_base pintar plaza".Split().Contains(nombre) ? "q" : "\r\n"));
         if (juego) bien = Jugar(m);
         else
         {

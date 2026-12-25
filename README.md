@@ -24,6 +24,8 @@ Todo esto lo dibujan programas de MISIRI: el núcleo decide, la GPU pinta y sale
 | **El taller.** Así es MISIRI por dentro: el núcleo es un relojero que nunca se atrasa y deja sus pedidos en una cola de 64; la GPU los toma y pinta. Las tres puertas cerradas del fondo son lo que le faltaba cuando se pintó: pines, sonido y relojes para medir lo de afuera. La 1.3.0 las abrió | **Atardecer con jacaranda** |
 | ![Un árbol de flores moradas que crece desde un chip enterrado](docs/img/jacaranda.png) | ![Un cuarto en primera persona, con paredes de ladrillo y de madera, dos orbes azules, piso de losas y techo con vigas](docs/img/laberinto.png) |
 | **`jacaranda`**, un programa: el árbol crece solo y cada vez sale distinto | **`laberinto`**, en 3D a 60 cuadros por segundo |
+| ![Un árbol de Navidad que es un circuito impreso, con un LED por nota y sus pistas hasta un chip que dice MISIRI; a un lado, un ajolote con bufanda, y al frente ocho faroles de papel en la nieve](docs/img/arbolito.png) | ![Cientos de luciérnagas encendidas sobre un claro del bosque, de noche](docs/img/luciernagas.png) |
+| **`arbolito`** toca el Canon de Pachelbel: cada nota sale del chip, corre por su pista y suena cuando prende su LED | **`luciernagas`**: 380 que acaban brillando juntas sin que nadie las dirija |
 
 Para ver cómo se pinta una, trazo por trazo, en tu monitor:
 
@@ -252,7 +254,7 @@ Cada prueba compara el RTL con un modelo de referencia escrito aparte, salvo `tb
 | `trampas`, `temporizador` | Los errores que atiende y que los avisos llegan a tiempo exacto | `trampas atendidas: 20`; `separados entre 1000 y 1000 ciclos` |
 | `costos` | Lo que tarda cada orden de la GPU, contra lo que se midió en la placa | `todo como debe` |
 | `pines`, `temperatura` | Los 32 pines de J9, los dos PWM y sus avisos, sin conectar nada; el I2C con los chips de la placa | `32 pines: cada uno por su lado`; la temperatura y la EEPROM leída a 100 y a 375 kHz |
-| `sonido` | El sonido por HDMI1, con un monitor que tenga bocinas o salida de audífonos | Una caja de música |
+| `sonido`, `arbolito` | El sonido por HDMI1, con un monitor que tenga bocinas o salida de audífonos | Una caja de música; el Canon de Pachelbel, con cada LED del árbol a tiempo |
 | `red` | El conector de red, con el cable en un módem | Una dirección y `contesta ping`; y el `ping` desde una computadora de esa red |
 | Los ocho juegos | Todo a la vez, durante el tiempo que se quiera | Que sigan jugando solos, sin trabarse ni ensuciar la imagen |
 
