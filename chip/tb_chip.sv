@@ -10,6 +10,7 @@
 //   +huellas=archivo    sobre el RTL, ahí deja de cada uno sus ciclos y su huella; con COMPUERTAS, que no puede ver
 //                       adentro cuándo termina un programa, corre esos ciclos y la huella debe ser la misma
 //   +cuadro=archivo     al final guarda un cuadro del video, en PPM
+//   +saif=archivo       con un solo programa, cuántas veces cambió cada cable del chip, para consumo.tcl
 // -----------------------------------------------------------------------------
 module tb_chip;
     reg          clk = 0, clk_video = 0, rst_n = 0;
@@ -95,6 +96,7 @@ module tb_chip;
     task automatic correr(string nombre, longint ciclos, output longint tardo);
         string s;
         cargar({carpeta, nombre, ".hex"});
+        if ($value$plusargs("saif=%s", s)) begin $dumpfile(s); $dumpvars(0, dut); end
         huella = 0; fin = 0; tardo = 0;
         while (tardo < ciclos && !fin) begin @(posedge clk); tardo++; end
         if (fin) begin repeat (3000) @(posedge clk); tardo += 3000; end

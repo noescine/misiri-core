@@ -11,21 +11,10 @@ concurrency:
   group: chip-${{ github.sha }}
   cancel-in-progress: true
 jobs:
-  gds:
+  consumo:
     runs-on: ubuntu-24.04
-    timeout-minutes: 350
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - {nombre: f1, opciones: ''}
-          - {nombre: f2, opciones: '-c PL_RESIZER_HOLD_SLACK_MARGIN=0.05'}
-          - {nombre: f3, opciones: '-c PL_RESIZER_HOLD_SLACK_MARGIN=0.05 -c PL_TARGET_DENSITY_PCT=70'}
-    env:
-      LL: nix develop ./plantilla --command librelane chip/config.yaml --pdk ihp-sg13g2 --manual-pdk --run-tag chip --hide-progress-bar --condensed ${{ matrix.opciones }}
+    timeout-minutes: 60
     steps:
-      - uses: AdityaGarg8/remove-unwanted-software@v5
-        with: {remove-dotnet: "true", remove-android: "true", remove-haskell: "true", remove-codeql: "true", remove-docker-images: "true"}
       - uses: actions/checkout@v4
       - uses: DeterminateSystems/nix-installer-action@main
         with:
@@ -39,27 +28,12 @@ jobs:
           git -C plantilla checkout -q a7c0d22970787d7a250992b6cd4cee65a8ad356a
           nix develop ./plantilla --command ciel enable e73adb4045731ddec21634146d536380057f6a26 --pdk-root $PWD/pdk --pdk-family ihp-sg13
           echo "PDK_ROOT=$PWD/pdk" >> $GITHUB_ENV
-          sed -i '/OpenROAD.STAMidPNR/d' chip/config.yaml
-          echo 'STA_EXTRA_CORNER_TCL_FILE: dir::varias.tcl' >> chip/config.yaml
-          echo 'if { [llength [sta::scenes]] > 1 } { proc report_power {} {} }' > chip/varias.tcl
-          cat > guarda.sh <<'EOS'
-          # guarda.sh letra [paso]: los reportes y, si se da, lo que dejó ese paso
-          cd chip/runs/chip; tail -5 flow.log; ls; df -h . | tail -1
-          find . -type f \( -name '*.log' -o -name '*.rpt' -o -name '*.json' -o -name 'COMMANDS' -o -name '_env.tcl' -o -name '*.lyrdb' -o -name '*.xml' \) -size -80M -print0 | tar czf /tmp/$1.tgz --null -T -
-          if [ -n "$2" ]; then O=$(ls -d *-$2 | tail -1); tar czf /tmp/$1o.tgz $(find $O -type f -size -1500M \( -name '*.odb' -o -name '*.def' -o -name '*.nl.v' -o -name '*.pnl.v' -o -name '*.sdc' -o -name '*.json' \)); fi
-          ls -la /tmp/*.tgz
-          EOS
       - name: Síntesis
         run: nix develop ./plantilla --command yosys -q -c chip/sintesis.tcl
-      - name: Colocar, reloj y ajuste
-        run: $LL --pdk-root $PDK_ROOT --skip Yosys.Synthesis -e nl=chip/red.v --to OpenROAD.STAMidPNR-2
-      - {name: Guarda C, if: always(), run: bash guarda.sh C openroad-resizertimingpostcts}
-      - {uses: actions/upload-artifact@v4, if: always(), with: {name: 'C-${{ matrix.nombre }}', path: "/tmp/C*.tgz", compression-level: 0}}
-      - name: Cables
-        run: $LL --pdk-root $PDK_ROOT --from OpenROAD.GlobalRouting --to OpenROAD.DetailedRouting
-      - {name: Guarda D, if: always(), run: bash guarda.sh D openroad-detailedrouting}
-      - {uses: actions/upload-artifact@v4, if: always(), with: {name: 'D-${{ matrix.nombre }}', path: "/tmp/D*.tgz", compression-level: 0}}
-      - name: Dibujo y revisiones
-        run: $LL --pdk-root $PDK_ROOT --from Odb.RemoveRoutingObstructions
-      - {name: Guarda E, if: always(), run: 'bash guarda.sh E openroad-fillinsertion; cd chip/runs/chip; [ -d final ] && tar czf /tmp/final.tgz final; ls -la /tmp'}
-      - {uses: actions/upload-artifact@v4, if: always(), with: {name: 'E-${{ matrix.nombre }}', path: "/tmp/E*.tgz\n/tmp/final.tgz", compression-level: 0}}
+      - name: Programas sobre las compuertas
+        run: time nix develop ./plantilla --command bash chip/simular.sh chip/red.v
+      - name: Consumo
+        run: head -c 3000 build/chip/mandelbrot.saif; ls -la build/chip/*.saif; RED=chip/red.v nix develop ./plantilla --command sta -no_splash -exit chip/consumo.tcl
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: {name: consumo, path: "build/chip/*.txt\nbuild/chip/*.saif"}

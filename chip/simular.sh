@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Los programas de sw/ en el chip, sobre su RTL y sobre su red de compuertas: los ciclos, lo que imprimen y la huella de
 # todas las patas deben ser iguales. Después, la red otra vez, encendiendo con basura: ahí las patas empiezan distinto,
-# pero los programas deben imprimir lo mismo.
+# pero los programas deben imprimir lo mismo. Al final, dos programas dejan en build/chip/*.saif cuánto cambió cada cable
+# al calcular y al dibujar, para consumo.tcl.
 #
 #   PDK_ROOT=... bash chip/simular.sh red.v
 #
@@ -22,7 +23,7 @@ armar() {
 }
 correr() { "$d/$1/Vtb_chip" +hex=../sw/hex/ +huellas="$d/huellas.txt" "${@:3}" | grep -v "^- " > "$d/$2.txt" || true; }
 armar rtl $rtl
-armar red +define+COMPUERTAS --output-split 4000 --output-split-cfuncs 400 "$red" "$d/celdas.v"
+armar red --trace-saif --trace-underscore +define+COMPUERTAS --output-split 4000 --output-split-cfuncs 400 "$red" "$d/celdas.v"
 
 correr rtl sobre_rtl +programas=$programas
 correr red con_ceros +verilator+rand+reset+0
@@ -31,4 +32,9 @@ cat "$d/sobre_rtl.txt"
 grep -q "tb_chip: OK" "$d/sobre_rtl.txt"
 diff "$d/sobre_rtl.txt" "$d/con_ceros.txt"
 diff <(grep -vE "huella|tb_chip:" "$d/sobre_rtl.txt") <(grep -vE "huella|tb_chip:" "$d/con_basura.txt")
+for p in mandelbrot cuadro; do
+    "$d/rtl/Vtb_chip" +hex=../sw/hex/ +huellas="$d/$p.huella" +programas=$p +ciclos=200000 > "$d/$p.txt"
+    "$d/red/Vtb_chip" +hex=../sw/hex/ +huellas="$d/$p.huella" +saif="$d/$p.saif" +verilator+rand+reset+0 > "$d/$p.txt"
+    grep "tb_chip: OK" "$d/$p.txt"
+done
 echo "== Las compuertas y el RTL hacen lo mismo"
