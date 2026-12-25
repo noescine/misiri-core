@@ -132,7 +132,9 @@ module tb_chip;
         void'($value$plusargs("programas=%s", lista));
         if (!$value$plusargs("ciclos=%d", limite)) limite = 0;
         if (!$value$plusargs("huellas=%s", archivo)) archivo = "";
-        #1000 rst_n = 1;
+        #1000;
+        w25.faltas = 0; w25.falta = ""; ft.faltas = 0; ft.falta = "";    // Antes del reset, las patas valen cualquier cosa
+        rst_n = 1;
         #300000;                             // La flash no tiene programa, y la SDRAM ya está lista
 `ifdef COMPUERTAS
         f = $fopen(archivo, "r");
