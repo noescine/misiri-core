@@ -31,36 +31,40 @@ module ram #(
     wire [31:0]             cual  = {24'd0, 8'hFF} << {dir_a[1:0], 3'd0};           // El byte que se escribe
     wire [31:0]             igual = {4{{8-(ANCHO % 9){1'b0}}, dato_a[ANCHO > 8 ? 7 : ANCHO-1:0]}};
     genvar k;
-    generate
-        if (BITS == 6) begin : de64
+    generate case (BITS)
+        6: begin : de64
             for (k = 0; k < PARTES; k = k + 1) begin : parte
                 RM_IHPSG13_2P_64x22_c2_bm_bist u (
                     .A_CLK(clk_a), .A_MEN(pone), .A_WEN(1'b1), .A_REN(1'b0), .A_ADDR(dir_a), .A_DIN(entra[22*k +: 22]), .A_BM({22{1'b1}}), .A_DOUT(), `A_QUIETO(6, 22),
                     .B_CLK(clk_b), .B_MEN(lee), .B_ADDR(dir_b), .B_DOUT(sale[22*k +: 22]), `B_LEE(6, 22));
             end
             assign dato_b = sale[ANCHO-1:0];
-        end else if (BITS == 8) begin : de256
+        end
+        8: begin : de256
             for (k = 0; k < PARTES; k = k + 1) begin : parte
                 RM_IHPSG13_2P_256x32_c2_bm_bist u (
                     .A_CLK(clk_a), .A_MEN(pone), .A_WEN(1'b1), .A_REN(1'b0), .A_ADDR(dir_a), .A_DIN(entra[32*k +: 32]), .A_BM({32{1'b1}}), .A_DOUT(), `A_QUIETO(8, 32),
                     .B_CLK(clk_b), .B_MEN(lee), .B_ADDR(dir_b), .B_DOUT(sale[32*k +: 32]), `B_LEE(8, 32));
             end
             assign dato_b = sale[ANCHO-1:0];
-        end else if (BITS == 9) begin : de512
+        end
+        9: begin : de512
             for (k = 0; k < PARTES; k = k + 1) begin : parte
                 RM_IHPSG13_2P_512x32_c2_bm_bist u (
                     .A_CLK(clk_a), .A_MEN(pone), .A_WEN(1'b1), .A_REN(1'b0), .A_ADDR(dir_a), .A_DIN(entra[32*k +: 32]), .A_BM({32{1'b1}}), .A_DOUT(), `A_QUIETO(9, 32),
                     .B_CLK(clk_b), .B_MEN(lee), .B_ADDR(dir_b), .B_DOUT(sale[32*k +: 32]), `B_LEE(9, 32));
             end
             assign dato_b = sale[ANCHO-1:0];
-        end else begin : bytes
+        end
+        default: begin : bytes
             // La palabra que sale trae cuatro; cuál de ellos se guarda junto con la lectura
             reg  [1:0]  lado;
             wire [31:0] palabra;
             wire [31:0] corrida = palabra >> {lado, 3'd0};
             always @(posedge clk_b) if (lee) lado <= dir_b[1:0];
             assign dato_b = corrida[ANCHO-1:0];
-            if (BITS == 14) begin : de16k
+            case (BITS)
+            14: begin : de16k
                 reg  [1:0]  banco;
                 wire [31:0] de [0:3];
                 always @(posedge clk_b) if (lee) banco <= dir_b[13:12];
@@ -70,13 +74,16 @@ module ram #(
                         .B_CLK(clk_b), .B_MEN(lee & dir_b[13:12] == k), .B_ADDR(dir_b[11:2]), .B_DOUT(de[k]), `B_LEE(10, 32));
                 end
                 assign palabra = de[banco];
-            end else if (BITS == 13) begin : de8k
+            end
+            13: begin : de8k
                 RM_IHPSG13_1P_2048x32_c2_bm_bist u (
                     .A_CLK(clk_a), .A_MEN(pone | lee), .A_WEN(pone), .A_REN(~pone), .A_ADDR(pone ? dir_a[12:2] : dir_b[12:2]), .A_DIN(igual), .A_BM(cual), .A_DOUT(palabra), `A_QUIETO(11, 32));
-            end else if (BITS == 11) begin : de2k
+            end
+            11: begin : de2k
                 RM_IHPSG13_1P_512x32_c2_bm_bist u (
                     .A_CLK(clk_a), .A_MEN(pone | lee), .A_WEN(pone), .A_REN(~pone), .A_ADDR(pone ? dir_a[10:2] : dir_b[10:2]), .A_DIN(igual), .A_BM(cual), .A_DOUT(palabra), `A_QUIETO(9, 32));
             end
+            endcase
         end
-    endgenerate
+    endcase endgenerate
 endmodule
