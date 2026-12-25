@@ -8,7 +8,7 @@ on:
 permissions:
   contents: read
 concurrency:
-  group: chip-${{ github.ref }}
+  group: chip-${{ github.sha }}
   cancel-in-progress: true
 jobs:
   gds:
@@ -18,9 +18,11 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - {nombre: recetas, opciones: '--flow SynthesisExploration'}
-          - {nombre: area, opciones: '-c "SYNTH_STRATEGY=AREA 0" --to OpenROAD.GlobalRouting'}
-          - {nombre: retardo, opciones: '-c "SYNTH_STRATEGY=DELAY 1" --to OpenROAD.GlobalRouting'}
+          - {nombre: a0, opciones: '-c "SYNTH_HIERARCHY_MODE=deferred_flatten" -c "SYNTH_STRATEGY=AREA 0" --to OpenROAD.GlobalRouting'}
+          - {nombre: d0, opciones: '-c "SYNTH_HIERARCHY_MODE=deferred_flatten" -c "SYNTH_STRATEGY=DELAY 0" --to OpenROAD.GlobalRouting'}
+          - {nombre: d1, opciones: '-c "SYNTH_HIERARCHY_MODE=deferred_flatten" -c "SYNTH_STRATEGY=DELAY 1" --to OpenROAD.GlobalRouting'}
+          - {nombre: d3, opciones: '-c "SYNTH_HIERARCHY_MODE=deferred_flatten" -c "SYNTH_STRATEGY=DELAY 3" --to OpenROAD.GlobalRouting'}
+          - {nombre: d4, opciones: '-c "SYNTH_HIERARCHY_MODE=deferred_flatten" -c "SYNTH_STRATEGY=DELAY 4" -c DESIGN_REPAIR_REMOVE_BUFFERS=true --to OpenROAD.GlobalRouting'}
     steps:
       - uses: AdityaGarg8/remove-unwanted-software@v5
         with: {remove-dotnet: "true", remove-android: "true", remove-haskell: "true", remove-codeql: "true", remove-docker-images: "true"}

@@ -12,6 +12,7 @@ meta:
   flow: Chip
   substituting_steps:
     Checker.IllegalOverlap: null           # Magic avisa de traslapes que no lo son
+    OpenROAD.STAMidPNR*: null              # Con dos esquinas falla su report_power; los tiempos salen al final
 
 DESIGN_NAME: misiri_chip
 VERILOG_DEFINES: [FUNCTIONAL]              # Los modelos de las memorias, sin tiempos
