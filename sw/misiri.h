@@ -133,6 +133,15 @@ void pwm(u32 cual, u32 frecuencia, u32 milesimas);     // El 1 en A0 o el 2 en A
 void i2c_abrir(u32 modo);                             // Escoge las líneas y saca del paso a quien se quedó a medias
 u32  i2c(u32 direccion, const void *manda, u32 n, void *recibe, u32 m); // Manda n bytes y luego recibe m. 1 si contestaron; con n y m en 0, si está ahí
 
+// ---- Red, en la placa: Ethernet a 100 Mb. Guarda una trama que llegó y una que sale. En las palabras, el primer byte es 7:0
+#define RED_ESTADO (*(volatile u32 *)0x20000080)      // Bit 31, llegó una trama; 30, enviando; 10:0, sus bytes sin el CRC. Escribir la suelta: mientras, las demás se pierden
+#define RED_DATO   (*(volatile u32 *)0x20000084)      // Leer da la palabra que sigue de la que llegó; escribir mete la que sigue de la que va a salir
+#define RED_ENVIA  (*(volatile u32 *)0x20000088)      // Escribir sus bytes, de 60 a 1514, la manda con su CRC
+#define RED_CHIP   (*(volatile u32 *)0x2000008C)      // El JL2121. Bit 0, MDC; 1, MDIO (leído, lo que hay); 2, manda en MDIO; 3, prendido; 4, activa RED_ENVIA y lo que llega
+u32  red_abrir(void);                                 // Prende el chip y espera el enlace: tarda 3 segundos, y si no hay cable, 6. 1 si lo hay
+u32  red_recibir(void *trama);                        // Si llegó una, la copia y da sus bytes; si no, 0. trama: 1516 bytes, en múltiplo de 4
+void red_enviar(const void *trama, u32 n);            // n de 14 a 1514, desde un múltiplo de 4. Si no llega a 60, la completa
+
 // ---- Temporizador: una interrupción en la línea 0 cada PERIODO ciclos; 0 lo detiene
 #define TIMER_PERIODO (*(volatile u32 *)0x40000000)
 #define TIMER_CUENTA  (*(volatile u32 *)0x40000004)   // Ciclos desde el último aviso; solo lectura

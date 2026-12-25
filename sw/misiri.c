@@ -1,4 +1,4 @@
-// misiri.c: texto, pantalla, imagen, copiar y llenar memoria, PWM, I2C y manejo de la flash.
+// misiri.c: texto, pantalla, imagen, copiar y llenar memoria, PWM, I2C, la red y manejo de la flash.
 #include "misiri.h"
 
 typedef u32 __attribute__((may_alias)) palabra;          // Cualquier dato, de a 4 bytes
@@ -210,6 +210,58 @@ u32 i2c(u32 direccion, const void *manda, u32 n, void *recibe, u32 m) {
         *r++ = I2C_ORDEN;
     }
     return 1;
+}
+
+// ---- Red
+static void espera(u32 ciclos) {
+    u32 t = leer_csr(mcycle);
+    while (leer_csr(mcycle) - t < ciclos) {}
+}
+
+// Lee (lee = 1) o escribe un registro del chip, el 1, por MDIO: 32 unos, 01, la orden, el chip, el registro, dos bits de turno y el dato
+static u32 mdio(u32 lee, u32 registro, u32 dato) {
+    u32 sale = 1u << 30 | (lee ? 2 : 1) << 28 | 1 << 23 | registro << 18 | 2 << 16 | dato, entra = 0;
+    for (s32 k = 63; k >= 0; k--) {
+        u32 bit = k >= 32 || sale >> k & 1, chip = 8 | (lee && k < 18 ? 0 : 4 | bit << 1);  // Desde el turno, contesta el chip
+        RED_CHIP = chip;     espera(FRECUENCIA / 5000000);
+        entra = entra << 1 | (RED_CHIP >> 1 & 1);
+        RED_CHIP = chip | 1; espera(FRECUENCIA / 5000000);
+    }
+    return entra & 0xFFFF;
+}
+
+u32 red_abrir(void) {
+    RED_CHIP = 0; espera(FRECUENCIA / 100);
+    RED_CHIP = 8;
+    for (u32 k = 0, id = 0; id != 0x937C; k++) {         // Despierta a los 0.7 s, y al principio contesta a medias
+        if (k == 20) return 0;
+        id = mdio(1, 2, 0);
+        espera(FRECUENCIA / 10);
+    }
+    mdio(0, 9, 0); mdio(0, 4, 0x101); mdio(0, 0, 0x1200);    // Solo ofrece 100 Mb en los dos sentidos, y vuelve a negociar
+    for (u32 k = 0; k < 50; k++) {
+        espera(FRECUENCIA / 10);
+        if ((mdio(1, 1, 0) & 0x24) == 0x24) { RED_CHIP = 0x18; return 1; }    // Terminó de negociar y hay enlace
+    }
+    return 0;
+}
+
+u32 red_recibir(void *trama) {
+    palabra *d = trama;
+    u32 estado = RED_ESTADO, n = estado & 0x7FF;
+    if (!(estado >> 31)) return 0;
+    if (n > 1514) n = 0;
+    for (u32 k = 0; k < n; k += 4) *d++ = RED_DATO;
+    RED_ESTADO = 0;
+    return n;
+}
+
+void red_enviar(const void *trama, u32 n) {
+    const palabra *s = trama;
+    while (RED_ESTADO >> 30 & 1) {}
+    for (u32 k = 0; k < n; k += 4) RED_DATO = *s++;
+    for (u32 k = (n + 3) & ~3u; k < 60; k += 4) RED_DATO = 0;
+    RED_ENVIA = n < 60 ? 60 : n;
 }
 
 // ---- Flash. Cada orden va con el chip seleccionado de principio a fin
