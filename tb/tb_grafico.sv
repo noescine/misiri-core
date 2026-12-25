@@ -37,7 +37,7 @@ module tb_grafico;
     wire [3:0]  escala;
     wire [4:0]  mostrada;
 
-    wire         ui_clk, ui_clk_sync_rst, calibrada, app_en, app_rdy, app_wdf_end, app_wdf_wren, app_wdf_rdy;
+    wire         ui_clk, ui_clk_sync_rst, calibrada, app_en, app_rdy, app_wdf_wren, app_wdf_rdy;
     wire         app_rd_data_valid, app_rd_data_end, sr_activo, ref_ack, zq_ack;
     wire [27:0]  app_addr;
     wire [2:0]   app_cmd;
@@ -54,7 +54,7 @@ module tb_grafico;
         .ddr3_ras_n(ras_n), .ddr3_cas_n(cas_n), .ddr3_we_n(we_n), .ddr3_reset_n(reset_n),
         .ddr3_ck_p(ck_p), .ddr3_ck_n(ck_n), .ddr3_cke(cke), .ddr3_cs_n(cs_n), .ddr3_dm(dm), .ddr3_odt(odt),
         .sys_clk_i(sys_clk), .app_addr(app_addr), .app_cmd(app_cmd), .app_en(app_en),
-        .app_wdf_data(app_wdf_data), .app_wdf_end(app_wdf_end), .app_wdf_mask(app_wdf_mask),
+        .app_wdf_data(app_wdf_data), .app_wdf_end(app_wdf_wren), .app_wdf_mask(app_wdf_mask),
         .app_wdf_wren(app_wdf_wren), .app_rd_data(app_rd_data), .app_rd_data_end(app_rd_data_end),
         .app_rd_data_valid(app_rd_data_valid), .app_rdy(app_rdy), .app_wdf_rdy(app_wdf_rdy),
         .app_sr_req(1'b0), .app_ref_req(1'b0), .app_zq_req(1'b0), .app_sr_active(sr_activo),
@@ -82,7 +82,7 @@ module tb_grafico;
         .indice(indice), .escala(escala), .mostrada(mostrada), .lista(lista),
         .ui_clk(ui_clk), .ui_rst_n(~ui_clk_sync_rst), .calibrada(calibrada), .app_addr(app_addr),
         .app_cmd(app_cmd), .app_en(app_en), .app_rdy(app_rdy), .app_wdf_data(app_wdf_data),
-        .app_wdf_end(app_wdf_end), .app_wdf_mask(app_wdf_mask), .app_wdf_wren(app_wdf_wren),
+        .app_wdf_mask(app_wdf_mask), .app_wdf_wren(app_wdf_wren),
         .app_wdf_rdy(app_wdf_rdy), .app_rd_data(app_rd_data), .app_rd_data_valid(app_rd_data_valid),
         .clk_pixel(clk_pixel), .rst_pixel_n(rst_pixel_n), .modo(modo), .x(x), .y(y), .color(color)
     );

@@ -99,7 +99,7 @@ proc ip_ddr3 {} {
         # La MIG vive en su propio fileset, ddr3; si su .xci ya no está, se quita el fileset
         set xci [get_files -quiet -all *ddr3.xci]
         if {[llength $xci] > 0} { remove_files $xci } else { delete_fileset [get_filesets ddr3] }
-        file delete -force $dir
+        file delete -force $dir [string map {CORE.srcs CORE.gen} $dir]    ;# Lo que genera va aparte
     }
     create_ip -name mig_7series -vendor xilinx.com -library ip -module_name ddr3
     set ip [get_ips ddr3]
@@ -284,7 +284,8 @@ proc measure {} {
     # Un periodo que no se alcanza: la herramienta deja de mejorar en cuanto cumple
     set T 16.0
     set fh [open [file join $dir reloj.xdc] w]
-    puts $fh "create_clock -period $T \[get_ports clk\]"
+    # Baja al 55 % del ciclo, como en la placa
+    puts $fh "create_clock -period $T -waveform {0 [expr {0.55 * $T}]} \[get_ports clk\]"
     close $fh
     read_verilog [rtl_files]
     read_xdc -mode out_of_context [file join $dir reloj.xdc]

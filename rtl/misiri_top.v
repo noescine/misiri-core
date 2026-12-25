@@ -127,8 +127,7 @@ module misiri_top #(
     );
 
     // ---------------------------------------------------------------- Registros
-    wire [31:0] rs1_data, rs2_data, rs3_data;
-    reg  [31:0] rd_data;
+    wire [31:0] rs1_data, rs2_data, rs3_data, rd_data;
 
     regfile_32x32 u_regfile (
         .clk      (clk),
@@ -332,16 +331,20 @@ module misiri_top #(
     );
 
     // ---------------------------------------------------------------- Qué se escribe en rd
+    // Lo de la memoria y lo de la FPU llegan al final del ciclo: solo les falta un OR, y keep evita
+    // que la síntesis lo mezcle con lo demás
+    (* keep = "true" *) reg  [31:0] early;
+    (* keep = "true" *) wire [31:0] fp_out = fp_result & {32{wb_sel == `WB_FPU}};
     always @(*) begin
         case (wb_sel)
-            `WB_MEM:   rd_data = load_data;
-            `WB_PC4:   rd_data = {pc_plus4, 2'b00};
-            `WB_PCIMM: rd_data = pc_plus_imm;
-            `WB_CSR:   rd_data = csr_rdata;
-            `WB_MUL:   rd_data = mul_result;
-            `WB_DIV:   rd_data = div_result;
-            `WB_FPU:   rd_data = fp_result;
-            default:   rd_data = alu_result;
+            `WB_MEM, `WB_FPU: early = 32'd0;
+            `WB_PC4:   early = {pc_plus4, 2'b00};
+            `WB_PCIMM: early = pc_plus_imm;
+            `WB_CSR:   early = csr_rdata;
+            `WB_MUL:   early = mul_result;
+            `WB_DIV:   early = div_result;
+            default:   early = alu_result;
         endcase
     end
+    assign rd_data = early | fp_out | load_data;
 endmodule

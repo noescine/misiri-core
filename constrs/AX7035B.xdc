@@ -9,12 +9,12 @@ set_property BITSTREAM.GENERAL.COMPRESS TRUE [current_design]
 set_property BITSTREAM.CONFIG.SPI_BUSWIDTH 4 [current_design]
 set_property BITSTREAM.CONFIG.CONFIGRATE 33 [current_design]
 
-## Oscilador de 50 MHz. El núcleo va a 54 MHz, de u_reloj; la herramienta deriva ese reloj sola
+## Oscilador de 50 MHz. El núcleo va a 60 MHz, de u_reloj; la herramienta deriva ese reloj sola
 set_property -dict {PACKAGE_PIN Y18 IOSTANDARD LVCMOS33} [get_ports clk_50m]
 create_clock -name clk -period 20.000 [get_ports clk_50m]
 set nucleo [get_clocks -of_objects [get_pins u_reloj/CLKOUT0]]
 ## Margen: la herramienta deja de mejorar en cuanto cumple, así que se le pide un poco de más. Si cumple,
-## a 54 MHz sobra eso más el WNS que reporte
+## a 60 MHz sobra eso más el WNS que reporte
 set_clock_uncertainty -setup 0.200 $nucleo
 
 ## Botón RESET (0 apretado) y LEDs 1 a 4 (0 prende)
@@ -45,7 +45,7 @@ set_property -dict {PACKAGE_PIN M16 IOSTANDARD LVCMOS33} [get_ports {sel_n[4]}]
 set_property -dict {PACKAGE_PIN M17 IOSTANDARD LVCMOS33} [get_ports {sel_n[5]}]
 set_false_path -to [get_ports {seg_n[*] sel_n[*]}]
 
-## UART por el chip USB CP2102 de la placa: uart_rx es lo que manda la PC. La línea cambia cada 59
+## UART por el chip USB CP2102 de la placa: uart_rx es lo que manda la PC. La línea cambia cada 65
 ## ciclos y el receptor la pasa por dos registros
 set_property -dict {PACKAGE_PIN G15 IOSTANDARD LVCMOS33} [get_ports uart_rx]
 set_property -dict {PACKAGE_PIN G16 IOSTANDARD LVCMOS33} [get_ports uart_tx]
@@ -82,8 +82,8 @@ set_property -dict {PACKAGE_PIN AB18 IOSTANDARD LVCMOS33} [get_ports flash_cs_n]
 set_property -dict {PACKAGE_PIN AA18 IOSTANDARD LVCMOS33} [get_ports flash_sck]
 set_property -dict {PACKAGE_PIN V19  IOSTANDARD LVCMOS33} [get_ports flash_mosi]
 set_property -dict {PACKAGE_PIN V18  IOSTANDARD LVCMOS33 PULLUP true} [get_ports flash_miso]
-## shortcut: sck va a la mitad del núcleo (27 MHz) y miso se toma medio periodo de sck tarde, lo que cubre unos
-## 18 ns de cables y flash; si sck sube o los cables pasan de 10 cm, hay que medir y restringir.
+## shortcut: sck va a la mitad del núcleo (30 MHz) y miso se toma medio periodo de sck tarde, lo que cubre unos
+## 14 ns de cables y flash; si sck sube o los cables pasan de 10 cm, hay que medir y restringir.
 set_false_path -to [get_ports {flash_cs_n flash_sck flash_mosi}]
 set_false_path -from [get_ports flash_miso]
 
@@ -111,9 +111,9 @@ set_false_path -to [get_ports hdmi_out_en]
 set ui    [get_clocks -of_objects [get_pins u_ddr3/ui_clk]]
 set pixel [get_clocks -of_objects [get_pins u_mmcm/CLKOUT1]]
 set_max_delay -datapath_only -from $nucleo -to $ui 10.0
-set_max_delay -datapath_only -from $ui -to $nucleo 18.0
+set_max_delay -datapath_only -from $ui -to $nucleo 16.0
 set_max_delay -datapath_only -from $pixel -to $ui 10.0
-set_max_delay -datapath_only -from $pixel -to $nucleo 18.0
+set_max_delay -datapath_only -from $pixel -to $nucleo 16.0
 
 ## J9, en el banco 16 (3.3 V): los puertos A y B en sus pines 3 a 34, en orden, cada uno con 33 ohms en serie.
 ## Sin nada conectado se leen en 1. Son asíncronos: entran por dos registros

@@ -11,7 +11,7 @@ module lsu (
     input  wire        enable,         // 0: no tocar el bus en este ciclo
     input  wire [31:0] addr,
     input  wire [31:0] store_data,
-    output wire [31:0] load_data,
+    output wire [31:0] load_data,      // 0 si no es una carga
     output wire        misaligned,     // La dirección no es múltiplo del tamaño del dato
 
     output wire [31:2] d_addr,
@@ -38,11 +38,17 @@ module lsu (
                      is_half ? {2{store_data[15:0]}} :
                      store_data;
 
-    // ---- Hacia el registro: baja el dato a los bits 0 en adelante y extiende el signo
-    wire [15:0] half_data = addr[1] ? d_rdata[31:16]  : d_rdata[15:0];
-    wire [7:0]  byte_data = addr[0] ? half_data[15:8] : half_data[7:0];
+    // ---- Hacia el registro: baja el dato a los bits 0 en adelante y extiende el signo. En una palabra
+    //      addr[1:0] vale 0, y en media, addr[0]. El dato llega a medio ciclo: lo que no depende de él
+    //      se decide antes, y keep evita que la síntesis lo mezcle
+    wire       is_word = ~is_byte & ~is_half;
+    (* keep = "true" *) wire [1:0] lane     = {addr[1], addr[0] | is_half};       // El byte del signo
+    (* keep = "true" *) wire       whole    = mem_read & is_word;
+    (* keep = "true" *) wire       extend16 = mem_read & ~is_word & mem_signed;
+    (* keep = "true" *) wire       extend8  = mem_read & is_byte & mem_signed;
+    (* keep = "true" *) wire [2:0] top      = {3{d_rdata[{lane, 3'b111}]}};       // Uno por cada 8 bits
 
-    assign load_data = is_byte ? {{24{mem_signed & byte_data[7]}},  byte_data} :
-                       is_half ? {{16{mem_signed & half_data[15]}}, half_data} :
-                       d_rdata;
+    assign load_data[7:0]   = {8{mem_read}} & d_rdata[{addr[1:0], 3'b000} +: 8];
+    assign load_data[15:8]  = ({8{mem_read & ~is_byte}} & (addr[1] ? d_rdata[31:24] : d_rdata[15:8])) | {8{extend8 & top[0]}};
+    assign load_data[31:16] = ({16{whole}} & d_rdata[31:16]) | {{8{extend16 & top[2]}}, {8{extend16 & top[1]}}};
 endmodule

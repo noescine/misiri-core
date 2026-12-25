@@ -14,8 +14,8 @@
 // - Las líneas solo se bajan; las suben sus resistencias.
 // -----------------------------------------------------------------------------
 module i2c #(
-    parameter LENTO  = 135,            // Ciclos de un cuarto de bit: 100 kHz a 54 MHz
-    parameter RAPIDO = 36              // SCL abajo 1.33 us: el modo de 400 kHz pide 1.3
+    parameter LENTO  = 150,            // Ciclos de un cuarto de bit: 100 kHz a 60 MHz
+    parameter RAPIDO = 40              // SCL abajo 1.33 us: el modo de 400 kHz pide 1.3
 )(
     input  wire        clk,
     input  wire        rst_n,

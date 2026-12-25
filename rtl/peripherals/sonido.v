@@ -1,6 +1,6 @@
 `timescale 1ns / 1ps
 // -----------------------------------------------------------------------------
-// sonido: una cola de 256 muestras de dos canales que toca una cada PASO ciclos: 54 MHz / 1125 = 48,000 por
+// sonido: una cola de 256 muestras de dos canales que toca una cada PASO ciclos: 60 MHz / 1250 = 48,000 por
 // segundo, exactas. El programa la llena y no tiene que atender cada muestra.
 //
 // - Una muestra son dos números de 16 bits con signo: el canal izquierdo en 15:0 y el derecho en 31:16.
@@ -14,7 +14,7 @@
 //   orden, con un bit cada cuatro ciclos): un filtro RC la vuelve voltaje.
 // -----------------------------------------------------------------------------
 module sonido #(
-    parameter PASO = 1125
+    parameter PASO = 1250
 )(
     input  wire        clk,
     input  wire        rst_n,

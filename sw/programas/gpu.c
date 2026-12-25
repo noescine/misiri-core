@@ -115,7 +115,7 @@ int main(void) {
     gpu_esperar();
     u32 copiar = leer_csr(mcycle) - c[3];
 
-    imprimir("ciclos de 54 MHz           nucleo         gpu\n");
+    imprimir("ciclos de 60 MHz           nucleo         gpu\n");
     fila("llenar 1280 x 720    ", c[1] - c[0], llenar);
     fila("copiar 512 de 32 x 32", c[2] - c[1], copiar);
     imprimir_num(CUADROS); imprimir(" cuadros en "); imprimir_tiempo(total);

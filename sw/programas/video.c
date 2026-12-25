@@ -8,7 +8,7 @@
 #include "misiri.h"
 
 enum { ANCHO = 1280, ALTO = 688,                            // Abajo quedan 2 renglones de letras de 8 x 16
-       CUADROS = 300, CUADRO = 900379,                      // Ciclos de 54 MHz en un cuadro de 1280 x 720 a 60 Hz
+       CUADROS = 300,
        GAJOS = 64, ANILLO = 32,                             // El toro: puntos a lo largo y alrededor del tubo
        MARIPOSAS = 1800, LADO = 16, DIBUJOS = 2,            // La imagen 2 guarda las mariposas: 8 colores por 4 aleteos
        FONDO = 224 };                                       // De este color al 255, el fondo, de arriba a abajo
@@ -173,7 +173,7 @@ int main(void) {
     imprimir("escena            nucleo      gpu   ciclos/cuadro   % de 1/60 s   cuadros/s\n");
     for (u32 e = 0; e < ESCENAS; e++) {
         imprimir(escenas[e].nombre); columna(nucleo[e], 8); columna(gpu[e], 9);
-        columna(nucleo[e] + gpu[e], 16); decimas((nucleo[e] + gpu[e]) / (CUADRO / 1000), 14);
+        columna(nucleo[e] + gpu[e], 16); decimas((nucleo[e] + gpu[e]) / (CUADRO_720 / 1000), 14);
         decimas(cuadros_s[e], 12); imprimir_car('\n');
     }
     imprimir_num(ESCENAS); imprimir(" escenas de "); imprimir_num(CUADROS); imprimir(" cuadros en 1280x720");

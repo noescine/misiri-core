@@ -10,9 +10,9 @@ class Perifericos
 {
     public byte Avisos;                                  // Las líneas 2, 3 y 4 que esperan que el núcleo las atienda
     public long Proximo;                                 // El ciclo en que pasa lo siguiente: antes no hay nada que hacer
-    public List<uint> Sono;                              // Lo que tocó, si alguien lo quiere oír
+    public Action<uint> Suena;                           // Se le da cada muestra que toca
     const long NUNCA = long.MaxValue;
-    const int PASO = 1125, MAXIMO = 48000 * 120;         // Dos minutos: 23 MB
+    const int PASO = Maquina.FRECUENCIA / 48000;
 
     // ---- Pines. Lo que sale se puede leer tres ciclos después de escribirlo: uno del registro y dos de la entrada
     uint salida, direccion, funcion, antes;
@@ -73,7 +73,6 @@ class Perifericos
         pone = saca = hay = 0; usada = false; actual = 0;
         modo = recibido = 0; sinAck = false; ocupado = grabando = 0; aparato = 0; pagina.Clear();
         Proximo = NUNCA;
-        if (Sono != null) Sono.Clear();
     }
 
     static long Toca(long c) { return c - c % PASO + PASO - 1; }        // El sonido lleva su cuenta desde que arranca, se use o no
@@ -87,7 +86,7 @@ class Perifericos
         {
             if (hay <= 129) Avisos |= 16;
             if (hay > 0) { actual = cola[saca]; saca = saca + 1 & 255; hay--; }
-            if (Sono != null && Sono.Count < MAXIMO) Sono.Add(actual);
+            if (Suena != null) Suena(actual);
         }
         Buscar(c + 1);
     }
@@ -168,25 +167,12 @@ class Perifericos
             {
                 for (int k = 0; k < pagina.Count; k++) eeprom[lugar & ~15 | lugar + k & 15] = pagina[k];
                 lugar = lugar & ~15 | lugar + pagina.Count & 15;
-                grabando = c + 162000;                   // 3 ms
+                grabando = c + Maquina.FRECUENCIA / 1000 * 3;          // 3 ms
                 pagina.Clear();
             }
             aparato = 0;
         }
-        int cuarto = (modo & 4) != 0 ? 36 : 135;
+        int cuarto = (modo & 4) != 0 ? 40 : 150;
         ocupado = c + 20 + cuarto * (((d & 0x100) != 0 ? 42 : 36) + (final ? 6 : 0));
-    }
-
-    // Lo que tocó, como archivo de sonido
-    public byte[] Wav()
-    {
-        var m = new MemoryStream();
-        var w = new BinaryWriter(m);
-        int n = Sono == null ? 0 : Sono.Count * 4;
-        w.Write(0x46464952); w.Write(36 + n); w.Write(0x45564157); w.Write(0x20746D66); w.Write(16);     // "RIFF", "WAVE", "fmt "
-        w.Write((short)1); w.Write((short)2); w.Write(48000); w.Write(192000); w.Write((short)4); w.Write((short)16);
-        w.Write(0x61746164); w.Write(n);                 // "data"
-        for (int k = 0; k < n / 4; k++) w.Write(Sono[k]);
-        return m.ToArray();
     }
 }

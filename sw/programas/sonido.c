@@ -90,6 +90,6 @@ int main(void) {
     imprimir_num(decimos % 10); imprimir(" % de su tiempo; la cola se vacio "); imprimir_num(vacia); imprimir(" veces\n");
     COMPROBAR(vacia == 0);
     u32 por_muestra = (t + tocadas / 2) / tocadas;               // La cola guarda 256: por eso no sale exacto si se corta
-    COMPROBAR(tocadas < 100000 || (por_muestra > 1123 && por_muestra < 1127));
+    COMPROBAR(tocadas < 100000 || (por_muestra > FRECUENCIA / 48000 - 2 && por_muestra < FRECUENCIA / 48000 + 2));
     return 0;
 }

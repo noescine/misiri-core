@@ -1,5 +1,6 @@
 `timescale 1ns / 1ps
 `include "w25q.svh"
+`include "ddr3.svh"
 
 // -----------------------------------------------------------------------------
 // tb_arranque: lo que hace ax7035b_top al encender con la flash externa del programa (D10).
@@ -14,7 +15,7 @@
 
 // Una placa con su flash, y lo que sale por su UART
 module banco #(parameter int CASO = 0);
-    localparam BIT = 59;
+    localparam BIT = 65;
     reg        clk = 0, rst_n = 1;
     wire       uart_tx, cs_n, sck, mosi, miso, qspi_cs_n;
     wire [3:0] led_n;
@@ -23,7 +24,7 @@ module banco #(parameter int CASO = 0);
     wire [15:0] dq;                               // La DDR3 no se usa aquí: sus pines quedan sueltos
     wire [1:0] dqs_n, dqs_p;
     string     texto = "";
-    always #9.2593 clk = ~clk;               // 54 MHz
+    always #8.3333 clk = ~clk;               // 60 MHz
 
     ax7035b_top #(.IMEM_FILE("../../sw/hex/placa.hex")) dut (
         .clk_50m(clk), .rst_n(rst_n), .led_n(led_n), .seg_n(seg_n), .sel_n(sel_n),

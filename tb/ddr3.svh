@@ -61,7 +61,7 @@ module ddr3 #(parameter LATENCIA = 22, CALIBRAR = 300) (
     assign app_sr_active = 0; assign app_ref_ack = 0; assign app_zq_ack = 0;
     assign device_temp = 0;
 
-    logic [127:0] mem [bit [24:0]];
+    logic [127:0] mem [int];
     int escrituras = 0, lecturas = 0, faltas = 0;
     bit lenta = 1;                           // Con 0, siempre lista
     bit largas = 0;                          // Con 1, también se detiene miles de ciclos

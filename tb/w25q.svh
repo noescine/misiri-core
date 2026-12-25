@@ -48,13 +48,13 @@ module w25q #(parameter BYTES = 65536, GRABAR = 2000, BORRAR = 5000) (      // T
         end
     end
 
-    always @(negedge sck) if (!cs_n && n % 8 == 0 && n >= 8) case (orden)
-        8'h05: sale = {6'd0, permiso, ($realtime < libre)};
-        8'h9F: sale = n == 8 ? 8'hEF : n == 16 ? 8'h40 : 8'h18;
-        8'h03: if (n >= 32) begin sale = mem[dir % BYTES]; dir++; end
-        default: sale = 8'hxx;
-    endcase
     always @(negedge sck) if (!cs_n) begin
+        if (n % 8 == 0 && n >= 8) case (orden)
+            8'h05: sale = {6'd0, permiso, ($realtime < libre)};
+            8'h9F: sale = n == 8 ? 8'hEF : n == 16 ? 8'h40 : 8'h18;
+            8'h03: if (n >= 32) begin sale = mem[dir % BYTES]; dir++; end
+            default: sale = 8'hxx;
+        endcase
         miso <= #6 (orden inside {8'h05, 8'h9F, 8'h03}) ? sale[7 - n % 8] : 1'bz;
     end
 

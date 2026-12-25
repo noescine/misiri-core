@@ -1,4 +1,4 @@
-// Maquina: simulador de misiri_soc, exacto en ciclos. Avanza de uno en uno, igual que el circuito.
+// Maquina: simulador de misiri_soc, exacto en ciclos. Ciclo avanza de uno en uno, igual que el circuito; Correr, muchos de corrido.
 // En el bus externo tiene lo de las pruebas (consola, fin, líneas, azar) y lo de la placa (LEDs,
 // display, la UART, que aquí manda al instante, y HDMI1: la terminal, que nunca está ocupada, y la
 // imagen de la DDR3, siempre lista). Lo que tarda gpu es aproximado: en la placa depende de la DDR3. SALIDA se guarda, pero aquí la UART y el USB son una sola consola.
@@ -16,7 +16,6 @@ class Maquina
     // ---- Estado del núcleo
     public readonly uint[] X = new uint[32];
     public uint PC;
-    public bool ConFpu = true;
     public uint mtvec, mscratch, mepc, mcause, mtval;
     public bool MIE, MPIE;
     public byte mie, mip;
@@ -50,7 +49,7 @@ class Maquina
     readonly byte[] cola = new byte[16];                // Como en la placa: con la cola llena, lo que llega se pierde
     int pone, saca;                                      // Con un bit de más: iguales es vacía
     long otroByte;                                       // Ciclo en que puede llegar el siguiente
-    const int BYTE_UART = 590;                           // 10 bits de 59 ciclos: 921600 baudios a 54 MHz
+    const int BYTE_UART = 650;                           // 10 bits de 65 ciclos: 921600 baudios
 
     // ---- La terminal de HDMI1, como pantalla.v: la letra (f, c) está en Pantalla[f * Columnas + c]
     public readonly byte[] Pantalla = new byte[67 * 240];
@@ -65,12 +64,14 @@ class Maquina
     int pedida, hastaCuadro;                             // La que pidió el programa: se ve al empezar el cuadro
     public int Modo;                                     // VIDEO_MODO que se ve. Bit 0: 1280 x 720 a 60 Hz, y no 1920 x 1080 a 30
     int modoPedido;                                      // Como pedida: se ve al empezar el cuadro
-    public static string Tiempo(long ciclos)            // Lo que tardan en la placa, con su reloj de 54 MHz
+    public const int FRECUENCIA = 60000000;              // El reloj del núcleo en la placa
+    public static string Tiempo(long ciclos)             // Lo que tardan en la placa
     {
-        double s = ciclos / 54e6;
+        double s = ciclos / (double)FRECUENCIA;
         return s >= 1 ? s.ToString("0.00") + " s" : s >= 1e-3 ? (s * 1e3).ToString("0.00") + " ms" : (s * 1e6).ToString("0.00") + " µs";
     }
-    const int CUADRO = 1800758, CUADRO_720 = 900379;     // Ciclos de 54 MHz en un cuadro de 2200 x 1125 o de 1650 x 750 a 74.21875 MHz
+    // Ciclos de un cuadro de 2200 x 1125 o de 1650 x 750 pixeles a 74.21875 MHz
+    public const int CUADRO = (int)(FRECUENCIA * 2475000L / 74218750), CUADRO_720 = (int)(FRECUENCIA * 1237500L / 74218750);
     public readonly uint[] Paleta = new uint[256];
     public readonly byte[][] Imagen = new byte[32][];
 
@@ -169,7 +170,7 @@ class Maquina
                 medio[16] += medio[17]; medio[18] += medio[19]; gU += medio[20]; gV += medio[21]; medio[22] += medio[24];
                 gL += (int)(medio[15] << 8) >> 8;
             }
-        gpuLibre = Math.Max(Ciclos, gpuLibre) + (long)Math.Ceiling(tarda * 0.54);
+        gpuLibre = Math.Max(Ciclos, gpuLibre) + (long)Math.Ceiling(tarda * (FRECUENCIA / 100e6));
         gpu.Enqueue(gpuLibre);
         if (cual == 6) avisos.Enqueue(gpuLibre);
         PantallaCambios++;
@@ -291,6 +292,39 @@ class Maquina
         return s.ToString();
     }
 
+    // Los mismos ciclos que Ciclo, hasta `hasta` o hasta que termine. Mientras el núcleo corre desde imem sin tocar nada de afuera,
+    // lo demás solo cuenta, y se le suman todos juntos: lo que cambia algo más (un aviso, un byte que llega, el final del
+    // cuadro, un CSR, escribir en un aparato, la flash) lo hace Ciclo
+    public void Correr(long hasta)
+    {
+        while (!Termino && Ciclos < hasta)
+        {
+            byte entran = (byte)(lineas | Aparatos.Avisos | (timerIrq ? 1 : 0));
+            long n = !valido || irqAntes != entran || mip != entran || (mip & mie) != 0 ? 0 : Math.Min(hasta, Math.Min(Aparatos.Proximo, otroByte)) - Ciclos;
+            n = Math.Min(n, hastaCuadro - 1);
+            if (periodo != 0) n = Math.Min(n, periodo - cuenta - 1);
+            if (avisos.Count > 0) n = Math.Min(n, avisos.Peek() - Ciclos);
+            long desde = Ciclos;
+            for (n += Ciclos; Ciclos < n && PC < 0x8000; Ciclos++)
+            {
+                uint ins = Rom[PC >> 2], op = ins & 0x7F;
+                if (op == 0x23 && X[ins >> 15 & 31] + (uint)(((int)ins >> 25 << 5) | (int)(ins >> 7 & 31)) >> 28 != 1) break;
+                if (op == 0x03 && X[ins >> 15 & 31] + (uint)((int)ins >> 20) >> 28 > 2) break;
+                if (op == 0x73)
+                {
+                    if (ins != 0x10500073) break;
+                    mcycle += (ulong)(n - Ciclos); Ciclos = n;            // wfi: duerme hasta que algo pase
+                    break;
+                }
+                mcycle = Ejecutar(ins, mcycle + 1);
+            }
+            if (Ciclos != desde) iLleva = 0;
+            hastaCuadro -= (int)(Ciclos - desde);
+            if (periodo != 0) cuenta += (uint)(Ciclos - desde);
+            if (Ciclos < hasta) Ciclo();
+        }
+    }
+
     public void Ciclo()
     {
         byte entran = (byte)(lineas | Aparatos.Avisos | (timerIrq ? 1 : 0));
@@ -311,7 +345,7 @@ class Maquina
         irqAntes = entran;
 
         // Lo que cambia en el flanco
-        if (enFlash && !iMal && !iListo && iLleva > 0 && iReq) libre = Math.Max(libre, Ciclos + 2);
+        if (enFlash && !iMal && iLleva > 0 && iLleva < iTarda - 1 && iReq && libre <= Ciclos) libre = Ciclos + 2;   // Tarda un ciclo en soltarla
         iLleva = iReq ? 0 : iLleva + 1;
         if (!espera || !iListo) dLleva = 0; else dLleva++;
         if (espera) Esperas++;
@@ -355,6 +389,7 @@ class Maquina
         ulong siguiente = mcycle + 1;
         bool iErr = iMal || (!enFlash && PC >= 0x8000);
         uint instr = !iListo || iErr ? 0 : enFlash ? Chip.Palabra(PC) : Rom[PC >> 2];
+        if (enFlash && iListo && !iErr) Rom[Rom.Length - 1] = instr;       // Pasa por ahí, como en memory_controller.v
         int pend = mip & mie;
         bool wfi = iListo && !iErr && instr == 0x10500073;
         if (MIE && pend != 0 && !wfi)
@@ -542,7 +577,6 @@ class Maquina
     int Flotantes(uint ins, uint op, uint f3, uint f7, uint rs2, uint a, uint b, out uint v)
     {
         v = 0;
-        if (!ConFpu) return -1;
         int rm = f3 == 7 ? frm : (int)f3, f = 0;
         const uint NEG = 0x80000000, UNO = 0x3F800000;
         if (op != 0x53)
@@ -600,9 +634,9 @@ class Maquina
         v = 0;
         switch (n)
         {
-            case 0x001: v = (uint)fflags; return ConFpu;
-            case 0x002: v = (uint)frm; return ConFpu;
-            case 0x003: v = (uint)(frm << 5 | fflags); return ConFpu;
+            case 0x001: v = (uint)fflags; return true;
+            case 0x002: v = (uint)frm; return true;
+            case 0x003: v = (uint)(frm << 5 | fflags); return true;
             case 0x300: v = 0x1800u | (MPIE ? 0x80u : 0) | (MIE ? 8u : 0); return true;
             case 0x301: v = 0x40001100; return true;
             case 0x304: v = (uint)mie << 16; return true;
@@ -737,11 +771,11 @@ class Maquina
     }
 }
 
-// La memoria W25Q128: 16 MiB. Los tiempos son los típicos de su hoja de datos, con el reloj a 54 MHz
+// La memoria W25Q128: 16 MiB. Los tiempos son los típicos de su hoja de datos
 class Flash
 {
     public readonly byte[] Datos = new byte[1 << 24];
-    public long Grabar = 21600, Borrar = 2430000;        // 0.4 ms y 45 ms, en ciclos
+    public long Grabar = Maquina.FRECUENCIA / 2500, Borrar = Maquina.FRECUENCIA / 1000 * 45;       // 0.4 ms y 45 ms, en ciclos
     readonly byte[] pagina = new byte[256];
     readonly bool[] tocado = new bool[256];
     bool activa, permiso;

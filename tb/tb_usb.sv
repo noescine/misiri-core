@@ -19,7 +19,7 @@ module tb_usb;
     wire       rd_n, wr_n, siwu_n;
     wire       rxf_n, txe_n;
     int        malos = 0, llegadas = 0;
-    always #9.2593 clk = ~clk;                // 54 MHz
+    always #8.3333 clk = ~clk;                // 60 MHz
     always @(posedge clk) if (llego) llegadas++;
 
     usb #(.ESPERA(ESPERA)) dut (
@@ -80,13 +80,13 @@ module tb_usb;
         repeat (20) @(negedge clk);
         revisar(chip.saltos == 1, $sformatf("SIWU# bajó %0d veces con un \\n", chip.saltos));
 
-        // A 10 ciclos por byte o menos (5.4 MB/s), con lugar en el chip
+        // A 10 ciclos por byte o menos (6 MB/s), con lugar en el chip
         chip.a_pc.delete();
         inicio = $time;
         for (int i = 0; i < ESPACIO - 1; i++) mandar(8'h30 + i);
         while (ocupada) @(negedge clk);
-        revisar(($time - inicio) / 18.5186 <= 10 * (ESPACIO - 1),
-                $sformatf("%0d bytes tardaron %0d ciclos", ESPACIO - 1, ($time - inicio) / 18.5186));
+        revisar(($time - inicio) / 16.6666 <= 10 * (ESPACIO - 1),
+                $sformatf("%0d bytes tardaron %0d ciclos", ESPACIO - 1, ($time - inicio) / 16.6666));
         esperar_pc("0123456", 5000);
 
         // Desde la PC: en orden, con llego por cada uno
@@ -123,10 +123,10 @@ module tb_usb;
         inicio = $time;
         mandar("9");
         mandar("X");                          // Espera los ESPERA ciclos y se descarta
-        revisar(($time - inicio) / 18.5186 >= ESPERA, $sformatf("con el chip lleno esperó solo %0d ciclos", ($time - inicio) / 18.5186));
+        revisar(($time - inicio) / 16.6666 >= ESPERA, $sformatf("con el chip lleno esperó solo %0d ciclos", ($time - inicio) / 16.6666));
         inicio = $time;
         mandar_texto("se pierde");
-        revisar(($time - inicio) / 18.5186 <= 2 * 9 + 2, $sformatf("descartando tardó %0d ciclos", ($time - inicio) / 18.5186));
+        revisar(($time - inicio) / 16.6666 <= 2 * 9 + 2, $sformatf("descartando tardó %0d ciclos", ($time - inicio) / 16.6666));
         chip.pc_lee = 1;
         esperar_pc("12345678", 20000);
         repeat (50) @(negedge clk);
