@@ -9,6 +9,7 @@
 //   MISIRI.exe --cargar   COM3 programa.hex [< archivo]   lo manda a la placa por ese puerto serie (o por
 //                                             su USB 2.0, con USB), lo arranca, le manda el archivo y muestra
 //                                             lo que imprime hasta que se calla 15 s
+//   MISIRI.exe --guardar  COM3 programa.hex   lo deja en la flash de J10: la placa enciende con él
 //   MISIRI.exe --jtag     circuito.bit   pone el circuito en la FPGA (necesita Vivado)
 //   MISIRI.exe --flash    circuito.bit   lo graba en la flash de la placa, para que arranque solo
 using System;
@@ -60,9 +61,10 @@ static class Inicio
                         lector.Join(500);                    // Un archivo entra completo antes de empezar: la cuenta de ciclos no cambia
                     }
                     string wav = args.FirstOrDefault(a => a.EndsWith(".wav")), png = args.Skip(2).FirstOrDefault(a => a != wav);
-                    if (wav != null) m.Aparatos.Sono = new List<uint>();
-                    Correr(m, 2000000000);
-                    if (wav != null) File.WriteAllBytes(wav, m.Aparatos.Wav());
+                    var sono = new List<uint>();
+                    if (wav != null) m.Aparatos.Suena = sono.Add;
+                    m.Correr(2000000000);
+                    if (wav != null) File.WriteAllBytes(wav, Bocinas.Wav(sono));
                     if (png != null)
                     {
                         var pixeles = new int[1920 * 1080];
@@ -108,6 +110,15 @@ static class Inicio
                         return 0;
                     }
                 }
+                case "--guardar":
+                {
+                    if (args.Length < 3) break;
+                    string error = Placa.SIN_PUERTO, puerto = Puerto(args[1]);
+                    using (Canal p = puerto == null ? null : Canal.Abrir(puerto, out error))
+                        if (p != null) error = Placa.Guardar(p, Compilador.LeerHex(args[2]), null);
+                    Console.WriteLine(error ?? Placa.GUARDADO);
+                    return error == null ? 0 : 1;
+                }
                 case "--jtag":
                 case "--flash":
                 {
@@ -122,7 +133,7 @@ static class Inicio
             if (!(e is IOException || e is UnauthorizedAccessException)) throw;
             Console.WriteLine(e.Message); return 1;
         }
-        Console.WriteLine("Uso: MISIRI.exe [--compilar archivo | --correr archivo.hex | --probar carpeta | --rendimiento [COMx] | --cargar COMx archivo.hex | --jtag archivo.bit | --flash archivo.bit]");
+        Console.WriteLine("Uso: MISIRI.exe [--compilar archivo | --correr archivo.hex | --probar carpeta | --rendimiento [COMx] | --cargar COMx archivo.hex | --guardar COMx archivo.hex | --jtag archivo.bit | --flash archivo.bit]");
         return 1;
     }
 
@@ -156,7 +167,6 @@ static class Inicio
         }
         return 0;
     }
-    static void Correr(Maquina m, long limite) { while (!m.Termino && m.Ciclos < limite) m.Ciclo(); }
 
     // Lo que se le escribe al programa por defecto, y cómo queda con lo que contesta. Los \x01, que ignora, son por los
     // 2 ms que tarda en empezar; el ESC del final detiene el while. Escribir en FIN termina la simulación
@@ -188,7 +198,7 @@ while (1) ;
 " + new string('\x01', 2000) + "\x1b" + new string('\x01', 100) + "*(u32 *)0x20000004 = 0;\n",
     CONTESTA = @"> Hola, ?que tal?
 > Help
-  NUCLEO    54 MHz. Interpreta tu C; el ensamblador lo corre de verdad y cuenta sus ciclos. Prueba: mul a2, a0, a0
+  NUCLEO    60 MHz. Interpreta tu C; el ensamblador lo corre de verdad y cuenta sus ciclos. Prueba: mul a2, a0, a0
   MONITOR   HDMI1. La GPU pinto el letrero en la DDR3 y el texto va encima.
             Prueba: gpu_llenar(GPU_LUGAR(0, 380, 150), 90, 90, 6);
   DISPLAY   Los 7 segmentos dicen que memoria flash hay en J10; FFFFFF: ninguna. Prueba: DISPLAY = bcd(1234);
@@ -232,6 +242,8 @@ while (1) ;
   ! detenido
 > *(u32 *)0x20000004 = 0;
 ";
+    // Lo que guarda grabador: el programa de tb/tb_arranque.sv. Antes van renglones vacíos, por lo que tarda en empezar
+    static readonly uint[] GUARDADO = { 0x200002B7, 0x00123337, 0x45630313, 0x0062AA23, 0x0000006F };
     static readonly string HOLA = "hola\n" + new string('\x01', 40000) + "\x1b" + new string('\x01', 1000) + "\x1b";
     // Los que no terminan nunca: empiezan jugando solos, salvo tetris, que espera una p
     public static readonly string[] JUEGOS = { "contra", "flappibird", "mario5", "oblea", "pacman", "tetris", "voxel", "vuelo" };
@@ -244,7 +256,7 @@ while (1) ;
     // De un juego se revisa que siga corriendo a los 5.5 s, sin un solo error, y que haya algo dibujado
     static bool Jugar(Maquina m)
     {
-        Correr(m, 300000000);
+        m.Correr(300000000);
         int[] px = new int[1920 * 1080]; int w, h;
         m.Componer(px, out w, out h);
         return !m.Termino && (m.Trampas == 0 || m.mtvec != 0) && px.Distinct().Count() > 16;
@@ -257,16 +269,17 @@ while (1) ;
         string nombre = Path.GetFileNameWithoutExtension(hex);
         bool juego = JUEGOS.Contains(nombre), bien;
         Maquina m = Cargar(hex, Nueva());
-        m.Mandar(Encoding.GetEncoding(28591).GetBytes(nombre == "placa" ? PLATICA : nombre == "modelo" ? HOLA : nombre == "tetris" ? "p" : juego ? "" : "arbolito atrapa giro jacaranda luciernagas mundo mundo_base pintar plaza".Split().Contains(nombre) ? "q" : "\r\n"));
+        m.Mandar(Encoding.GetEncoding(28591).GetBytes(nombre == "placa" ? PLATICA : nombre == "modelo" ? HOLA : nombre == "grabador" ? new string('\n', 100) + Placa.Texto(GUARDADO) : nombre == "tetris" ? "p" : juego ? "" : "arbolito atrapa giro jacaranda luciernagas mundo pintar plaza".Split().Contains(nombre) ? "q" : "\r\n"));
         if (juego) bien = Jugar(m);
         else
         {
             string[] medido = Rendimiento.De(null).FirstOrDefault(p => p[0] == nombre);
-            for (long k = 1; medido != null && k <= 200 && !m.Termino && Rendimiento.Resumen(medido, m.Consola.ToString()) == null; k++) Correr(m, k * 10000000);
+            for (long k = 1; medido != null && k <= 200 && !m.Termino && Rendimiento.Resumen(medido, m.Consola.ToString()) == null; k++) m.Correr(k * 10000000);
             if (medido != null) m.Mandar(new[] { (byte)'q' });
-            Correr(m, 2000000000);
+            m.Correr(2000000000);
             bien = m.Termino && m.Resultado == 0 && (medido == null || Rendimiento.Resumen(medido, m.Consola.ToString()) != null)
-                   && (nombre != "placa" || m.Consola.ToString().Replace("\r", "").EndsWith(CONTESTA.Replace("\r", "")));
+                   && (nombre != "placa" || m.Consola.ToString().Replace("\r", "").EndsWith(CONTESTA.Replace("\r", "")))
+                   && (nombre != "grabador" || Placa.Trama(GUARDADO).Select((w, k) => m.Chip.Palabra((uint)(4 * k)) == w).All(x => x));
         }
         return string.Format("{0,9}  {1,9}  {2,7}  {3,7}  {4}  {5}", m.Ciclos, m.Instrucciones, m.Trampas, m.Esperas,
                              bien ? "ok   " : "FALLA " + m.Resultado, nombre);
@@ -300,8 +313,19 @@ while (1) ;
             }
             Console.WriteLine("riscv-tests: pasan {0} de {1}", pasan, total);
         }
-        malos += ProbarPantalla() + ProbarEditor();
+        malos += ProbarPantalla() + ProbarEditor() + ProbarBocinas();
         return malos;
+    }
+
+    // Un segundo de silencio tarda un segundo en salir: menos lo que queda en espera, y más lo que tarde Windows en empezar
+    static int ProbarBocinas()
+    {
+        var t = System.Diagnostics.Stopwatch.StartNew();
+        bool hay;
+        using (var b = new Bocinas()) { for (int k = 0; k < 48000; k++) b.Poner(0); hay = b.Hay; }
+        bool bien = !hay || t.ElapsedMilliseconds > 650 && t.ElapsedMilliseconds < 1600;
+        Console.WriteLine("bocinas: {0}, {1}", bien ? "ok" : "FALLA", hay ? "un segundo de sonido en " + t.ElapsedMilliseconds + " ms" : "esta PC no tiene");
+        return bien ? 0 : 1;
     }
 
     // Pegar un programa largo no detiene la ventana, y los colores salen también al volver al principio,
@@ -372,14 +396,14 @@ while (1) ;
         Array.Clear(m.Rom, 0, m.Rom.Length); Array.Copy(modo, m.Rom, modo.Length); m.Reiniciar();
         m.Formato(80 | 30 << 8 | 1 << 20); m.X0 = 100; m.Y0 = 50;
         m.ALaPantalla((byte)'\n'); m.ALaPantalla((byte)'!');
-        while (m.Ciclos < 1800757) m.Ciclo();
+        while (m.Ciclos < Maquina.CUADRO - 1) m.Ciclo();
         revisar(m.Modo == 0, "el modo cambió antes de terminar el cuadro");
         m.Ciclo();
         m.Componer(p, out ancho, out alto);
         revisar(m.Modo == 1 && ancho == 1280 && alto == 720 && p[(50 + 16 + 4) * 1280 + 100 + 3] == 0xFFFFFF,
                 "el modo 1 al terminar el cuadro, en 1280x720");
-        Correr(m, 3000000);
-        revisar(m.Termino && m.Resultado == 0 && m.Modo == 0 && m.Ciclos > 1800758 + 900379 && m.Ciclos < 1800758 + 900379 + 40,
+        m.Correr(Maquina.CUADRO + Maquina.CUADRO_720 + 1000);
+        revisar(m.Termino && m.Resultado == 0 && m.Modo == 0 && m.Ciclos > Maquina.CUADRO + Maquina.CUADRO_720 && m.Ciclos < Maquina.CUADRO + Maquina.CUADRO_720 + 40,
                 "volver al modo 0 tras un cuadro de 1280x720: " + m.Ciclos);
         foreach (string f in fallas) Console.WriteLine("FALLA pantalla: " + f);
         Console.WriteLine("pantalla: {0}", fallas.Count == 0 ? "ok" : "FALLA");
