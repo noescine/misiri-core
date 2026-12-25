@@ -7,57 +7,56 @@ on:
   workflow_dispatch:
 permissions:
   contents: read
-  actions: read
 concurrency:
   group: chip-${{ github.sha }}
   cancel-in-progress: true
 jobs:
-  explora:
+  gds:
     runs-on: ubuntu-24.04
     timeout-minutes: 350
     strategy:
       fail-fast: false
       matrix:
         include:
-          - {nombre: k0, de: C-f1, AJ: '0.3', IT: 5, NDR: 1, DRT: 0}
-          - {nombre: k1, de: C-f1, AJ: '0.3', IT: 15, NDR: 1, DRT: 5}
-          - {nombre: k2, de: C-f1, AJ: '0.15', IT: 40, NDR: 1, DRT: 5}
-          - {nombre: k3, de: C-f1, AJ: '0.0', IT: 40, NDR: 1, DRT: 5}
-          - {nombre: k4, de: C-f1, AJ: '0.3', IT: 15, NDR: 0, DRT: 5}
-          - {nombre: k5, de: C-f3, AJ: '0.15', IT: 40, NDR: 1, DRT: 5}
-    env: {AJ: '${{ matrix.AJ }}', IT: '${{ matrix.IT }}', NDR: '${{ matrix.NDR }}', DRT: '${{ matrix.DRT }}'}
+          - {nombre: m1, plano: a, junta: 0}
+          - {nombre: m2, plano: a, junta: 1, opciones: '-c RUN_POST_GRT_DESIGN_REPAIR=true -c RUN_POST_GRT_RESIZER_TIMING=true'}
+          - {nombre: m3, plano: b, junta: 1}
+          - {nombre: m4, plano: c, junta: 1, opciones: '-c RUN_POST_GRT_DESIGN_REPAIR=true -c RUN_POST_GRT_RESIZER_TIMING=true'}
+          - {nombre: m5, plano: d, junta: 1}
+          - {nombre: m6, plano: c, junta: 0}
+    env:
+      LL: nix develop ./plantilla --command librelane chip/config.yaml --pdk ihp-sg13g2 --manual-pdk --run-tag chip --hide-progress-bar --condensed -c GRT_ALLOW_CONGESTION=true -c GRT_OVERFLOW_ITERS=20 ${{ matrix.opciones }}
     steps:
       - uses: AdityaGarg8/remove-unwanted-software@v5
         with: {remove-dotnet: "true", remove-android: "true", remove-haskell: "true", remove-codeql: "true", remove-docker-images: "true"}
+      - uses: actions/checkout@v4
       - uses: DeterminateSystems/nix-installer-action@main
         with:
           determinate: false
           extra-conf: |
             extra-substituters = https://nix-cache.fossi-foundation.org
             extra-trusted-public-keys = nix-cache.fossi-foundation.org:3+K59iFwXqKsL7BNu6Guy0v+uTlwsxYQxjspXzqLYQs=
-      - name: Herramientas
+      - name: Herramientas y proceso
         run: |
           git clone -q https://github.com/IHP-GmbH/ihp-sg13-librelane-template plantilla
           git -C plantilla checkout -q a7c0d22970787d7a250992b6cd4cee65a8ad356a
-          nix develop ./plantilla --command bash -c 'which openroad; openroad -version'
-          mkdir -p e
-          cat > global.tcl <<'EOS'
+          nix develop ./plantilla --command ciel enable e73adb4045731ddec21634146d536380057f6a26 --pdk-root $PWD/pdk --pdk-family ihp-sg13
+          echo "PDK_ROOT=$PWD/pdk" >> $GITHUB_ENV
+          cp chip/variantes/${{ matrix.plano }}.yaml chip/config.yaml
+          [ ${{ matrix.junta }} = 1 ] || cp chip/variantes/sin/* chip/
+          sed -i '/OpenROAD.STAMidPNR/d' chip/config.yaml
+          echo 'STA_EXTRA_CORNER_TCL_FILE: dir::varias.tcl' >> chip/config.yaml
+          echo 'if { [llength [sta::scenes]] > 1 } { proc report_power {} {} }' > chip/varias.tcl
+          cat > guarda.sh <<'EOS'
+          # guarda.sh letra [paso]: los reportes y, si se da, lo que dejó ese paso
+          cd chip/runs/chip; tail -5 flow.log; ls; df -h . | tail -1
+          find . -type f \( -name '*.log' -o -name '*.rpt' -o -name '*.json' -o -name 'COMMANDS' -o -name '_env.tcl' -o -name '*.lyrdb' -o -name '*.xml' \) -size -80M -print0 | tar czf /tmp/$1.tgz --null -T -
+          if [ -n "$2" ]; then O=$(ls -d *-$2 | tail -1); tar czf /tmp/$1o.tgz $(find $O -type f -size -1500M \( -name '*.odb' -o -name '*.def' -o -name '*.nl.v' -o -name '*.pnl.v' -o -name '*.sdc' -o -name '*.json' \)); fi
+          ls -la /tmp/*.tgz
+          EOS
+          cat > mapa.tcl <<'EOS'
           read_db $::env(ODB)
-          set_thread_count 4
-          set b [ord::get_db_block]
-          if {!$::env(NDR)} {
-            set n 0
-            foreach r [$b getNets] { if {[$r getNonDefaultRule] != "NULL"} { odb::dbNet_setNonDefaultRule $r NULL; incr n } }
-            puts "sin regla ancha: $n"
-          }
-          set_routing_layers -signal Metal2-TopMetal2 -clock Metal2-TopMetal2
-          set_global_routing_layer_adjustment * $::env(AJ)
-          set_macro_extension 0
-          global_route -congestion_iterations $::env(IT) -verbose -allow_congestion -congestion_report_file e/congestion.rpt
-          write_db e/global.odb
-          # El mapa: por capa y cuadro, cuánto cabe y cuánto se usa
-          set g [$b getGCellGrid]
-          set f [open e/mapa.txt w]
+          set g [[ord::get_db_block] getGCellGrid]; set f [open mapa.txt w]
           puts $f "X [$g getGridX]"; puts $f "Y [$g getGridY]"
           foreach c {Metal2 Metal3 Metal4 Metal5 TopMetal1 TopMetal2} {
             set l [[ord::get_db_tech] findLayer $c]
@@ -69,29 +68,32 @@ jobs:
           }
           close $f
           EOS
-          cat > detalle.tcl <<'EOS'
-          read_db e/global.odb
-          set_thread_count 4
-          set_routing_layers -signal Metal2-TopMetal2 -clock Metal2-TopMetal2
-          detailed_route -droute_end_iter $::env(DRT) -or_seed 42 -verbose 1 -drc_report_iter_step 1 -output_drc e/detalle.drc
-          write_db e/detalle.odb
-          EOS
-      - name: Lo ya colocado
-        env: {GH_TOKEN: '${{ github.token }}', GH_REPO: '${{ github.repository }}'}
-        run: |
-          mkdir -p c; gh run download 51846612845 -n ${{ matrix.de }} -D /tmp/c
-          for t in /tmp/c/*.tgz; do tar xzf $t -C c; done
-          echo "ODB=$(ls c/*-openroad-resizertimingpostcts/*.odb)" >> $GITHUB_ENV
-      - name: Ruteo global
-        run: nix develop ./plantilla --command openroad -no_splash -exit global.tcl 2>&1 | tee e/global.log
+      - name: Síntesis
+        run: nix develop ./plantilla --command yosys -q -c chip/sintesis.tcl
+      - name: Colocar, reloj y ajuste
+        run: $LL --pdk-root $PDK_ROOT --skip Yosys.Synthesis -e nl=chip/red.v --to OpenROAD.STAMidPNR-2
+      - {name: Guarda C, if: always(), run: bash guarda.sh C openroad-resizertimingpostcts}
+      - {uses: actions/upload-artifact@v4, if: always(), with: {name: 'C-${{ matrix.nombre }}', path: "/tmp/C*.tgz", compression-level: 0}}
+      - name: Cables, a grandes rasgos
+        run: $LL --pdk-root $PDK_ROOT --from OpenROAD.GlobalRouting --to OpenROAD.GlobalRouting
       - name: Guarda G
         if: always()
-        run: ls -la e; gzip -9 -f e/mapa.txt; tar czf /tmp/G.tgz e/*.log e/*.rpt e/*.gz
-      - {uses: actions/upload-artifact@v4, if: always(), with: {name: 'G-${{ matrix.nombre }}', path: "/tmp/G.tgz", compression-level: 0}}
-      - name: Ruteo detallado
-        if: matrix.DRT != 0
-        run: timeout 280m nix develop ./plantilla --command openroad -no_splash -exit detalle.tcl 2>&1 | tee e/detalle.log
-      - name: Guarda D
-        if: always() && matrix.DRT != 0
-        run: ls -la e; rm -f e/global.odb; tar czf /tmp/D.tgz e
-      - {uses: actions/upload-artifact@v4, if: always() && matrix.DRT != 0, with: {name: 'D-${{ matrix.nombre }}', path: "/tmp/D.tgz", compression-level: 0}}
+        run: |
+          bash guarda.sh G
+          ODB=$(ls chip/runs/chip/*-openroad-globalrouting/*.odb) nix develop ./plantilla --command openroad -no_splash -exit mapa.tcl > /dev/null; gzip -9 mapa.txt; mv mapa.txt.gz /tmp/
+      - {uses: actions/upload-artifact@v4, if: always(), with: {name: 'G-${{ matrix.nombre }}', path: "/tmp/G*.tgz\n/tmp/mapa.txt.gz", compression-level: 0}}
+      - name: Cables
+        run: $LL --pdk-root $PDK_ROOT --from OpenROAD.CheckAntennas --to OpenROAD.DetailedRouting
+      - {name: Guarda D, if: always(), run: bash guarda.sh D openroad-detailedrouting}
+      - {uses: actions/upload-artifact@v4, if: always(), with: {name: 'D-${{ matrix.nombre }}', path: "/tmp/D*.tgz", compression-level: 0}}
+      - name: Dibujo y revisiones
+        run: $LL --pdk-root $PDK_ROOT --from Odb.RemoveRoutingObstructions
+      - {name: Guarda E, if: always(), run: 'bash guarda.sh E openroad-fillinsertion; cd chip/runs/chip; [ -d final ] && tar czf /tmp/final.tgz final; ls -la /tmp'}
+      - {uses: actions/upload-artifact@v4, if: always(), with: {name: 'E-${{ matrix.nombre }}', path: "/tmp/E*.tgz\n/tmp/final.tgz", compression-level: 0}}
+      - name: Programas sobre las compuertas
+        run: nix develop ./plantilla --command bash chip/simular.sh chip/runs/chip/final/nl/misiri_chip.nl.v
+      - name: Consumo
+        run: |
+          ls chip/runs/chip/final/spef/*
+          RED=chip/runs/chip/final/nl/misiri_chip.nl.v CABLES=chip/runs/chip/final/spef/nom/misiri_chip.nom.spef nix develop ./plantilla --command sta -no_splash -exit chip/consumo.tcl
+      - {uses: actions/upload-artifact@v4, if: always(), with: {name: 'F-${{ matrix.nombre }}', path: "build/chip/*.txt\nbuild/chip/*.saif"}}

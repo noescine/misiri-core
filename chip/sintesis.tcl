@@ -4,7 +4,8 @@
 #
 # - Las recetas de LibreLane tratan todo el circuito como un solo bloque: apuran el camino más largo, que tiene
 #   40 ns, y a lo demás le quitan velocidad para ahorrar área. Aquí cada grupo se apura por su cuenta: lo que va de
-#   la instrucción a la memoria de datos, que tiene medio ciclo; lo del reloj de la imagen, y el resto.
+#   la instrucción a la memoria de datos, que tiene medio ciclo; lo del reloj de la imagen, y el resto. Aparte, lo que
+#   junta las cuatro memorias de atrás, para que quede entero y junto a ellas.
 # - Sin el abc general de synth, que convierte los sumadores en cadenas de acarreo.
 # - Sin amplificadores: los pone OpenROAD, cuando ya sabe a qué distancia está cada cosa.
 # -----------------------------------------------------------------------------
@@ -25,10 +26,11 @@ setattr -unset keep w:*                   ;# Son para Vivado
 synth -top misiri_chip -flatten -booth -noabc -extra-map +/choices/sklansky.v
 dfflibmap -liberty $bib
 opt_clean -purge
-select -set medio t:RM_IHPSG13_1P_2048x64* t:RM_IHPSG13_1P_8192x32* %u %ci1 %cie* {t:$_*} %i
-select -set video w:u_completo.clk_pixel %co1 %ci1 %cie* {t:$_*} %i @medio %d
-select -set resto {t:$_*} @medio %d @video %d
-foreach g {medio video resto} { select -assert-min 1000 @$g; abc -liberty $bib -script $receta @$g }
+select -set atras w:*.u_dmem.atras %cie* {t:$_*} %i
+select -set medio t:RM_IHPSG13_1P_2048x64* t:RM_IHPSG13_1P_8192x32* %u %ci1 %cie* {t:$_*} %i @atras %d
+select -set video w:u_completo.clk_pixel %co1 %ci1 %cie* {t:$_*} %i @medio %d @atras %d
+select -set resto {t:$_*} @medio %d @video %d @atras %d
+foreach {g n} {atras 100 medio 1000 video 1000 resto 1000} { select -assert-min $n @$g; abc -liberty $bib -script $receta @$g }
 
 setundef -zero
 hilomap -hicell sg13g2_tiehi L_HI -locell sg13g2_tielo L_LO

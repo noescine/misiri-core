@@ -1,0 +1,223 @@
+# -----------------------------------------------------------------------------
+# config.yaml: el chip en LibreLane, con el flujo para chips completos (patas, anillo, sello y relleno) y el proceso
+# SG13G2 de IHP. Lo corre .github/workflows/chip.yml; bondpad_70x70_novias viene de la plantilla de IHP, que
+# ese archivo pone en plantilla/.
+#
+# - El plano: abajo, la memoria de programa y dos bancos de la de datos; encima, un canal para el núcleo; luego los
+#   otros seis bancos y las letras de la terminal; otro canal, para la gpu, el video y la SDRAM, y arriba lo
+#   demás. Las memorias tienen sus señales de un solo lado, y ese lado mira siempre a un canal.
+# -----------------------------------------------------------------------------
+meta:
+  version: 3
+  flow: Chip
+  substituting_steps:
+    Checker.IllegalOverlap: null           # Magic avisa de traslapes que no lo son
+    OpenROAD.STAMidPNR*: null              # Con dos esquinas falla su report_power; los tiempos salen al final
+
+DESIGN_NAME: misiri_chip
+VERILOG_DEFINES: [FUNCTIONAL]              # Los modelos de las memorias, sin tiempos
+RUN_LINTER: false                          # Ya lo revisan check y tb_chip; aquí las memorias son cajas negras
+# De aquí lee también sintesis.tcl; la red de compuertas que hace, red.v, se le entrega a LibreLane sin su síntesis
+VERILOG_FILES:
+- dir::misiri_chip.v
+- dir::sdram.v
+- dir::ram.v
+- dir::imem.v
+- dir::dmem.v
+- dir::regfile_32x32.v
+- dir::../rtl/misiri_completo.v
+- dir::../rtl/misiri_soc.v
+- dir::../rtl/misiri_top.v
+- dir::../rtl/common/imm_types.v
+- dir::../rtl/frontend/*.v
+- dir::../rtl/control/*.v
+- dir::../rtl/fpu/*.v
+- dir::../rtl/backend/agu.v
+- dir::../rtl/backend/alu.v
+- dir::../rtl/backend/divider.v
+- dir::../rtl/backend/lsu.v
+- dir::../rtl/backend/multiplier.v
+- dir::../rtl/memory/memory_controller.v
+- dir::../rtl/peripherals/arranque.v
+- dir::../rtl/peripherals/cargador.v
+- dir::../rtl/peripherals/cola.v
+- dir::../rtl/peripherals/gpu.v
+- dir::../rtl/peripherals/grafico.v
+- dir::../rtl/peripherals/i2c.v
+- dir::../rtl/peripherals/pantalla.v
+- dir::../rtl/peripherals/perifericos.v
+- dir::../rtl/peripherals/pwm.v
+- dir::../rtl/peripherals/sonido.v
+- dir::../rtl/peripherals/spi_flash.v
+- dir::../rtl/peripherals/timer.v
+- dir::../rtl/peripherals/uart.v
+- dir::../rtl/peripherals/usb.v
+- dir::../rtl/peripherals/video.v
+
+# Los relojes de verdad están en chip.sdc; este es el más apurado, el de clk_video
+CLOCK_PORT: clk
+CLOCK_NET: p_clk/p2c
+CLOCK_PERIOD: 13.468
+PNR_SDC_FILE: dir::chip.sdc
+SIGNOFF_SDC_FILE: dir::chip.sdc
+FALLBACK_SDC: dir::chip.sdc
+EXTRA_EXCLUDED_CELLS: ["sg13g2_IOPad*"]   # Las patas también son amplificadores en su biblioteca
+PNR_CORNERS: [nom_slow_1p08V_125C, nom_fast_1p32V_m40C]
+
+FP_SIZING: absolute
+FP_PRUNE_THRESHOLD: 76                     # Un renglón más corto puede no tocar una tira de cada alimentación
+PL_TARGET_DENSITY_PCT: 55
+PL_TIMING_DRIVEN: true                     # Sin esto, los cables le quitan 5 ns al ciclo
+DIE_AREA: [0, 0, 4120, 4266]
+CORE_AREA: [365, 365, 3755, 3901]
+PL_SOFT_OBSTRUCTIONS:                      # Los dos pasillos entre las memorias de en medio, solo para cables
+- [1159.48, 1351.7, 1299.92, 1978.4]
+- [2820.08, 1351.7, 2960.52, 1978.4]
+MACROS:
+  RM_IHPSG13_1P_8192x32_c4:
+    gds: [pdk_dir::libs.ref/sg13g2_sram/gds/RM_IHPSG13_1P_8192x32_c4.gds]
+    lef: [pdk_dir::libs.ref/sg13g2_sram/lef/RM_IHPSG13_1P_8192x32_c4.lef]
+    vh: [pdk_dir::libs.ref/sg13g2_sram/verilog/RM_IHPSG13_1P_8192x32_c4.v]
+    lib:
+      "*_typ_1p20V_25C": [pdk_dir::libs.ref/sg13g2_sram/lib/RM_IHPSG13_1P_8192x32_c4_typ_1p20V_25C.lib]
+      "*_fast_1p32V_m40C": [pdk_dir::libs.ref/sg13g2_sram/lib/RM_IHPSG13_1P_8192x32_c4_fast_1p32V_m55C.lib]
+      "*_slow_1p08V_125C": [pdk_dir::libs.ref/sg13g2_sram/lib/RM_IHPSG13_1P_8192x32_c4_slow_1p08V_125C.lib]
+    instances:
+      "u_completo.u_soc.u_memory_controller.u_imem.u_instrucciones": {location: [1299.92, 383.4], orientation: FS}
+      "u_completo.u_soc.u_memory_controller.u_imem.u_constantes": {location: [1299.92, 1351.7], orientation: N}
+  RM_IHPSG13_1P_2048x64_c2_bm_bist:
+    gds: [pdk_dir::libs.ref/sg13g2_sram/gds/RM_IHPSG13_1P_2048x64_c2_bm_bist.gds]
+    lef: [pdk_dir::libs.ref/sg13g2_sram/lef/RM_IHPSG13_1P_2048x64_c2_bm_bist.lef]
+    vh: [pdk_dir::libs.ref/sg13g2_sram/verilog/RM_IHPSG13_1P_2048x64_c2_bm_bist.v]
+    lib:
+      "*_typ_1p20V_25C": [pdk_dir::libs.ref/sg13g2_sram/lib/RM_IHPSG13_1P_2048x64_c2_bm_bist_typ_1p20V_25C.lib]
+      "*_fast_1p32V_m40C": [pdk_dir::libs.ref/sg13g2_sram/lib/RM_IHPSG13_1P_2048x64_c2_bm_bist_fast_1p32V_m55C.lib]
+      "*_slow_1p08V_125C": [pdk_dir::libs.ref/sg13g2_sram/lib/RM_IHPSG13_1P_2048x64_c2_bm_bist_slow_1p08V_125C.lib]
+    instances:
+      "u_completo.u_soc.u_memory_controller.u_dmem.banco[0].u": {location: [375, 375], orientation: FS}
+      "u_completo.u_soc.u_memory_controller.u_dmem.banco[1].u": {location: [2960.52, 375], orientation: FS}
+      "u_completo.u_soc.u_memory_controller.u_dmem.banco[2].u": {location: [375, 1351.7], orientation: N}
+      "u_completo.u_soc.u_memory_controller.u_dmem.banco[3].u": {location: [2960.52, 1351.7], orientation: N}
+      "u_completo.u_soc.u_memory_controller.u_dmem.banco[4].u": {location: [375, 2048.4], orientation: N}
+      "u_completo.u_soc.u_memory_controller.u_dmem.banco[5].u": {location: [1236.84, 2048.4], orientation: N}
+      "u_completo.u_soc.u_memory_controller.u_dmem.banco[6].u": {location: [2098.68, 2048.4], orientation: N}
+      "u_completo.u_soc.u_memory_controller.u_dmem.banco[7].u": {location: [2960.52, 2048.4], orientation: N}
+  RM_IHPSG13_1P_2048x32_c2_bm_bist:
+    gds: [pdk_dir::libs.ref/sg13g2_sram/gds/RM_IHPSG13_1P_2048x32_c2_bm_bist.gds]
+    lef: [pdk_dir::libs.ref/sg13g2_sram/lef/RM_IHPSG13_1P_2048x32_c2_bm_bist.lef]
+    vh: [pdk_dir::libs.ref/sg13g2_sram/verilog/RM_IHPSG13_1P_2048x32_c2_bm_bist.v]
+    lib:
+      "*_typ_1p20V_25C": [pdk_dir::libs.ref/sg13g2_sram/lib/RM_IHPSG13_1P_2048x32_c2_bm_bist_typ_1p20V_25C.lib]
+      "*_fast_1p32V_m40C": [pdk_dir::libs.ref/sg13g2_sram/lib/RM_IHPSG13_1P_2048x32_c2_bm_bist_fast_1p32V_m55C.lib]
+      "*_slow_1p08V_125C": [pdk_dir::libs.ref/sg13g2_sram/lib/RM_IHPSG13_1P_2048x32_c2_bm_bist_slow_1p08V_125C.lib]
+    instances:
+      "u_completo.con_gpu.u_gpu.u_texturas.bytes.de8k.u": {location: [3328.36, 2715.1], orientation: FS}
+  RM_IHPSG13_1P_512x32_c2_bm_bist:
+    gds: [pdk_dir::libs.ref/sg13g2_sram/gds/RM_IHPSG13_1P_512x32_c2_bm_bist.gds]
+    lef: [pdk_dir::libs.ref/sg13g2_sram/lef/RM_IHPSG13_1P_512x32_c2_bm_bist.lef]
+    vh: [pdk_dir::libs.ref/sg13g2_sram/verilog/RM_IHPSG13_1P_512x32_c2_bm_bist.v]
+    lib:
+      "*_typ_1p20V_25C": [pdk_dir::libs.ref/sg13g2_sram/lib/RM_IHPSG13_1P_512x32_c2_bm_bist_typ_1p20V_25C.lib]
+      "*_fast_1p32V_m40C": [pdk_dir::libs.ref/sg13g2_sram/lib/RM_IHPSG13_1P_512x32_c2_bm_bist_fast_1p32V_m55C.lib]
+      "*_slow_1p08V_125C": [pdk_dir::libs.ref/sg13g2_sram/lib/RM_IHPSG13_1P_512x32_c2_bm_bist_slow_1p08V_125C.lib]
+    instances:
+      "u_completo.con_gpu.u_gpu.u_luces.bytes.de2k.u": {location: [3328.36, 3450.47], orientation: N}
+  RM_IHPSG13_2P_64x22_c2_bm_bist:
+    gds: [pdk_dir::libs.ref/sg13g2_sram/gds/RM_IHPSG13_2P_64x22_c2_bm_bist.gds]
+    lef: [pdk_dir::libs.ref/sg13g2_sram/lef/RM_IHPSG13_2P_64x22_c2_bm_bist.lef]
+    vh: [pdk_dir::libs.ref/sg13g2_sram/verilog/RM_IHPSG13_2P_64x22_c2_bm_bist.v]
+    lib:
+      "*_typ_1p20V_25C": [pdk_dir::libs.ref/sg13g2_sram/lib/RM_IHPSG13_2P_64x22_c2_bm_bist_typ_1p20V_25C.lib]
+      "*_fast_1p32V_m40C": [pdk_dir::libs.ref/sg13g2_sram/lib/RM_IHPSG13_2P_64x22_c2_bm_bist_fast_1p32V_m55C.lib]
+      "*_slow_1p08V_125C": [pdk_dir::libs.ref/sg13g2_sram/lib/RM_IHPSG13_2P_64x22_c2_bm_bist_slow_1p08V_125C.lib]
+    instances:
+      "u_completo.con_gpu.u_gpu.u_cola.u_ram.de64.parte[0].u": {location: [375, 3814.41], orientation: N}
+      "u_completo.con_gpu.u_gpu.u_cola.u_ram.de64.parte[1].u": {location: [1113.34, 3814.41], orientation: N}
+  RM_IHPSG13_2P_256x32_c2_bm_bist:
+    gds: [pdk_dir::libs.ref/sg13g2_sram/gds/RM_IHPSG13_2P_256x32_c2_bm_bist.gds]
+    lef: [pdk_dir::libs.ref/sg13g2_sram/lef/RM_IHPSG13_2P_256x32_c2_bm_bist.lef]
+    vh: [pdk_dir::libs.ref/sg13g2_sram/verilog/RM_IHPSG13_2P_256x32_c2_bm_bist.v]
+    lib:
+      "*_typ_1p20V_25C": [pdk_dir::libs.ref/sg13g2_sram/lib/RM_IHPSG13_2P_256x32_c2_bm_bist_typ_1p20V_25C.lib]
+      "*_fast_1p32V_m40C": [pdk_dir::libs.ref/sg13g2_sram/lib/RM_IHPSG13_2P_256x32_c2_bm_bist_fast_1p32V_m55C.lib]
+      "*_slow_1p08V_125C": [pdk_dir::libs.ref/sg13g2_sram/lib/RM_IHPSG13_2P_256x32_c2_bm_bist_slow_1p08V_125C.lib]
+    instances:
+      "u_completo.u_grafico.u_renglones.de256.parte[0].u": {location: [375, 3450.47], orientation: N}
+      "u_completo.u_grafico.u_renglones.de256.parte[1].u": {location: [375, 3632.44], orientation: N}
+      "u_completo.u_grafico.u_renglones.de256.parte[2].u": {location: [1113.34, 3450.47], orientation: N}
+      "u_completo.u_grafico.u_renglones.de256.parte[3].u": {location: [1113.34, 3632.44], orientation: N}
+      "u_completo.u_grafico.u_paleta.de256.parte[0].u": {location: [1851.68, 3715.24], orientation: N}
+      "u_completo.u_perifericos.u_sonido.u_cola.de256.parte[0].u": {location: [2590.02, 3715.24], orientation: N}
+  RM_IHPSG13_2P_512x32_c2_bm_bist:
+    gds: [pdk_dir::libs.ref/sg13g2_sram/gds/RM_IHPSG13_2P_512x32_c2_bm_bist.gds]
+    lef: [pdk_dir::libs.ref/sg13g2_sram/lef/RM_IHPSG13_2P_512x32_c2_bm_bist.lef]
+    vh: [pdk_dir::libs.ref/sg13g2_sram/verilog/RM_IHPSG13_2P_512x32_c2_bm_bist.v]
+    lib:
+      "*_typ_1p20V_25C": [pdk_dir::libs.ref/sg13g2_sram/lib/RM_IHPSG13_2P_512x32_c2_bm_bist_typ_1p20V_25C.lib]
+      "*_fast_1p32V_m40C": [pdk_dir::libs.ref/sg13g2_sram/lib/RM_IHPSG13_2P_512x32_c2_bm_bist_fast_1p32V_m55C.lib]
+      "*_slow_1p08V_125C": [pdk_dir::libs.ref/sg13g2_sram/lib/RM_IHPSG13_2P_512x32_c2_bm_bist_slow_1p08V_125C.lib]
+    instances:
+      "u_completo.u_grafico.u_cola.u_ram.de512.parte[0].u": {location: [1851.68, 3450.47], orientation: N}
+      "u_completo.u_grafico.u_cola.u_ram.de512.parte[1].u": {location: [2590.02, 3450.47], orientation: N}
+  RM_IHPSG13_2P_1024x32_c2_bm_bist:
+    gds: [pdk_dir::libs.ref/sg13g2_sram/gds/RM_IHPSG13_2P_1024x32_c2_bm_bist.gds]
+    lef: [pdk_dir::libs.ref/sg13g2_sram/lef/RM_IHPSG13_2P_1024x32_c2_bm_bist.lef]
+    vh: [pdk_dir::libs.ref/sg13g2_sram/verilog/RM_IHPSG13_2P_1024x32_c2_bm_bist.v]
+    lib:
+      "*_typ_1p20V_25C": [pdk_dir::libs.ref/sg13g2_sram/lib/RM_IHPSG13_2P_1024x32_c2_bm_bist_typ_1p20V_25C.lib]
+      "*_fast_1p32V_m40C": [pdk_dir::libs.ref/sg13g2_sram/lib/RM_IHPSG13_2P_1024x32_c2_bm_bist_fast_1p32V_m55C.lib]
+      "*_slow_1p08V_125C": [pdk_dir::libs.ref/sg13g2_sram/lib/RM_IHPSG13_2P_1024x32_c2_bm_bist_slow_1p08V_125C.lib]
+    instances:
+      "u_completo.u_pantalla.u_letras.bytes.de16k.parte[0].u": {location: [375, 2715.1], orientation: FS}
+      "u_completo.u_pantalla.u_letras.bytes.de16k.parte[1].u": {location: [1113.34, 2715.1], orientation: FS}
+      "u_completo.u_pantalla.u_letras.bytes.de16k.parte[2].u": {location: [1851.68, 2715.1], orientation: FS}
+      "u_completo.u_pantalla.u_letras.bytes.de16k.parte[3].u": {location: [2590.02, 2715.1], orientation: FS}
+
+# La alimentación
+VDD_NETS: [VDD]
+GND_NETS: [VSS]
+PDN_CFG: dir::pdn.tcl
+PDN_HWIDTH: 6
+PDN_HSPACING: 2.0
+PDN_HOFFSET: 14
+PDN_CORE_RING: true
+PDN_CORE_RING_VWIDTH: 15
+PDN_CORE_RING_HWIDTH: 15
+PDN_CORE_RING_VSPACING: 5
+PDN_CORE_RING_HSPACING: 5
+PDN_CORE_RING_CONNECT_TO_PADS: true
+PDN_ENABLE_PINS: false
+PDN_MACRO_CONNECTIONS:
+- "u_completo.* VDD VSS VDDARRAY! VSS!"
+- "u_completo.* VDD VSS VDD! VSS!"
+
+# Las patas, de izquierda a derecha y de abajo hacia arriba
+PAD_BONDPAD_NAME: bondpad_70x70_novias
+EXTRA_GDS: [dir::../plantilla/ip/sg13g2_bondpad_70x70_novias/gds/bondpad_70x70_novias.gds]
+EXTRA_LEFS: [dir::../plantilla/ip/sg13g2_bondpad_70x70_novias/lef/bondpad_70x70_novias.lef]
+IGNORE_DISCONNECTED_MODULES: [bondpad_70x70_novias]
+PAD_SOUTH: ['p_iovss\[0\]', 'p_gpio\[0\]', 'p_gpio\[1\]', 'p_gpio\[2\]', 'p_gpio\[3\]', 'p_gpio\[4\]',
+  'p_iovdd\[0\]', 'p_gpio\[5\]', 'p_gpio\[6\]', 'p_gpio\[7\]', 'p_gpio\[8\]', 'p_gpio\[9\]', 'p_vdd\[0\]',
+  'p_vss\[0\]', 'p_gpio\[10\]', 'p_gpio\[11\]', 'p_gpio\[12\]', 'p_gpio\[13\]', 'p_gpio\[14\]', 'p_gpio\[15\]',
+  'p_iovss\[1\]', p_scl, p_sda, p_flash_cs_n, p_flash_sck, p_flash_mosi, p_flash_miso, 'p_iovdd\[1\]', p_uart_rx,
+  p_uart_tx, 'p_iovss\[2\]', p_rst_n, p_clk]
+PAD_EAST: [p_usb_siwu_n, p_usb_wr_n, p_usb_rd_n, p_usb_txe_n, p_usb_rxf_n, 'p_iovss\[3\]', 'p_usb_d\[0\]',
+  'p_usb_d\[1\]', 'p_usb_d\[2\]', 'p_usb_d\[3\]', 'p_usb_d\[4\]', 'p_usb_d\[5\]', 'p_usb_d\[6\]', 'p_usb_d\[7\]',
+  'p_iovdd\[2\]', 'p_vdd\[1\]', 'p_vss\[1\]', 'p_m_dq\[15\]', 'p_m_dq\[14\]', 'p_m_dq\[13\]', 'p_m_dq\[12\]',
+  'p_m_dq\[11\]', 'p_iovss\[4\]', 'p_m_dq\[10\]', 'p_m_dq\[9\]', 'p_m_dq\[8\]', 'p_m_dq\[7\]', 'p_m_dq\[6\]',
+  'p_iovdd\[3\]', 'p_m_dq\[5\]', 'p_m_dq\[4\]', 'p_m_dq\[3\]', 'p_m_dq\[2\]']
+PAD_NORTH: [p_vsync, p_clk_video, 'p_iovss\[5\]', 'p_m_a\[12\]', 'p_m_a\[11\]', 'p_m_a\[9\]', 'p_m_a\[8\]',
+  'p_m_a\[7\]', 'p_iovdd\[4\]', 'p_m_a\[6\]', 'p_m_a\[5\]', 'p_m_a\[4\]', p_m_clk, 'p_vdd\[2\]', 'p_vss\[2\]',
+  'p_m_cs_n\[0\]', 'p_m_cs_n\[1\]', p_m_ras_n, p_m_cas_n, p_m_we_n, 'p_iovss\[6\]', 'p_m_ba\[0\]', 'p_m_ba\[1\]',
+  'p_m_a\[10\]', 'p_m_a\[0\]', 'p_m_a\[1\]', 'p_iovdd\[5\]', 'p_m_a\[2\]', 'p_m_a\[3\]', 'p_m_dqm\[0\]',
+  'p_m_dqm\[1\]', 'p_m_dq\[0\]', 'p_m_dq\[1\]']
+PAD_WEST: ['p_iovss\[7\]', 'p_rgb\[0\]', 'p_rgb\[1\]', 'p_rgb\[2\]', 'p_rgb\[3\]', 'p_rgb\[4\]', 'p_rgb\[5\]',
+  'p_iovdd\[6\]', 'p_rgb\[6\]', 'p_rgb\[7\]', 'p_rgb\[8\]', 'p_rgb\[9\]', 'p_rgb\[10\]', 'p_rgb\[11\]', 'p_vdd\[3\]',
+  'p_vss\[3\]', 'p_rgb\[12\]', 'p_rgb\[13\]', 'p_rgb\[14\]', 'p_rgb\[15\]', 'p_rgb\[16\]', 'p_rgb\[17\]',
+  'p_iovss\[8\]', 'p_rgb\[18\]', 'p_rgb\[19\]', 'p_rgb\[20\]', 'p_rgb\[21\]', 'p_rgb\[22\]', 'p_rgb\[23\]',
+  'p_iovdd\[7\]', p_de, p_hsync, p_clk_rgb]
+
+# Las revisiones
+PRIMARY_GDSII_STREAMOUT_TOOL: klayout
+MAGIC_EXT_UNIQUE: notopports               # Hay varias patas de cada alimentación
+MAGIC_GDS_FLATGLOB: ["lvsres_*", "VIA_M1_*", "VIA_M2_*", "*_CELL_CORNER", "RSC_*", "*_CELL_SUB"]

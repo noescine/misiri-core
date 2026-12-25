@@ -28,9 +28,13 @@ module dmem #(
             .A_BIST_CLK(1'b0), .A_BIST_EN(1'b0), .A_BIST_MEN(1'b0), .A_BIST_WEN(1'b0), .A_BIST_REN(1'b0), .A_BIST_ADDR(11'd0), .A_BIST_DIN(64'd0), .A_BIST_BM(64'd0));
     end endgenerate
 
+    // Las cuatro memorias de atrás se juntan allá, junto a ellas: por los pasillos pasan 32 cables y no 256
+    reg [31:0] atras;
     integer j;
     always @(*) begin
-        rdata = 32'd0;
-        for (j = 0; j < 16; j = j + 1) rdata = rdata | (sale[j] & {32{cual[j]}});
+        atras = 32'd0;
+        for (j = 8; j < 16; j = j + 1) atras = atras | (sale[j] & {32{cual[j]}});
+        rdata = atras;
+        for (j = 0; j < 8; j = j + 1) rdata = rdata | (sale[j] & {32{cual[j]}});
     end
 endmodule
