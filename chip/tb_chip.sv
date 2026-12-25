@@ -107,18 +107,19 @@ module tb_chip;
 
     // ---- Un cuadro, de una vsync a la otra
     task automatic guardar_cuadro(string archivo);
-        int f = $fopen(archivo, "w"), n = 0, ancho = 0;
-        string s = "";
+        int        f = $fopen(archivo, "w"), ancho = 0;
+        bit [23:0] p[$];
         @(posedge vsync);
         while (vsync) @(posedge clk_rgb);
         while (!vsync) begin
             @(posedge clk_rgb);
-            if (de) begin n++; s = {s, $sformatf("%0d %0d %0d\n", rgb[23:16], rgb[15:8], rgb[7:0])}; end
-            else if (s.len() > 0) begin if (ancho == 0) ancho = n; end
+            if (de) p.push_back(rgb);
+            else if (ancho == 0) ancho = p.size();
         end
-        $fwrite(f, "P3\n%0d %0d\n255\n%s", ancho, n / ancho, s);
+        $fwrite(f, "P3\n%0d %0d\n255\n", ancho, p.size() / ancho);
+        foreach (p[i]) $fwrite(f, "%0d %0d %0d\n", p[i][23:16], p[i][15:8], p[i][7:0]);
         $fclose(f);
-        $display("== cuadro de %0d x %0d", ancho, n / ancho);
+        $display("== cuadro de %0d x %0d", ancho, p.size() / ancho);
     endtask
 
     initial begin

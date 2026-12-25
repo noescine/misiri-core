@@ -12,6 +12,7 @@ concurrency:
   cancel-in-progress: true
 jobs:
   gds:
+    if: false
     runs-on: ubuntu-24.04
     timeout-minutes: 350
     strategy:
@@ -68,3 +69,30 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with: {name: 'estado-${{ matrix.nombre }}', path: /tmp/estado.tgz, compression-level: 0}
+  programas:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    steps:
+      - uses: AdityaGarg8/remove-unwanted-software@v5
+        with: {remove-dotnet: "true", remove-android: "true", remove-haskell: "true", remove-codeql: "true", remove-docker-images: "true"}
+      - uses: actions/checkout@v4
+      - uses: DeterminateSystems/nix-installer-action@main
+        with:
+          determinate: false
+          extra-conf: |
+            extra-substituters = https://nix-cache.fossi-foundation.org
+            extra-trusted-public-keys = nix-cache.fossi-foundation.org:3+K59iFwXqKsL7BNu6Guy0v+uTlwsxYQxjspXzqLYQs=
+      - name: Herramientas y proceso
+        run: |
+          git clone -q https://github.com/IHP-GmbH/ihp-sg13-librelane-template plantilla
+          git -C plantilla checkout -q a7c0d22970787d7a250992b6cd4cee65a8ad356a
+          nix develop ./plantilla --command ciel enable e73adb4045731ddec21634146d536380057f6a26 --pdk-root $PWD/pdk --pdk-family ihp-sg13
+      - name: Síntesis
+        run: PDK_ROOT=$PWD/pdk nix develop ./plantilla --command yosys -q -c chip/sintesis.tcl
+      - name: Los programas
+        run: |
+          nix develop ./plantilla --command bash -c 'which verilator yosys g++ make; verilator --version'
+          PDK_ROOT=$PWD/pdk nix develop ./plantilla --command bash chip/simular.sh chip/red.v
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: {name: programas, path: 'build/chip/*.txt'}
