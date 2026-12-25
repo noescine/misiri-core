@@ -107,8 +107,8 @@ module tb_sdram;
         medir("todo al azar", 4, 14);
         if (m0.faltas + m1.faltas > 0) mal("la memoria se quejó");
         if (!m0.fresca() || !m1.fresca()) mal("faltaron refrescos");
-        if (errores == 0) $display("tb_sdram: OK"); else $display("tb_sdram: FALLA, %0d", errores);
+        if (errores == 0) $display("RESULTADO: OK"); else $display("RESULTADO: FALLA (%0d errores)", errores);
         $finish;
     end
-    initial begin #40_000_000 $display("tb_sdram: FALLA, se atoró"); $finish; end
+    initial begin #40_000_000 $display("RESULTADO: FALLA (se atoró)"); $finish; end
 endmodule

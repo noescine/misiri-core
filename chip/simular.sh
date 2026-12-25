@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # Los programas de sw/ en el chip, sobre su RTL y sobre su red de compuertas: los ciclos, lo que imprimen y la huella de
 # todas las patas deben ser iguales. Después, la red otra vez, encendiendo con basura: ahí las patas empiezan distinto,
-# pero los programas deben imprimir lo mismo. Al final, dos programas dejan en build/chip/*.saif cuánto cambió cada cable
-# al calcular y al dibujar, para consumo.tcl.
+# pero los programas deben imprimir lo mismo. Al final deja en build/chip/*.saif cuánto cambia cada cable al calcular
+# (mandelbrot) y al dibujar (cuadro, que aquí copia una imagen de ruido), para consumo.tcl.
 #
 #   PDK_ROOT=... bash chip/simular.sh red.v
 #
@@ -13,6 +13,7 @@ programas=basico,enteros,funciones,flotantes,trampas,tiempos,temporizador,flash,
 ihp=$PDK_ROOT/ihp-sg13g2/libs.ref; d=$PWD/../build/chip; mkdir -p "$d"
 
 yosys -q -p "read_liberty -ignore_miss_func $ihp/sg13g2_stdcell/lib/sg13g2_stdcell_typ_1p20V_25C.lib; opt_clean; write_verilog -noattr $d/celdas.v"
+echo 'module bondpad_70x70_novias (input wire pad); endmodule' >> "$d/celdas.v"      # La soldadura, que trae la red final
 # Los archivos y las memorias son los de config.yaml
 rtl=$(sed -n 's/^- dir:://p' config.yaml)
 memorias=$(sed -n "s#^ *vh: \[pdk_dir::libs.ref\(.*\)\].*#$ihp\1#p" config.yaml)
@@ -32,9 +33,10 @@ cat "$d/sobre_rtl.txt"
 grep -q "tb_chip: OK" "$d/sobre_rtl.txt"
 diff "$d/sobre_rtl.txt" "$d/con_ceros.txt"
 diff <(grep -vE "huella|tb_chip:" "$d/sobre_rtl.txt") <(grep -vE "huella|tb_chip:" "$d/con_basura.txt")
-for p in mandelbrot cuadro; do
-    "$d/rtl/Vtb_chip" +hex=../sw/hex/ +huellas="$d/$p.huella" +programas=$p +ciclos=200000 > "$d/$p.txt"
-    "$d/red/Vtb_chip" +hex=../sw/hex/ +huellas="$d/$p.huella" +saif="$d/$p.saif" +verilator+rand+reset+0 > "$d/$p.txt"
-    grep "tb_chip: OK" "$d/$p.txt"
-done
 echo "== Las compuertas y el RTL hacen lo mismo"
+
+for p in "mandelbrot 40000" "cuadro 1400000"; do          # cuadro espera dos cuadros antes de dibujar
+    echo "$p 0" > "$d/huellas.txt"
+    correr red "${p% *}" +saif="$d/${p% *}.saif" +verilator+rand+reset+2
+    ls -l "$d/${p% *}.saif"
+done
