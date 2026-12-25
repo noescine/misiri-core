@@ -15,6 +15,7 @@ meta:
 
 DESIGN_NAME: misiri_chip
 VERILOG_DEFINES: [FUNCTIONAL]              # Los modelos de las memorias, sin tiempos
+RUN_LINTER: false                          # Ya lo revisan check y tb_chip; aquí las memorias son cajas negras
 VERILOG_FILES:
 - dir::misiri_chip.v
 - dir::sdram.v
@@ -70,7 +71,7 @@ MACROS:
   RM_IHPSG13_1P_8192x32_c4:
     gds: [pdk_dir::libs.ref/sg13g2_sram/gds/RM_IHPSG13_1P_8192x32_c4.gds]
     lef: [pdk_dir::libs.ref/sg13g2_sram/lef/RM_IHPSG13_1P_8192x32_c4.lef]
-    vh: [pdk_dir::libs.ref/sg13g2_sram/verilog/RM_IHPSG13_1P_8192x32_c4.v, pdk_dir::libs.ref/sg13g2_sram/verilog/RM_IHPSG13_1P_core_behavioral.v]
+    vh: [pdk_dir::libs.ref/sg13g2_sram/verilog/RM_IHPSG13_1P_8192x32_c4.v]
     lib:
       "*_typ_1p20V_25C": [pdk_dir::libs.ref/sg13g2_sram/lib/RM_IHPSG13_1P_8192x32_c4_typ_1p20V_25C.lib]
       "*_fast_1p32V_m40C": [pdk_dir::libs.ref/sg13g2_sram/lib/RM_IHPSG13_1P_8192x32_c4_fast_1p32V_m55C.lib]
@@ -81,7 +82,7 @@ MACROS:
   RM_IHPSG13_1P_2048x64_c2_bm_bist:
     gds: [pdk_dir::libs.ref/sg13g2_sram/gds/RM_IHPSG13_1P_2048x64_c2_bm_bist.gds]
     lef: [pdk_dir::libs.ref/sg13g2_sram/lef/RM_IHPSG13_1P_2048x64_c2_bm_bist.lef]
-    vh: [pdk_dir::libs.ref/sg13g2_sram/verilog/RM_IHPSG13_1P_2048x64_c2_bm_bist.v, pdk_dir::libs.ref/sg13g2_sram/verilog/RM_IHPSG13_1P_core_behavioral_bm_bist.v]
+    vh: [pdk_dir::libs.ref/sg13g2_sram/verilog/RM_IHPSG13_1P_2048x64_c2_bm_bist.v]
     lib:
       "*_typ_1p20V_25C": [pdk_dir::libs.ref/sg13g2_sram/lib/RM_IHPSG13_1P_2048x64_c2_bm_bist_typ_1p20V_25C.lib]
       "*_fast_1p32V_m40C": [pdk_dir::libs.ref/sg13g2_sram/lib/RM_IHPSG13_1P_2048x64_c2_bm_bist_fast_1p32V_m55C.lib]
@@ -98,7 +99,7 @@ MACROS:
   RM_IHPSG13_1P_2048x32_c2_bm_bist:
     gds: [pdk_dir::libs.ref/sg13g2_sram/gds/RM_IHPSG13_1P_2048x32_c2_bm_bist.gds]
     lef: [pdk_dir::libs.ref/sg13g2_sram/lef/RM_IHPSG13_1P_2048x32_c2_bm_bist.lef]
-    vh: [pdk_dir::libs.ref/sg13g2_sram/verilog/RM_IHPSG13_1P_2048x32_c2_bm_bist.v, pdk_dir::libs.ref/sg13g2_sram/verilog/RM_IHPSG13_1P_core_behavioral_bm_bist.v]
+    vh: [pdk_dir::libs.ref/sg13g2_sram/verilog/RM_IHPSG13_1P_2048x32_c2_bm_bist.v]
     lib:
       "*_typ_1p20V_25C": [pdk_dir::libs.ref/sg13g2_sram/lib/RM_IHPSG13_1P_2048x32_c2_bm_bist_typ_1p20V_25C.lib]
       "*_fast_1p32V_m40C": [pdk_dir::libs.ref/sg13g2_sram/lib/RM_IHPSG13_1P_2048x32_c2_bm_bist_fast_1p32V_m55C.lib]
@@ -108,7 +109,7 @@ MACROS:
   RM_IHPSG13_1P_512x32_c2_bm_bist:
     gds: [pdk_dir::libs.ref/sg13g2_sram/gds/RM_IHPSG13_1P_512x32_c2_bm_bist.gds]
     lef: [pdk_dir::libs.ref/sg13g2_sram/lef/RM_IHPSG13_1P_512x32_c2_bm_bist.lef]
-    vh: [pdk_dir::libs.ref/sg13g2_sram/verilog/RM_IHPSG13_1P_512x32_c2_bm_bist.v, pdk_dir::libs.ref/sg13g2_sram/verilog/RM_IHPSG13_1P_core_behavioral_bm_bist.v]
+    vh: [pdk_dir::libs.ref/sg13g2_sram/verilog/RM_IHPSG13_1P_512x32_c2_bm_bist.v]
     lib:
       "*_typ_1p20V_25C": [pdk_dir::libs.ref/sg13g2_sram/lib/RM_IHPSG13_1P_512x32_c2_bm_bist_typ_1p20V_25C.lib]
       "*_fast_1p32V_m40C": [pdk_dir::libs.ref/sg13g2_sram/lib/RM_IHPSG13_1P_512x32_c2_bm_bist_fast_1p32V_m55C.lib]
@@ -118,7 +119,7 @@ MACROS:
   RM_IHPSG13_2P_64x22_c2_bm_bist:
     gds: [pdk_dir::libs.ref/sg13g2_sram/gds/RM_IHPSG13_2P_64x22_c2_bm_bist.gds]
     lef: [pdk_dir::libs.ref/sg13g2_sram/lef/RM_IHPSG13_2P_64x22_c2_bm_bist.lef]
-    vh: [pdk_dir::libs.ref/sg13g2_sram/verilog/RM_IHPSG13_2P_64x22_c2_bm_bist.v, pdk_dir::libs.ref/sg13g2_sram/verilog/RM_IHPSG13_2P_core_behavioral_bm_bist_ideal.v]
+    vh: [pdk_dir::libs.ref/sg13g2_sram/verilog/RM_IHPSG13_2P_64x22_c2_bm_bist.v]
     lib:
       "*_typ_1p20V_25C": [pdk_dir::libs.ref/sg13g2_sram/lib/RM_IHPSG13_2P_64x22_c2_bm_bist_typ_1p20V_25C.lib]
       "*_fast_1p32V_m40C": [pdk_dir::libs.ref/sg13g2_sram/lib/RM_IHPSG13_2P_64x22_c2_bm_bist_fast_1p32V_m55C.lib]
@@ -129,7 +130,7 @@ MACROS:
   RM_IHPSG13_2P_256x32_c2_bm_bist:
     gds: [pdk_dir::libs.ref/sg13g2_sram/gds/RM_IHPSG13_2P_256x32_c2_bm_bist.gds]
     lef: [pdk_dir::libs.ref/sg13g2_sram/lef/RM_IHPSG13_2P_256x32_c2_bm_bist.lef]
-    vh: [pdk_dir::libs.ref/sg13g2_sram/verilog/RM_IHPSG13_2P_256x32_c2_bm_bist.v, pdk_dir::libs.ref/sg13g2_sram/verilog/RM_IHPSG13_2P_core_behavioral_bm_bist_ideal.v]
+    vh: [pdk_dir::libs.ref/sg13g2_sram/verilog/RM_IHPSG13_2P_256x32_c2_bm_bist.v]
     lib:
       "*_typ_1p20V_25C": [pdk_dir::libs.ref/sg13g2_sram/lib/RM_IHPSG13_2P_256x32_c2_bm_bist_typ_1p20V_25C.lib]
       "*_fast_1p32V_m40C": [pdk_dir::libs.ref/sg13g2_sram/lib/RM_IHPSG13_2P_256x32_c2_bm_bist_fast_1p32V_m55C.lib]
@@ -144,7 +145,7 @@ MACROS:
   RM_IHPSG13_2P_512x32_c2_bm_bist:
     gds: [pdk_dir::libs.ref/sg13g2_sram/gds/RM_IHPSG13_2P_512x32_c2_bm_bist.gds]
     lef: [pdk_dir::libs.ref/sg13g2_sram/lef/RM_IHPSG13_2P_512x32_c2_bm_bist.lef]
-    vh: [pdk_dir::libs.ref/sg13g2_sram/verilog/RM_IHPSG13_2P_512x32_c2_bm_bist.v, pdk_dir::libs.ref/sg13g2_sram/verilog/RM_IHPSG13_2P_core_behavioral_bm_bist_ideal.v]
+    vh: [pdk_dir::libs.ref/sg13g2_sram/verilog/RM_IHPSG13_2P_512x32_c2_bm_bist.v]
     lib:
       "*_typ_1p20V_25C": [pdk_dir::libs.ref/sg13g2_sram/lib/RM_IHPSG13_2P_512x32_c2_bm_bist_typ_1p20V_25C.lib]
       "*_fast_1p32V_m40C": [pdk_dir::libs.ref/sg13g2_sram/lib/RM_IHPSG13_2P_512x32_c2_bm_bist_fast_1p32V_m55C.lib]
@@ -155,7 +156,7 @@ MACROS:
   RM_IHPSG13_2P_1024x32_c2_bm_bist:
     gds: [pdk_dir::libs.ref/sg13g2_sram/gds/RM_IHPSG13_2P_1024x32_c2_bm_bist.gds]
     lef: [pdk_dir::libs.ref/sg13g2_sram/lef/RM_IHPSG13_2P_1024x32_c2_bm_bist.lef]
-    vh: [pdk_dir::libs.ref/sg13g2_sram/verilog/RM_IHPSG13_2P_1024x32_c2_bm_bist.v, pdk_dir::libs.ref/sg13g2_sram/verilog/RM_IHPSG13_2P_core_behavioral_bm_bist_ideal.v]
+    vh: [pdk_dir::libs.ref/sg13g2_sram/verilog/RM_IHPSG13_2P_1024x32_c2_bm_bist.v]
     lib:
       "*_typ_1p20V_25C": [pdk_dir::libs.ref/sg13g2_sram/lib/RM_IHPSG13_2P_1024x32_c2_bm_bist_typ_1p20V_25C.lib]
       "*_fast_1p32V_m40C": [pdk_dir::libs.ref/sg13g2_sram/lib/RM_IHPSG13_2P_1024x32_c2_bm_bist_fast_1p32V_m55C.lib]
