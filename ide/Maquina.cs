@@ -63,7 +63,7 @@ class Maquina
     // ---- La imagen de atrás, como grafico.v: 32 imágenes de 4 MiB, que se crean al escribirlas
     public int Escala, Pagina;                           // Pagina: la que se ve
     int pedida, hastaCuadro;                             // La que pidió el programa: se ve al empezar el cuadro
-    public int Modo;                                     // VIDEO_MODO que se ve: 0, 1920 x 1080 a 30 Hz; 1, 1280 x 720 a 60
+    public int Modo;                                     // VIDEO_MODO que se ve. Bit 0: 1280 x 720 a 60 Hz, y no 1920 x 1080 a 30
     int modoPedido;                                      // Como pedida: se ve al empezar el cuadro
     public static string Tiempo(long ciclos)            // Lo que tardan en la placa, con su reloj de 54 MHz
     {
@@ -250,7 +250,7 @@ class Maquina
     public void Componer(int[] pixeles, out int ancho, out int alto)
     {
         // La simulación sigue en otro hilo: cada valor se lee una vez, para que no cambie a la mitad
-        int escala = Escala, x0 = X0, y0 = Y0, w = Modo == 1 ? 1280 : 1920, h = Modo == 1 ? 720 : 1080;
+        int escala = Escala, x0 = X0, y0 = Y0, w = (Modo & 1) != 0 ? 1280 : 1920, h = (Modo & 1) != 0 ? 720 : 1080;
         ancho = w; alto = h;
         byte[] img = Imagen[Pagina] ?? Sobras;
         var columna = new int[w];
@@ -336,7 +336,7 @@ class Maquina
         if (--hastaCuadro == 0)
         {
             if (Pagina != pedida || Modo != modoPedido) { Pagina = pedida; Modo = modoPedido; PantallaCambios++; }
-            hastaCuadro = Modo == 1 ? CUADRO_720 : CUADRO;
+            hastaCuadro = (Modo & 1) != 0 ? CUADRO_720 : CUADRO;
         }
         Ciclos++;
     }
@@ -706,7 +706,7 @@ class Maquina
                     case 11: if ((dir & 3) == 0) pedida = (int)(dato & 31); break;
                     case 12: if (tam == 2) lock (Pantalla) Formato(dato); break;
                     case 13: if (tam == 2) { X0 = (int)(dato & 0x7FF); Y0 = (int)(dato >> 16 & 0x7FF); PantallaCambios++; } break;
-                    case 14: if (tam == 2) modoPedido = (int)(dato & 1); break;
+                    case 14: if (tam == 2) modoPedido = (int)(dato & 3); break;
                     case 15: if ((dir & 3) == 0) salida = dato & 3; break;                  // Con el byte 0, como en la placa
                 }
                 if ((dir & 0x0FFFFC00) == 0x400 && tam == 2) { Paleta[dir >> 2 & 255] = dato & 0xFFFFFF; PantallaCambios++; }

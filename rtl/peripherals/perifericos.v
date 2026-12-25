@@ -29,6 +29,8 @@ module perifericos (
     input  wire [31:0] pines,
     output wire [31:0] salen,
     output wire [31:0] son_salida,
+    output wire [31:0] muestra,        // La que suena, para HDMI (ver sonido)
+    output wire        cambia,
     input  wire [2:0]  scl,
     input  wire [2:0]  sda,
     output wire [2:0]  baja_scl,
@@ -72,7 +74,7 @@ module perifericos (
     assign espera = a_sonido & llena;
     sonido u_sonido (
         .clk (clk), .rst_n (rst_n), .escribir (a_sonido), .dato (dato), .llena (llena), .libres (libres),
-        .izquierda (izquierda), .derecha (derecha), .irq (irq[2]), .ack (ack[2])
+        .izquierda (izquierda), .derecha (derecha), .muestra (muestra), .cambia (cambia), .irq (irq[2]), .ack (ack[2])
     );
 
     wire [2:0]  modo;

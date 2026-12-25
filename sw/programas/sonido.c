@@ -1,6 +1,7 @@
 // sonido: una caja de música de tres voces, con eco, que toca Noche de paz (F. X. Gruber, 1818). La toca una interrupción,
-// que llena la cola cada vez que va a la mitad; el programa queda libre. Sale por A2 (izquierdo) y A3 (derecho), pines 5 y 6
-// de J9: con una resistencia de 1 k y un condensador de 10 nF a tierra en cada uno, se le puede conectar una bocina con amplificador.
+// que llena la cola cada vez que va a la mitad; el programa queda libre. Se oye en el monitor, por HDMI1, y sale también por A2
+// (izquierdo) y A3 (derecho), pines 5 y 6 de J9: con una resistencia de 1 k y un condensador de 10 nF a tierra en cada uno, se le
+// puede conectar una bocina con amplificador.
 // Termina sola o con q.
 #include "misiri.h"
 
@@ -70,7 +71,7 @@ int main(void) {
     float f = 65.40639f * (4294967296.0f / 48000.0f);
     for (u32 k = 0; k < 12; k++, f *= 1.0594631f) tonos[k] = (u32)f;
 
-    imprimir("Noche de paz, a 48,000 muestras por segundo, por A2 y A3\n");
+    imprimir("Noche de paz, a 48,000 muestras por segundo, por HDMI1 y por A2 y A3\n");
     GPIO_FUNCION = 0xC;
     escribir_csr(mtvec, (u32)atender);
     escribir_csr(mie, 1 << 20);
