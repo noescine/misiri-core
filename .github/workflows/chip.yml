@@ -12,20 +12,19 @@ concurrency:
   cancel-in-progress: true
 jobs:
   gds:
-    if: false
     runs-on: ubuntu-24.04
     timeout-minutes: 350
     strategy:
       fail-fast: false
       matrix:
         include:
-          - {nombre: p0, periodo: 40, opciones: '--to OpenROAD.GlobalRouting'}
-          - {nombre: p1, periodo: 40, opciones: '-c PL_TIMING_DRIVEN=true --to OpenROAD.GlobalRouting'}
-          - {nombre: p2, periodo: 40, opciones: '-c PL_TIMING_DRIVEN=true -c PL_TARGET_DENSITY_PCT=45 --to OpenROAD.GlobalRouting'}
-          - {nombre: g1, periodo: 50, opciones: '-c PL_TIMING_DRIVEN=true'}
+          - {nombre: e0, opciones: ''}
+          - {nombre: e1, opciones: '-c PL_TIMING_DRIVEN=true'}
+          - {nombre: e2, opciones: '-c PL_TIMING_DRIVEN=true -c PL_TARGET_DENSITY_PCT=70'}
+          - {nombre: e3, opciones: '-c PL_TARGET_DENSITY_PCT=70'}
+    env:
+      LL: nix develop ./plantilla --command librelane chip/config.yaml --pdk ihp-sg13g2 --manual-pdk --run-tag chip --hide-progress-bar --condensed ${{ matrix.opciones }}
     steps:
-      - uses: AdityaGarg8/remove-unwanted-software@v5
-        with: {remove-dotnet: "true", remove-android: "true", remove-haskell: "true", remove-codeql: "true", remove-docker-images: "true"}
       - uses: actions/checkout@v4
       - uses: DeterminateSystems/nix-installer-action@main
         with:
@@ -38,61 +37,30 @@ jobs:
           git clone -q https://github.com/IHP-GmbH/ihp-sg13-librelane-template plantilla
           git -C plantilla checkout -q a7c0d22970787d7a250992b6cd4cee65a8ad356a
           nix develop ./plantilla --command ciel enable e73adb4045731ddec21634146d536380057f6a26 --pdk-root $PWD/pdk --pdk-family ihp-sg13
+          echo "PDK_ROOT=$PWD/pdk" >> $GITHUB_ENV
+          sed -i '/OpenROAD.STAMidPNR/d' chip/config.yaml
+          echo 'STA_EXTRA_CORNER_TCL_FILE: dir::varias.tcl' >> chip/config.yaml
+          echo 'if { [llength [sta::scenes]] > 1 } { proc report_power {} {} }' > chip/varias.tcl
+          cat > guarda.sh <<'EOS'
+          cd chip/runs/chip; tail -5 flow.log; ls
+          find . -type f \( -name '*.log' -o -name '*.rpt' -o -name '*.json' -o -name 'COMMANDS' -o -name '_env.tcl' \) -size -80M -print0 | tar czf /tmp/$1.tgz --null -T -
+          ls -la /tmp/$1.tgz
+          EOS
       - name: Síntesis
-        run: |
-          sed -i 's/-period 40 /-period ${{ matrix.periodo }} /' chip/chip.sdc
-          PDK_ROOT=$PWD/pdk nix develop ./plantilla --command yosys -q -c chip/sintesis.tcl
-      - name: LibreLane
-        run: nix develop ./plantilla --command librelane chip/config.yaml --skip Yosys.Synthesis -e nl=chip/red.v --pdk ihp-sg13g2 --pdk-root $PWD/pdk --manual-pdk --run-tag chip --hide-progress-bar --condensed ${{ matrix.opciones }}
-      - name: Lo que quedó
-        if: always()
-        run: |
-          cd chip/runs/chip && df -h . | tail -1
-          find . -type f \( -name '*.log' -o -name '*.rpt' -o -name '*.json' -o -name 'COMMANDS' \) -size -20M -print0 | tar czf /tmp/reportes.tgz --null -T -
-          python3 - <<'FIN'
-          import json, glob, os, tarfile
-          e = sorted(glob.glob('*/state_out.json'), key=lambda p: int(p.split('-')[0]))[-1]; print(e)
-          def rutas(v):
-              if isinstance(v, str): yield v
-              elif isinstance(v, dict): yield from (r for x in v.values() for r in rutas(x))
-              elif isinstance(v, list): yield from (r for x in v for r in rutas(x))
-          with tarfile.open('/tmp/estado.tgz', 'w:gz', compresslevel=3) as t:
-              t.add(e)
-              for k, v in json.load(open(e)).items():
-                  if k != 'metrics':
-                      for r in rutas(v): t.add(os.path.relpath(os.path.join(os.environ['GITHUB_WORKSPACE'], r)))
-          FIN
-          ls -la /tmp/*.tgz
-      - uses: actions/upload-artifact@v4
-        if: always()
-        with: {name: 'reportes-${{ matrix.nombre }}', path: /tmp/reportes.tgz, compression-level: 0}
-      - uses: actions/upload-artifact@v4
-        if: always()
-        with: {name: 'estado-${{ matrix.nombre }}', path: /tmp/estado.tgz, compression-level: 0}
-  programas:
-    runs-on: ubuntu-24.04
-    timeout-minutes: 120
-    steps:
-      - uses: AdityaGarg8/remove-unwanted-software@v5
-        with: {remove-dotnet: "true", remove-android: "true", remove-haskell: "true", remove-codeql: "true", remove-docker-images: "true"}
-      - uses: actions/checkout@v4
-      - uses: DeterminateSystems/nix-installer-action@main
-        with:
-          determinate: false
-          extra-conf: |
-            extra-substituters = https://nix-cache.fossi-foundation.org
-            extra-trusted-public-keys = nix-cache.fossi-foundation.org:3+K59iFwXqKsL7BNu6Guy0v+uTlwsxYQxjspXzqLYQs=
-      - name: Herramientas y proceso
-        run: |
-          git clone -q https://github.com/IHP-GmbH/ihp-sg13-librelane-template plantilla
-          git -C plantilla checkout -q a7c0d22970787d7a250992b6cd4cee65a8ad356a
-          nix develop ./plantilla --command ciel enable e73adb4045731ddec21634146d536380057f6a26 --pdk-root $PWD/pdk --pdk-family ihp-sg13
-      - name: Síntesis
-        run: PDK_ROOT=$PWD/pdk nix develop ./plantilla --command yosys -q -c chip/sintesis.tcl
-      - name: Los programas
-        run: |
-          nix develop ./plantilla --command bash -c 'which verilator yosys g++ make; verilator --version'
-          PDK_ROOT=$PWD/pdk nix develop ./plantilla --command bash chip/simular.sh chip/red.v
-      - uses: actions/upload-artifact@v4
-        if: always()
-        with: {name: programas, path: 'build/chip/*.txt'}
+        run: nix develop ./plantilla --command yosys -q -c chip/sintesis.tcl
+      - name: Colocar
+        run: $LL --pdk-root $PDK_ROOT --skip Yosys.Synthesis -e nl=chip/red.v --to OpenROAD.STAMidPNR
+      - {name: Guarda A, if: always(), run: bash guarda.sh A}
+      - {uses: actions/upload-artifact@v4, if: always(), with: {name: 'A-${{ matrix.nombre }}', path: /tmp/A.tgz, compression-level: 0}}
+      - name: Reloj
+        run: $LL --pdk-root $PDK_ROOT --from OpenROAD.RepairDesignPostGPL --to OpenROAD.STAMidPNR-1
+      - {name: Guarda B, if: always(), run: 'bash guarda.sh B; cd chip/runs/chip; O=$(ls -d *-openroad-cts | tail -1); tar czf /tmp/O.tgz $O/*.odb $O/*.sdc $O/*.def; ls -la /tmp'}
+      - {uses: actions/upload-artifact@v4, if: always(), with: {name: 'B-${{ matrix.nombre }}', path: "/tmp/B.tgz\n/tmp/O.tgz", compression-level: 0}}
+      - name: Ajuste
+        run: $LL --pdk-root $PDK_ROOT --from OpenROAD.ResizerTimingPostCTS --to OpenROAD.STAMidPNR-2
+      - {name: Guarda C, if: always(), run: bash guarda.sh C}
+      - {uses: actions/upload-artifact@v4, if: always(), with: {name: 'C-${{ matrix.nombre }}', path: /tmp/C.tgz, compression-level: 0}}
+      - name: Ruteo global
+        run: $LL --pdk-root $PDK_ROOT --from OpenROAD.GlobalRouting --to OpenROAD.GlobalRouting
+      - {name: Guarda D, if: always(), run: bash guarda.sh D}
+      - {uses: actions/upload-artifact@v4, if: always(), with: {name: 'D-${{ matrix.nombre }}', path: /tmp/D.tgz, compression-level: 0}}
