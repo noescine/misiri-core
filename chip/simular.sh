@@ -38,5 +38,6 @@ echo "== Las compuertas y el RTL hacen lo mismo"
 for p in "mandelbrot 40000" "cuadro 1400000"; do          # cuadro espera dos cuadros antes de dibujar
     echo "$p 0" > "$d/huellas.txt"
     correr red "${p% *}" +saif="$d/${p% *}.saif" +verilator+rand+reset+2
-    ls -l "$d/${p% *}.saif"
+    # Verilator pone como duración todo lo simulado, y lo medido son 10,000 ciclos de 40 ns
+    sed -i 's/(DURATION [0-9]*)/(DURATION 400000000)/' "$d/${p% *}.saif"
 done
