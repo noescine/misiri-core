@@ -1066,7 +1066,7 @@ static bool dice(const char *s) {
     return !*s && (u32)((*l | 32) - 'a') > 25;
 }
 static void ayuda(void) {                                              // Los renglones, de menos de 116 letras
-    texto("  NUCLEO    54 MHz. Interpreta tu C; el ensamblador lo corre de verdad y cuenta sus ciclos. Prueba: mul a2, a0, a0\n"
+    texto("  NUCLEO    60 MHz. Interpreta tu C; el ensamblador lo corre de verdad y cuenta sus ciclos. Prueba: mul a2, a0, a0\n"
           "  MONITOR   HDMI1. La GPU pinto el letrero en la DDR3 y el texto va encima.\n"
           "            Prueba: gpu_llenar(GPU_LUGAR(0, 380, 150), 90, 90, 6);\n"
           "  DISPLAY   Los 7 segmentos dicen que memoria flash hay en J10; FFFFFF: ninguna. Prueba: DISPLAY = bcd(1234);\n"
@@ -1154,7 +1154,7 @@ int main(void) {
     escribir_csr(mtvec, atender);
     escribir_csr(mie, 1 << 16);
     poner_csr(mstatus, 8);
-    TIMER_PERIODO = 5000;                                              // La UART trae a lo más 9 bytes en ese tiempo
+    TIMER_PERIODO = 5000;                                              // La UART trae a lo más 8 bytes en ese tiempo
     pantalla_formato(116, 25, 1, 0);
     pantalla_lugar(32, 256);
     titulo();

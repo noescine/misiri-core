@@ -10,7 +10,8 @@
 //   0x0000_0000   imem: programa y constantes; desde el bus de datos, solo lectura
 //   0x1000_0000   dmem: datos
 //   0x2000_0000   bus externo, hasta 0x2FFF_FFFF
-//   0x3000_0000   flash: programa y constantes, solo lectura; 16 MiB
+//   0x3000_0000   flash: programa y constantes, solo lectura; 16 MiB. Ejecutar desde aquí cambia la
+//                 última palabra de imem
 //   0x4000_0000   periodo del temporizador        0x4000_0004   su cuenta, solo lectura
 //   0x4000_0008   byte del SPI                    0x4000_000C   bit 0: seleccionar la flash
 //
@@ -78,13 +79,12 @@ module memory_controller #(
     localparam DW = $clog2(DMEM_WORDS);
 
     // ---- Lado de instrucciones
-    // Una instrucción de la flash se guarda en i_word, porque ella misma puede leer la flash.
-    // i_new deja un ciclo sin petición, para que una lectura a medias se abandone
+    // Una instrucción de la flash se guarda en la última palabra de imem, y de ahí la toma el núcleo: así
+    // las de imem no pasan por ningún selector. i_new deja un ciclo sin petición, para que una lectura a medias se abandone
     reg         i_flash, i_new, i_have;
     reg  [23:2] i_flash_addr;
-    reg  [31:0] i_word;
-    wire [31:0] imem_instr;
-    wire        i_wait = i_flash & ~i_have & ~i_new;
+    wire        i_wait  = i_flash & ~i_have & ~i_new;
+    wire        i_llega = i_wait & flash_ready & ~i_req;
 
     always @(posedge clk) begin
         if (!rst_n) begin
@@ -97,20 +97,16 @@ module memory_controller #(
             i_have  <= 1'b0;
         end else begin
             i_new   <= 1'b0;
-            if (i_wait & flash_ready) i_have <= 1'b1;
+            if (i_llega) i_have <= 1'b1;
         end
     end
     always @(posedge clk) begin
         if (i_req) begin
             i_flash_addr <= i_addr[23:2];
             i_err        <= |i_addr[31:IW+2] & (i_addr[31:24] != 8'h30);
-        end else if (i_wait & flash_ready) begin
-            i_word       <= flash_rdata;
-            i_err        <= flash_err;
-        end
+        end else if (i_llega) i_err <= flash_err;
     end
 
-    assign i_rdata = i_flash ? i_word : imem_instr;
     assign i_ready = ~i_flash | i_have;
 
     // ---- Lado de datos
@@ -126,10 +122,13 @@ module memory_controller #(
     assign d_err = d_req & ~((in_imem & reading) | in_dmem | in_ext |
                              (in_flash & reading & ~flash_err) |
                              (in_regs & (reading | (writing & (d_addr[3:2] != 2'd1)))));
-    assign d_ready = in_ext ? x_ready : in_spi ? ~spi_busy : ~(in_flash & reading) | flash_ready;
+    // Si una interrupción cortó la instrucción que venía de la flash, spi_flash tarda un ciclo en soltarla:
+    // lo que entregue en ese ciclo no es el dato que pide la primera instrucción del manejador
+    wire ajena    = i_new & spi_busy & ~spi_selected;
+    assign d_ready = in_ext ? x_ready : in_spi ? ~spi_busy : ~(in_flash & reading) | (flash_ready & ~ajena);
 
     // ---- Flash. La instrucción en espera va primero; mientras, no hay accesos de datos
-    assign flash_req  = i_wait | (d_req & in_flash & reading);
+    assign flash_req  = i_wait | (d_req & in_flash & reading & ~ajena);
     assign flash_addr = i_wait ? i_flash_addr : d_addr[23:2];
 
     // ---- Registros
@@ -146,16 +145,19 @@ module memory_controller #(
     endcase
 
     wire [31:0] imem_data, dmem_data;
-    assign d_rdata = in_dmem ? dmem_data : in_ext ? x_rdata : in_flash ? flash_rdata : in_regs ? reg_data : imem_data;
+    // Lo de las dos memorias llega a medio ciclo: solo le falta un paso, y keep evita que la síntesis
+    // lo mezcle con lo demás
+    (* keep = "true" *) wire [31:0] others = in_ext ? x_rdata : (in_flash ? flash_rdata : reg_data) & {32{in_flash | in_regs}};
+    assign d_rdata = (dmem_data & {32{in_dmem}}) | (imem_data & {32{in_imem}}) | others;
 
     imem #(.WORDS(IMEM_WORDS), .FILE(IMEM_FILE)) u_imem (
         .clk     (clk),
-        .w_en    (carga_we),
-        .w_index (carga_indice),
-        .w_data  (carga_dato),
+        .w_en    (carga_we | (i_llega & ~flash_err)),
+        .w_index (carga_indice | {IW{i_flash}}),
+        .w_data  (i_flash ? flash_rdata : carga_dato),
         .i_en    (i_req),
         .i_index (i_addr[IW+1:2]),
-        .i_rdata (imem_instr),
+        .i_rdata (i_rdata),
         .d_en    (d_req),
         .d_index (d_addr[IW+1:2]),
         .d_rdata (imem_data)

@@ -5,7 +5,7 @@
 // anterior se pierde y que apagarlo lo deja como al empezar.
 module tb_red;
     logic clk = 0, ui_clk = 0, rxc = 0, rst_n = 0, pedir = 0, dana = 0;
-    always #9.259 clk = ~clk;
+    always #8.333 clk = ~clk;
     always #5 ui_clk = ~ui_clk;
     logic [1:0]  indice = 0;
     logic [3:0]  bytes = 0, rxd = 0;

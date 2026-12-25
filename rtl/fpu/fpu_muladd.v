@@ -18,10 +18,12 @@ module fpu_muladd (
     input  wire        neg_prod,       // Cambiar el signo del producto
     input  wire        neg_c,          // Cambiar el signo de c
 
-    output wire        sign,
+    output wire        sign,           // El del producto; si el resultado es mag_c, es el contrario
     output wire        cancel,         // Los signos son opuestos: un 0 exacto depende del redondeo
     output wire [9:0]  exp,            // Exponente que corresponde al bit 76
-    output wire [76:0] mag,
+    output wire [76:0] mag,            // a x b + c, o lo que le sobra a a x b si se restan
+    output wire [76:0] mag_c,          // Lo que le sobra a c
+    output wire        borrow,         // Se restan y c es mayor: el resultado es mag_c
     output wire        sticky,
     output wire        is_nan,
     output wire        is_inf,
@@ -53,14 +55,14 @@ module fpu_muladd (
     wire [76:0]  c_box  = c_wide[100:24];
     assign sticky = |c_wide[23:0];
 
-    // ---- Producto y suma. Al restar se calculan p - c y c - p a la vez y se usa la positiva.
+    // ---- Producto y suma. Al restar se calculan p - c y c - p a la vez: la positiva es la buena.
     //      sticky entra como un bit más abajo: lo que falta de c también se resta
     wire [47:0] product = ma * mb;
     wire [76:0] p_box   = {26'd0, product, 3'd0};
     wire [78:0] p_c = {1'b0, p_box, 1'b0} + ({1'b0, c_box, sticky} ^ {79{cancel}}) + {78'd0, cancel};
-    wire [76:0] c_p = c_box - p_box;
-    wire        c_bigger = cancel & p_c[78];
-    assign mag  = c_bigger ? c_p : p_c[77:1];
+    assign mag    = p_c[77:1];
+    assign mag_c  = c_box - p_box;
+    assign borrow = p_c[78];
 
     // ---- Casos especiales
     wire inf_x_0 = (ia & zb) | (za & ib);
@@ -68,5 +70,5 @@ module fpu_muladd (
     assign nv     = xa | xb | xc | inf_x_0 | (p_inf & ic & cancel);
     assign is_nan = nv | na | nb | nc;
     assign is_inf = p_inf | ic;
-    assign sign   = is_inf ? (p_inf ? sp : sc) : c_bigger ? sc : sp;
+    assign sign   = (is_inf & ~p_inf) ? sc : sp;
 endmodule

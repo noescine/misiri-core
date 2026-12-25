@@ -6,14 +6,14 @@
 // - Pines: salen por mitades o por byte, empiezan todos de entrada y lo que se lee pasa por dos registros.
 // - PWM: contra una cuenta hecha aparte, ciclo por ciclo, con valores al azar; de 0 a 100 % sin picos, y un
 //   ancho nuevo empieza con el periodo: ningún pulso sale a medias.
-// - Sonido: una muestra cada 1,125 ciclos (48 kHz a 54 MHz), en orden y sin perder ninguna; con la cola
+// - Sonido: una muestra cada 1,250 ciclos (48 kHz a 60 MHz), en orden y sin perder ninguna; con la cola
 //   llena el núcleo espera; avisa a la mitad, y nunca si no se usa; y cada salida está en 1 la parte del tiempo que dice la muestra.
-//   Hacia HDMI va cada una, una sola vez, y cambia se voltea justo cada 1,125 ciclos, también con el reset, que las deja en 0.
+//   Hacia HDMI va cada una, una sola vez, y cambia se voltea justo cada 1,250 ciclos, también con el reset, que las deja en 0.
 // - I2C: lee y escribe una EEPROM y un LM75 (i2c.svh, que revisa los tiempos) a 100 y a 400 kHz, espera al que
 //   estira el reloj, dice si nadie contestó, y se recupera de un reset a media lectura.
 // -----------------------------------------------------------------------------
 module tb_perifericos;
-    localparam DESFASE = 1125;                // Lo que dura el reset: así la cola y HDMI toman su muestra en el mismo ciclo
+    localparam DESFASE = 1250;                // Lo que dura el reset: así la cola y HDMI toman su muestra en el mismo ciclo
     reg         clk = 0, rst_n = 0, pedir = 0;
     reg  [3:0]  indice = 0, bytes = 0;
     reg  [31:0] dato = 0, afuera = 0;
@@ -25,7 +25,7 @@ module tb_perifericos;
     wire        cambia;
     tri1 [2:0]  scl, sda;
     int         malos = 0;
-    always #9.2593 clk = ~clk;                // 54 MHz
+    always #8.3333 clk = ~clk;                // 60 MHz
 
     // Los pines como en la placa: lo que no sale lo pone `afuera`
     assign pines = son_salida & salen | ~son_salida & afuera;
@@ -121,13 +121,13 @@ module tb_perifericos;
         automatic bit toca = dut.u_sonido.toca;
         #1 quieta++;
         if (cambia !== antes) begin
-            revisar(quieta == 1125, $sformatf("cambia se volteó a los %0d ciclos", quieta));
+            revisar(quieta == 1250, $sformatf("cambia se volteó a los %0d ciclos", quieta));
             quieta = 0; antes = cambia;
             revisar(a_hdmi.size() > 0 || !seguido, "HDMI repitió una muestra");
             if (a_hdmi.size() > 0) begin revisar(muestra === a_hdmi[0], $sformatf("a HDMI llegó %h y no %h", muestra, a_hdmi[0])); void'(a_hdmi.pop_front()); end
             seguido = rst_n;
         end
-        revisar(quieta < 1125, "cambia dejó de voltearse");
+        revisar(quieta < 1250, "cambia dejó de voltearse");
         if (!rst_n) begin a_hdmi.delete(); seguido = 0; end
         else if (toca) a_hdmi.push_back(dut.u_sonido.actual);
         revisar(a_hdmi.size() < 2, "HDMI se saltó una muestra");
@@ -218,13 +218,13 @@ module tb_perifericos;
         revisar(irq[2] === 0, "ack no bajó el aviso del sonido");
         antes = ciclo;
         for (int k = 0; k < 40; k++) tocar($urandom());      // La cola llena marca el paso
-        revisar(ciclo - antes > 37 * 1125 && ciclo - antes < 41 * 1125, $sformatf("40 muestras con la cola llena: %0d ciclos", ciclo - antes));
+        revisar(ciclo - antes > 37 * 1250 && ciclo - antes < 41 * 1250, $sformatf("40 muestras con la cola llena: %0d ciclos", ciclo - antes));
         revisar(irq[2] === 0, "avisó con la cola llena");
         antes = tocadas; cuantas = ultima;
         while (irq[2] !== 1 && tocadas < antes + 300) @(negedge clk);
         leer(SONIDO, v);
         revisar(v == 128, $sformatf("avisó con %0d lugares y no con 128", v));
-        revisar(ultima - cuantas == (tocadas - antes) * 1125, $sformatf("%0d muestras en %0d ciclos", tocadas - antes, ultima - cuantas));
+        revisar(ultima - cuantas == (tocadas - antes) * 1250, $sformatf("%0d muestras en %0d ciclos", tocadas - antes, ultima - cuantas));
         while (mandadas.size() > 0) @(negedge clk);
         // La parte del tiempo que cada salida está en 1: cuatro ciclos por paso, sin redondeo que se acumule
         begin

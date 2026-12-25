@@ -11,7 +11,7 @@
 // - Un inicio que no dura medio bit, o un byte sin bit de parada, se descartan.
 // -----------------------------------------------------------------------------
 module uart #(
-    parameter CICLOS_BIT = 59                // 54 MHz / 921600 baudios: 915,254, el 0.7 % abajo
+    parameter CICLOS_BIT = 65                // 60 MHz / 921600 baudios: 923,077, el 0.2 % arriba
 )(
     input  wire       clk,
     input  wire       rst_n,

@@ -1,4 +1,4 @@
-// VUELO: pasear en avioneta sobre un mapa de alturas, a 1280x720 y 60 cuadros por segundo. Para MISIRI (54 MHz y GPU).
+// VUELO: pasear en avioneta sobre un mapa de alturas, a 1280x720 y 60 cuadros por segundo. Para MISIRI (60 MHz y GPU).
 //
 // Flechas o WASD: girar, subir y bajar     Q / Z: mas y menos motor     C: camara     M: mapa
 // N: otro paisaje     I: invertir subir y bajar     P: piloto automatico (asi empieza; cualquier tecla de vuelo te da el control)
@@ -290,13 +290,12 @@ static u32 cargada[2], turno, cuadros_;
 
 // ---- La lista de ordenes. En la cola de la GPU caben 3 triangulos: si el nucleo se los diera directo, esperaria mas de medio
 // cuadro. Aqui caben mas de 100, y el temporizador se los pasa de a pocos; cuando se llena, el nucleo hace texturas
-#define CUADRO 900379                                      // Ciclos de 1/60 s
 static u32 pedida, por_verse, vista_en, empezo, acabo; static volatile u32 hechos, tardes, tarda;      // tarda: lo que le tomo a la GPU el ultimo cuadro
 __attribute__((interrupt("machine"), aligned(4))) static void pasar(void) {
     volatile u32 *const g = (volatile u32 *)0x20001000;
     if (!(leer_csr(mcause) >> 31)) fin(leer_csr(mepc));
     if (por_verse && GRAFICO_PAGINA == pedida) {            // Ya se ve: si paso mas de un cuadro desde la anterior, el vuelo debe esos pasos
-        u32 t = leer_csr(mcycle), k = (t - vista_en + CUADRO / 2) / CUADRO;
+        u32 t = leer_csr(mcycle), k = (t - vista_en + CUADRO_720 / 2) / CUADRO_720;
         por_verse = 0; vista_en = t; if (k > 1) tardes += k - 1;
     }
     for (u32 s = sale; s != entra; sale = s) {

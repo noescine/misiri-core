@@ -10,7 +10,7 @@
 // alrededor, nada va a cambiar: esas palabras ni se calculan ni se dibujan.
 #include "misiri.h"
 
-enum { ANCHO = 640, ALTO = 352, PALABRAS = ANCHO / 32, CUADRO = 900379, PRUEBA = 300 };    // CUADRO: ciclos de 1/60 s
+enum { ANCHO = 640, ALTO = 352, PALABRAS = ANCHO / 32, PRUEBA = 300 };
 
 static u32 vive[ALTO][PALABRAS], edad[ALTO][PALABRAS][3];   // Si vive, y tres bits de edad: de la célula o de su rastro; 0, nunca hubo
 static u32 activas[ALTO];                               // Un bit por palabra que cambió en la última generación
@@ -126,6 +126,6 @@ int main(void) {
             decir("N al azar, 1 a 4 dibujos, espacio pausa, C continuar, Q terminar      ");
         }
         if (quieta && generacion - quieta > 600) { empezar(0, 0, 0); quieta = 0; }       // Diez segundos quieta: otra
-        sigue += CUADRO; if ((s32)(leer_csr(mcycle) - sigue) > 0) sigue = leer_csr(mcycle); else while ((s32)(leer_csr(mcycle) - sigue) < 0) {}
+        sigue += CUADRO_720; if ((s32)(leer_csr(mcycle) - sigue) > 0) sigue = leer_csr(mcycle); else while ((s32)(leer_csr(mcycle) - sigue) < 0) {}
     }
 }

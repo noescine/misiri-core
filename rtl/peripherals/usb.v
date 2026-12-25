@@ -12,13 +12,13 @@
 //   `dato_rx`, `leido`) y `llego` dura un ciclo con él en `ultimo`. Con la cola llena, los demás
 //   esperan en el chip, que detiene a la PC; si en ESPERA ciclos nadie lee, se descartan hasta que
 //   haya lugar: así el cargador ve su marca aunque el programa no lea lo que le llega.
-// - Tiempos: RD# y WR# bajan 3 ciclos (55 ns); el dato a escribir está en el bus un ciclo antes y
+// - Tiempos: RD# y WR# bajan 3 ciclos (50 ns); el dato a escribir está en el bus un ciclo antes y
 //   uno después de WR#, y el bus solo se maneja para escribir. RXF# y TXE# pasan por dos registros,
 //   y después de cada RD# o WR# se esperan los ciclos para que esos registros ya vean lo que el
-//   chip contestó a él. Un byte cada 9 o 10 ciclos: unos 5.4 MB/s.
+//   chip contestó a él. Un byte cada 9 o 10 ciclos: unos 6 MB/s.
 // -----------------------------------------------------------------------------
 module usb #(
-    parameter ESPERA = 524288                // 9.7 ms con el chip, o la cola, llenos antes de empezar a descartar
+    parameter ESPERA = 524288                // 8.7 ms con el chip, o la cola, llenos antes de empezar a descartar
 )(
     input  wire       clk,
     input  wire       rst_n,

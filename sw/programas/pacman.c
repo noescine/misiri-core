@@ -1,4 +1,4 @@
-// pacman: el laberinto de MISIRI a 1280x720 y 60 cuadros por segundo, con 4 fantasmas y piloto automatico. Para MISIRI (54 MHz y GPU)
+// pacman: el laberinto de MISIRI a 1280x720 y 60 cuadros por segundo, con 4 fantasmas y piloto automatico. Para MISIRI (60 MHz y GPU)
 // WASD o flechas: jugar     P: piloto automatico (asi empieza)     R: reiniciar
 //
 // El laberinto se calcula una vez, con su luz de neon, y se guarda en la DDR3. En cada cuadro solo se borra y se vuelve a pintar lo que

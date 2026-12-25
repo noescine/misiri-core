@@ -12,7 +12,8 @@ typedef int                s32;
 typedef long long          s64;
 
 // ---- El reloj del núcleo en la placa: ciclos por segundo
-#define FRECUENCIA 54000000
+#define FRECUENCIA 60000000
+#define CUADRO_720 ((u32)(FRECUENCIA * 1237500ull / 74218750))   // Ciclos de un cuadro de 1280x720: 1/60 s
 
 // ---- Aparatos del bus externo. Los cuatro primeros los simula tb/tb_programas.sv
 #define CONSOLA (*(volatile u32 *)0x20000000)   // Escribir: imprime un carácter (en la placa, por la UART y en HDMI1)
@@ -118,7 +119,7 @@ void gpu_esperar(void);                               // Hasta que no quede nada
 #define T2_CUENTA    (*(volatile u32 *)0x2000006C)
 void pwm(u32 cual, u32 frecuencia, u32 milesimas);     // El 1 en A0 o el 2 en A1, a esa frecuencia (Hz), en 1 esas milésimas del tiempo
 
-// ---- Sonido, en la placa: 48,000 muestras por segundo (una cada 1,125 ciclos), de dos canales, por HDMI1; con GPIO_FUNCION, también en A2 y A3
+// ---- Sonido, en la placa: 48,000 muestras por segundo (una cada 1,250 ciclos), de dos canales, por HDMI1; con GPIO_FUNCION, también en A2 y A3
 #define SONIDO (*(volatile u32 *)0x20000070)          // Escribir mete una muestra a la cola de 256; llena, el núcleo espera. Leído, cuántas caben. Interrupción 4 con 128 o menos, desde que se escribe la primera
 #define SONIDO_MUESTRA(izq, der) ((u32)(u16)(izq) | (u32)(der) << 16) // De -32768 a 32767 cada una
 
@@ -160,6 +161,7 @@ void imprimir_direccion(u32 direccion);               // 192.168.1.50
 #define FLASH         ((const volatile u32 *)0x30000000)   // Se lee como cualquier memoria
 #define FLASH_LIBRE   0x20000                           // Antes de aquí, el programa guardado (128 KiB)
 #define FLASH_PROTEGIDA 0xF1A5                        // Resultado si se borra o graba antes de FLASH_LIBRE
+extern u32 flash_libre;                               // Vale FLASH_LIBRE. Solo grabador.c, que guarda ese programa, la baja
 #define SPI_BYTE      (*(volatile u32 *)0x40000008)   // Escribir manda un byte; leer da el que llegó
 #define SPI_SELECCION (*(volatile u32 *)0x4000000C)   // 1: hablar con el chip byte por byte
 u32  flash_identificar(void);                         // EF4017: W25Q64; EF4018: W25Q128; FFFFFF: no hay
@@ -189,7 +191,7 @@ char leer_car(void);                                  // Espera a que llegue un 
 void imprimir(const char *texto);
 void imprimir_num(u32 n);
 void imprimir_hex(u32 n);
-void imprimir_tiempo(u32 ciclos);                     // Lo que tardan en la placa: 879006 da "16.27 ms"
+void imprimir_tiempo(u32 ciclos);                     // Lo que tardan en la placa: 879006 da "14.65 ms"
 u32  bcd(u32 n);                                      // n en decimal para DISPLAY: 1234 da 0x1234; seis cifras
 
 #endif

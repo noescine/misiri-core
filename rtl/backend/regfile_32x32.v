@@ -19,11 +19,12 @@ module regfile_32x32 (
     input  wire [31:0] rd_data
 );
     reg [31:0] regs [0:31];
+    initial regs[0] = 32'd0;           // Nadie lo escribe: x0 vale 0 sin una compuerta en cada lectura
 
     always @(posedge clk)
-        if (write_en) regs[rd] <= rd_data;
+        if (write_en & |rd) regs[rd] <= rd_data;
 
-    assign rs1_data = (rs1 == 5'd0) ? 32'd0 : regs[rs1];
-    assign rs2_data = (rs2 == 5'd0) ? 32'd0 : regs[rs2];
-    assign rs3_data = (rs3 == 5'd0) ? 32'd0 : regs[rs3];
+    assign rs1_data = regs[rs1];
+    assign rs2_data = regs[rs2];
+    assign rs3_data = regs[rs3];
 endmodule

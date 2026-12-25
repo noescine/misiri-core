@@ -135,9 +135,9 @@ module pantalla (
             end else if (letra_nueva) begin
                 arriba <= a_letra;
                 fila   <= f_letra;
-                if (pendiente) begin
-                    col       <= 8'd1;
-                    pendiente <= 1'b0;
+                if (pendiente) begin               // Con una sola columna, la 0 vuelve a ser la última
+                    col       <= {7'd0, columnas != 8'd1};
+                    pendiente <= columnas == 8'd1;
                     if (abajo) begin               // Subió: se borra el resto del renglón nuevo
                         borra  <= de_arriba + 14'd1;
                         quedan <= columnas - 8'd1;

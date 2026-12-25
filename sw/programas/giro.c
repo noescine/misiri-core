@@ -26,7 +26,7 @@ static void presentar(void) {                                    // Lo que hay e
 static u32 milisegundos(void) {                                  // Desde que arrancó; se llama seguido
     static u32 ms, resto, antes;
     u32 ahora = leer_csr(mcycle);
-    resto += ahora - antes; antes = ahora;                       // mcycle da la vuelta cada 79 s; la resta, no
+    resto += ahora - antes; antes = ahora;                       // mcycle da la vuelta cada 71 s; la resta, no
     ms += resto / (FRECUENCIA / 1000); resto %= FRECUENCIA / 1000;
     return ms;
 }

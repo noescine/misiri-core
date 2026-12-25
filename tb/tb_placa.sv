@@ -16,13 +16,13 @@
 // mientras la MIG no acepta nada: la cola se llena, el núcleo espera y, cuando la MIG vuelve, todo
 // llega a su lugar. Otro le manda una orden a gpu, que dibuja en la DDR3 y avisa con la interrupción
 // 1. Otro usa los pines, un temporizador, el sonido y el I2C (con i2c.svh), y otro manda una trama por la red, que el
-// cable le regresa. El USB 2.0 (con ft232h.svh): con la consola en la UART, el USB repite el aviso; y un programa
+// cable le regresa. Otro lee de vuelta cada registro. El USB 2.0 (con ft232h.svh): con la consola en la UART, el USB repite el aviso; y un programa
 // cargado por el USB pone la consola en el USB: lo que imprime sale solo por ahí, y la UART repite
 // el aviso.
 // -----------------------------------------------------------------------------
 
 module tb_placa;
-    localparam BIT = 59;                      // 921600 baudios a 54 MHz
+    localparam BIT = 65;                      // 921600 baudios a 60 MHz
     reg        clk = 0, rst_n = 1, uart_rx = 1;
     wire       uart_tx;
     string     texto = "";                    // Lo que ha salido por la UART
@@ -45,11 +45,11 @@ module tb_placa;
     always @(red_txc) red_rxc <= #2 red_txc;
     always @(posedge red_txc) {red_rx_dv, red_rxd} <= {red_tx_en, red_txd};
     int        malos = 0;
-    always #9.2593 clk = ~clk;                // 54 MHz
+    always #8.3333 clk = ~clk;                // 60 MHz
     // El video lo prueba tb_hdmi. Aquí el MMCM se queda en reset, y el video también: los
     // modelos del MMCM y de OSERDESE2 hacían la simulación veinte veces más lenta
     initial force dut.u_mmcm.RST = 1'b1;
-    // El MMCM del núcleo también: su reloj de 54 MHz lo da el testbench, estable desde el principio
+    // El MMCM del núcleo también: su reloj de 60 MHz lo da el testbench, estable desde el principio
     initial begin
         force dut.u_reloj.RST = 1'b1;
         force dut.clk = clk;
@@ -248,7 +248,51 @@ module tb_placa;
                          32'h00B30333,            // add   t1, t1, a1
                          32'h0062AA23,            // sw    t1, 0x14(t0)
                          32'h0000006F};           // j     .
+    // Otro, que arma leer_registros: escribe cada registro, lo lee y deja lo que leyó en dmem. Dirección, lo que se
+    // escribe y lo que se debe leer; con un 1 en el bit 0 de la dirección, solo se lee
+    bit [31:0] registros[][3] = '{'{32'h20000010, 32'hFFFFFFFA, 32'h0000000A},     // LEDS
+                                 '{32'h20000014, 32'hD2345678, 32'h12345678},     // DISPLAY: 30 bits
+                                 '{32'h20000028, 32'h00000005, 32'h00000105},     // GRAFICO_ESCALA: la DDR3 está lista
+                                 '{32'h2000002D, 32'h00000000, 32'h00000015},     // GRAFICO_PAGINA: la que se ve
+                                 '{32'h20000030, 32'h00111E64, 32'h00111E64},     // PANTALLA_FORMATO: 30 renglones de 100
+                                 '{32'h20000034, 32'h01230245, 32'h01230245},     // PANTALLA_LUGAR
+                                 '{32'h20000024, 32'h00000507, 32'h00000507},     // PANTALLA_CURSOR
+                                 '{32'h20000021, 32'h00000000, 32'h00000001},     // PANTALLA: borrando, por el formato
+                                 '{32'h20000019, 32'h00000000, 32'h00000001},     // UART_ESTADO: espera a la pantalla
+                                 '{32'h20000038, 32'h00000001, 32'h00000002},     // VIDEO_MODO: el que se ve
+                                 '{32'h2000003C, 32'h00000003, 32'h00000003},     // SALIDA
+                                 '{32'h20000040, 32'h89ABCDEF, 32'h89ABCDEF},     // GPIO_SALIDA
+                                 '{32'h20000071, 32'h00000000, 32'h00000100},     // SONIDO: caben 256
+                                 '{32'h2000007C, 32'h00000005, 32'h00000005},     // I2C_MODO
+                                 '{32'h20000201, 32'h00000000, 32'h00000000},     // Aquí no hay nada
+                                 '{32'h20001001, 32'h00000000, 32'h00004000}};    // GPU_ESTADO: caben 64 y está libre
     bit [31:0] programa[];
+
+    // Con la DDR3 detenida: leer 600 veces la ventana de la imagen da 0, no espera ni ocupa lugar en la cola
+    function automatic void leer_registros();
+        int n = 7;
+        programa = new[8 + 6 * registros.size()];
+        programa[0:6] = '{32'h28000337,           // lui  t1, 0x28000
+                          32'h25800E13,           // li   t3, 600
+                          32'h00032383,           // 1: lw t2, 0(t1)
+                          32'hFFFE0E13,           // addi t3, t3, -1
+                          32'hFE0E1CE3,           // bnez t3, 1b
+                          32'h10000537,           // lui  a0, 0x10000
+                          32'h00752023};          // sw   t2, 0(a0)
+        foreach (registros[k]) begin
+            bit [31:0] d = registros[k][0] & ~32'd1, v = registros[k][1], arriba = v + 32'h800;
+            bit [11:0] a = 4 * (k + 1);
+            programa[n++] = {d[31:12], 12'h2B7};                                     // lui  t0, registro
+            if (!registros[k][0][0]) begin
+                programa[n++] = {arriba[31:12], 12'h337};                            // lui  t1, valor
+                programa[n++] = {v[11:0], 20'h30313};                                // addi t1, t1, valor
+                programa[n++] = {d[11:5], 5'd6, 5'd5, 3'd2, d[4:0], 7'h23};          // sw   t1, registro(t0)
+            end
+            programa[n++] = {d[11:0], 20'h2A303};                                    // lw   t1, registro(t0)
+            programa[n++] = {a[11:5], 5'd6, 5'd10, 3'd2, a[4:0], 7'h23};             // sw   t1, 4(k+1)(a0)
+        end
+        while (n < programa.size()) programa[n++] = 32'h0000006F;                    // j    .
+    endfunction
 
     task automatic mandar_usb(bit [31:0] w);      // Una palabra por el USB, como mandar_palabra
         for (int i = 0; i < 4; i++) ft.de_pc.push_back(w[8 * i +: 8]);
@@ -264,6 +308,16 @@ module tb_placa;
         end
         revisar(hay.len() >= que.len() && hay.substr(hay.len() - que.len(), hay.len() - 1) == que,
                 $sformatf("por el USB salió \"%s\", que no termina en \"%s\"", hay, que));
+    endtask
+
+    task automatic cargar_usb();                  // `programa`, por el USB
+        bit [31:0] suma = 0;
+        ft.a_pc.delete();
+        mandar_usb(32'h3CC35AA5);
+        esperar_usb("STRT\015\n", 2000);
+        mandar_usb(programa.size());
+        foreach (programa[i]) begin mandar_usb(programa[i]); suma += programa[i]; end
+        mandar_usb(suma);
     endtask
 
     task automatic cargar(bit [31:0] suma);
@@ -429,7 +483,7 @@ module tb_placa;
             cargar(0);
             for (int k = 0; k < 80000 && dut.display != 30'h12; k++) begin @(negedge clk); espero += dut.p_espera; end
             revisar(dut.display == 30'h12, $sformatf("la interrupción del temporizador 1: mcause es %h", dut.display));
-            revisar(espero > 42 * 1125 && espero < 44 * 1125, $sformatf("con la cola de sonido llena el núcleo esperó %0d ciclos", espero));
+            revisar(espero > 42 * 1250 && espero < 44 * 1250, $sformatf("con la cola de sonido llena el núcleo esperó %0d ciclos", espero));
             repeat (40) @(negedge clk);
             repeat (100) begin @(negedge clk); arriba += gpio[0]; end
             revisar(arriba == 30, $sformatf("el PWM estuvo arriba %0d ciclos de 100", arriba));
@@ -445,17 +499,27 @@ module tb_placa;
         revisar(dut.display == 30'h20383C && red_rst_n === 1, $sformatf("la red: el display dice %h", dut.display));
         revisar(dut.u_ddr3.faltas == 0, $sformatf("la MIG vio: %s", dut.u_ddr3.falta));
 
+        // Los registros de la placa, leídos por el núcleo. El video está detenido: aquí se dice qué modo y qué imagen se ven
+        force dut.u_ddr3.app_rdy = 1'b0;
+        force dut.modo_activo = 2'd2;
+        force dut.g_mostrada = 5'h15;
+        leer_registros();
+        cargar_usb();
+        esperar_usb("STRT\015\nRDY\015\n", 20000);
+        repeat (4000) @(negedge clk);
+        revisar(dut.u_soc.u_memory_controller.u_dmem.mem[0] === 0, "la ventana de la imagen no se leyó en 0");
+        foreach (registros[k])
+            if (registros[k][0] != 32'h20001001 || dut.CON_GPU != 0)
+                revisar(dut.u_soc.u_memory_controller.u_dmem.mem[k + 1] === registros[k][2],
+                        $sformatf("en %h se leyó %h y no %h", registros[k][0] & ~32'd1, dut.u_soc.u_memory_controller.u_dmem.mem[k + 1], registros[k][2]));
+        release dut.u_ddr3.app_rdy;
+        release dut.modo_activo;
+        release dut.g_mostrada;
+
         // Un programa por el USB: su consola sale por el USB sin que lo pida
         texto = "";
-        ft.a_pc.delete();
-        mandar_usb(32'h3CC35AA5);
-        esperar_usb("STRT\015\n", 2000);
-        begin
-            automatic bit [31:0] suma = 0;
-            mandar_usb(por_usb.size());
-            foreach (por_usb[i]) begin mandar_usb(por_usb[i]); suma += por_usb[i]; end
-            mandar_usb(suma);
-        end
+        programa = por_usb;
+        cargar_usb();
         esperar_usb("STRT\015\nRDY\015\nU", 20000);   // Antes la pantalla se borra: 3,960 ciclos
         revisar(texto == "", $sformatf("la carga por el USB contestó por la UART: \"%s\"", texto));
         esperar_texto("MISIRI: consola por USB\015\n", AVISO + 30 * 10 * BIT);

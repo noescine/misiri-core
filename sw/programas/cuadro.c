@@ -1,5 +1,5 @@
 // cuadro: lo que cuesta un cuadro de un juego: el fondo completo, 150 personajes de 32 x 32 y un letrero de 40 letras.
-// A 60 cuadros por segundo hay 900,379 ciclos para el núcleo y otros tantos para la GPU.
+// A 60 cuadros por segundo hay 1,000,421 ciclos para el núcleo y otros tantos para la GPU.
 #include "misiri.h"
 int main(void) {
     video_modo(1); grafico_ver(0, 1);

@@ -5,7 +5,7 @@ ENTRY(_start)
 
 MEMORY
 {
-    imem (rx) : ORIGIN = 0x00000000, LENGTH = 32K      /* Programa y constantes */
+    imem (rx) : ORIGIN = 0x00000000, LENGTH = 32K - 4  /* Programa y constantes; por la última palabra pasa lo que corre desde la flash */
     dmem (rw) : ORIGIN = 0x10000000, LENGTH = 128K     /* Variables y pila */
 }
 

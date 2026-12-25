@@ -1,4 +1,4 @@
-// voxel: una isla de cubos para recorrer, cavar y construir, a 1280x720 y 60 cuadros por segundo. Para MISIRI (54 MHz y GPU)
+// voxel: una isla de cubos para recorrer, cavar y construir, a 1280x720 y 60 cuadros por segundo. Para MISIRI (60 MHz y GPU)
 //
 // W / S o flechas: caminar     A / D: girar     Q / Z: paso de lado     I / K: mirar arriba y abajo     Espacio: saltar (o subir)
 // F: romper el bloque     B: poner uno     1 a 8: cual     T: volar     C: bajar     P: piloto (asi empieza)     N: otra isla
@@ -73,13 +73,12 @@ static const u8 LETRAS[59][5] = {                          // De ' ' a 'Z', por 
 
 // ---- La lista de ordenes. En la cola de la GPU caben 3 triangulos: si el nucleo se los diera directo, esperaria mas de medio
 // cuadro. Aqui caben mas de 100, y el temporizador se los pasa de a pocos; cuando se llena, el nucleo espera
-#define CUADRO 900379                                      // Ciclos de 1/60 s
 static u32 pedida, por_verse, vista_en, empezo, acabo; static volatile u32 hechos, tardes, tarda;      // tarda: lo que le tomo a la GPU el ultimo cuadro
 __attribute__((interrupt("machine"), aligned(4))) static void pasar(void) {
     volatile u32 *const g = (volatile u32 *)0x20001000;
     if (!(leer_csr(mcause) >> 31)) fin(leer_csr(mepc));
     if (por_verse && GRAFICO_PAGINA == pedida) {            // Ya se ve: si paso mas de un cuadro desde la anterior, el juego debe esos pasos
-        u32 t = leer_csr(mcycle), k = (t - vista_en + CUADRO / 2) / CUADRO;
+        u32 t = leer_csr(mcycle), k = (t - vista_en + CUADRO_720 / 2) / CUADRO_720;
         por_verse = 0; vista_en = t; if (k > 1) tardes += k - 1;
     }
     for (u32 s = sale; s != entra; sale = s) {

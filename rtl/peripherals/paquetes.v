@@ -10,7 +10,7 @@
 // - El reloj: cada 48 muestras, los ciclos que pasaron (CTS). Con eso y N, 6144, el monitor saca
 //   128 × 48,000 = píxel × N / CTS: toca justo tan rápido como la cola de sonido, sin saber de dónde salen los relojes.
 // - Una vez por cuadro, qué imagen es (RGB de 0 a 255 y 16:9) y qué sonido (dos canales).
-// - La muestra llega de otro reloj: cambia se voltea con cada una, y ahí se queda quieta 1,125 de sus ciclos.
+// - La muestra llega de otro reloj: cambia se voltea con cada una, y ahí se queda quieta 1,250 de sus ciclos.
 // -----------------------------------------------------------------------------
 module paquetes (
     input  wire        clk,               // El de píxel

@@ -7,7 +7,8 @@
 // En casi todos los ciclos se pide una instrucción y además se lee o se escribe un dato,
 // muchas veces en la orilla de una región o donde se acaba de escribir. Las memorias son
 // chicas para que eso pase seguido. Un modelo con arreglos dice qué se debe leer y en qué
-// ciclo exacto debe contestar cada memoria.
+// ciclo exacto debe contestar cada memoria. Una instrucción de la flash pasa por la última palabra de
+// imem: ahí queda.
 // -----------------------------------------------------------------------------
 module tb_memoria;
     localparam CICLOS = 400000, IMEM = 64, DMEM = 32, FLASH = 4096;    // Las dos primeras, en palabras
@@ -46,7 +47,8 @@ module tb_memoria;
         .err(flash_err), .byte_we(spi_byte_we), .select_we(spi_select_we), .wdata(d_wdata[7:0]),
         .byte_in(spi_byte), .selected(spi_selected), .busy(spi_busy), .sck(sck), .cs_n(cs_n), .mosi(mosi), .miso(miso)
     );
-    w25q #(.BYTES(FLASH)) chip (.sck(sck), .cs_n(cs_n), .mosi(mosi), .miso(miso));
+    // Los bytes al azar llegan a formar un borrado completo. Aquí no tarda: nadie espera a que termine
+    w25q #(.BYTES(FLASH), .GRABAR(0), .BORRAR(0)) chip (.sck(sck), .cs_n(cs_n), .mosi(mosi), .miso(miso));
 
     bit [31:0] rom [0:IMEM-1], ram [0:DMEM-1];
     bit [31:2] i_tomada = 0;                             // La última dirección de programa que se pidió
@@ -86,7 +88,8 @@ module tb_memoria;
 
     bit d_fin = 1;                                       // La petición de datos anterior ya terminó
     bit i_mal = 0;                                       // Lo que se pidió está en la flash y el programa tiene el chip
-    int i_tarda = 0;
+    bit suelta = 0;                                      // En el ciclo anterior se abandonó una instrucción de la flash
+    int i_tarda = 0, tras_soltar = 0;
     initial begin
         foreach (rom[k]) begin rom[k] = $urandom(); dut.u_imem.mem[k] = rom[k]; end
         foreach (ram[k]) begin ram[k] = $urandom(); dut.u_dmem.mem[k] = ram[k]; end
@@ -104,14 +107,16 @@ module tb_memoria;
                 i_tarda = !i_flash ? 0 : seleccion ? 2 : ESPERA_I + (libre > ciclo + 1 ? libre - ciclo - 1 : 0);
             end
             i_lista = i_lleva >= i_tarda;
-            cortar  = $urandom_range(0, 599) == 0;       // Como una interrupción: abandona lo que se esperaba
+            // Como una interrupción: abandona lo que se esperaba, muchas veces justo cuando la flash va a contestar
+            cortar  = $urandom_range(0, i_flash && !i_lista && i_lleva >= i_tarda - 2 ? 3 : 599) == 0;
             // Igual que el núcleo: sin instrucción no hay acceso a datos, y una petición no cambia hasta que termina
             if (d_fin || cortar || !i_lista) begin
                 if (!d_fin && cortar) abandonadas++;
                 d_lleva = 0;
                 d_req  = i_lista && !cortar && $urandom_range(0, 4) != 0;
                 d_we   = (d_req && $urandom_range(0, 1)) ? $urandom_range(1, 15) : 0;
-                case ($urandom_range(0, 10))
+                case (suelta && $urandom_range(0, 3) ? 11 : $urandom_range(0, 10))
+                    11:      d_addr = $urandom_range(0, 2) ? direccion(3, 1 << 22) : 30'h1000_0002;
                     0, 1:    d_addr = direccion(0, IMEM);
                     2:       d_addr = direccion(2, 1 << 26);
                     3:       d_addr = $urandom_range(0, 9) == 0 ? direccion(3, 1 << 22) : direccion(5, 16);
@@ -165,6 +170,7 @@ module tb_memoria;
                     igual("registro", d_rdata, d_addr[3:2] == 0 ? periodo : d_addr[3:2] == 1 ? cuenta : seleccion);
             end
             if (d_req && en_regs) begin registros++; if (!d_lista) spi_espera++; end
+            if (suelta && d_req && ((en_flash && leyendo) || d_addr == 30'h1000_0002)) tras_soltar++;
             igual("timer_we", timer_we, d_req && en_regs && entera && d_addr[3:2] == 0);
             igual("spi_select_we", spi_select_we, d_req && d_lista && en_regs && entera && d_addr[3:2] == 3);
             // Bus externo
@@ -177,9 +183,11 @@ module tb_memoria;
             if (d_req && leyendo && en_dmem && d_addr == escrita) recien_escrita++;
 
             @(posedge clk);                              // Los dos lados, en el mismo flanco
-            // Al abandonar una lectura que ya empezó, el SPI tarda un ciclo en soltarla
-            if (i_flash && !i_mal && !i_lista && i_lleva > 0 && i_req && libre < ciclo + 2) libre = ciclo + 2;
+            // Al abandonar una lectura que ya empezó y no había terminado, el SPI tarda un ciclo en soltarla
+            suelta = i_flash && !i_mal && i_lleva > 0 && i_lleva < i_tarda - 1 && i_req && libre <= ciclo;
+            if (suelta) libre = ciclo + 2;
             if (i_req) begin i_tomada = i_addr; i_lleva = 0; end else i_lleva++;
+            if (i_flash && !i_mal && i_lleva == i_tarda) rom[IMEM-1] = en_chip(i_tomada);   // Lo de la flash pasa por imem
             d_fin = !d_req || d_lista; d_lleva++;
             escrita = '1;
             if (d_req && d_lista && en_regs && entera) begin
@@ -193,6 +201,7 @@ module tb_memoria;
             end
         end
 
+        #1;                                              // La última escritura entra en este flanco
         $display("%0d comparaciones en %0d ciclos, %0d diferencias", pruebas, CICLOS, errores);
         $display("%0d flancos con escritura de un dato y carga de una instruccion a la vez", a_la_vez);
         $display("%0d lecturas de lo que se escribio en el ciclo anterior", recien_escrita);
@@ -200,11 +209,12 @@ module tb_memoria;
                  constantes, externos, sin_memoria);
         $display("De la flash: %0d instrucciones (%0d ciclos mas), %0d datos (%0d mas), %0d lecturas abandonadas, %0d con el chip tomado",
                  de_flash_i, ESPERA_I, de_flash_d, ESPERA_D, abandonadas, con_chip);
-        $display("%0d accesos a registros, %0d ciclos esperando al SPI", registros, spi_espera);
+        $display("%0d accesos a registros, %0d ciclos esperando al SPI; %0d accesos a la flash justo al abandonar otra lectura", registros, spi_espera, tras_soltar);
         if (chip.faltas != 0) begin errores++; $display("La flash se queja: %s (%0d veces)", chip.falta, chip.faltas); end
         foreach (ram[k]) if (dut.u_dmem.mem[k] !== ram[k]) errores++;
+        foreach (rom[k]) if (dut.u_imem.mem[k] !== rom[k]) errores++;
         if (errores == 0 && a_la_vez > 1000 && recien_escrita > 1000 && constantes > 1000 && externos > 1000 &&
-            sin_memoria > 1000 && de_flash_i > 50 && de_flash_d > 50 && abandonadas > 10 && con_chip > 10 && spi_espera > 1000)
+            sin_memoria > 1000 && de_flash_i > 50 && de_flash_d > 50 && abandonadas > 10 && con_chip > 10 && spi_espera > 1000 && tras_soltar > 10)
              $display("RESULTADO: OK");
         else $display("RESULTADO: FALLA");
         $finish;

@@ -85,6 +85,12 @@ module tb_fpu;
                     0: b = {$urandom_range(0, 1), a[30:0]};
                     1: b = a + $urandom_range(0, 4) - 2;
                     2: begin bien = multiplicar(a, b, 0); c = {~bien.valor[31], bien.valor[30:0]}; end
+                    3: begin                       // Con a x b + c junto a 2^-126: ahí se decide si es subnormal
+                        bien = de_entero($urandom_range(1, 12), 0, 0);
+                        a = bien.valor - (76 << 23);
+                        b = {1'($urandom()), 8'd50, 23'd0};
+                        c = {1'($urandom()), 31'h0080_0000 - 31'($urandom_range(0, 1))};
+                    end
                     default: ;
                 endcase
                 #1 bien = esperado(k);

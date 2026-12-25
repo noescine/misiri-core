@@ -1,4 +1,4 @@
-// mario5: Super MISIRI Bros 3D (v5.1) para MISIRI Core (54 MHz y GPU de 100 MHz)
+// mario5: Super MISIRI Bros 3D (v5.1) para MISIRI Core (60 MHz y GPU de 100 MHz)
 // 8 mundos, dos con jefe; un piloto que juega con tus mismas reglas y tus mismos saltos; 1280x720 a 60 cuadros por segundo.
 //
 // Flechas o WASD: andar      W, espacio o K: saltar      S: frenar y acortar el salto      F o X: fuego

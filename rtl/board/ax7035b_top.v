@@ -20,7 +20,7 @@
 //   por el que se cargó, también después del botón de reset; al encender, la UART. El bit 0 de
 //   0x2000_0018 ve solo los escogidos, su bit 1 dice si hay bytes de cualquiera de los dos, y
 //   0x2000_001C da primero los de la UART. Con uno solo escogido, el otro repite cada AVISO ciclos
-//   (2.5 s) "MISIRI: consola por USB" o "por UART", para quien lo esté viendo.
+//   (2.2 s) "MISIRI: consola por USB" o "por UART", para quien lo esté viendo.
 // - HDMI1 da 1920×1080 a 30 Hz con una terminal de texto (pantalla y hdmi). CONSOLA también escribe en
 //   ella, y el bit 0 de 0x2000_0018 está en 1 si la UART o la pantalla están ocupadas: quien espera
 //   a la UART espera a las dos. 0x2000_0020 (PANTALLA) escribe solo en la pantalla; leído, su bit 0
@@ -31,7 +31,7 @@
 //   1280×720 a 60 Hz (1) desde el cuadro siguiente; con el bit 1, sin sonido: solo la imagen, para un monitor
 //   DVI. Leído da el que se ve, y el reset vuelve al 0.
 //   Los relojes del video, 74.22 MHz de píxel y 371.09 MHz para serializar, salen de un MMCM.
-// - El núcleo y lo que habla con él van a 54 MHz, de otro MMCM: 50 × 27 / 25, exactos. Nada corre
+// - El núcleo y lo que habla con él van a 60 MHz, de otro MMCM: 50 × 24 / 20, exactos. Nada corre
 //   hasta que ese MMCM da su reloj estable.
 // - Detrás de la terminal va una imagen que está en la DDR3 (grafico): el núcleo la escribe en la
 //   ventana de 0x2800_0000 a 0x2FFF_FFFF, que da a sus primeros 128 MiB, y no la lee (da 0). Solo
@@ -59,8 +59,8 @@
 // -----------------------------------------------------------------------------
 module ax7035b_top #(
     parameter IMEM_FILE = "",
-    parameter SILENCIO  = 27000000,          // Medio segundo sin bytes a media carga: el cargador la deja
-    parameter AVISO     = 134217728,         // 2.5 s entre avisos de por dónde va la consola
+    parameter SILENCIO  = 30000000,          // Medio segundo sin bytes a media carga: el cargador la deja
+    parameter AVISO     = 134217728,         // 2.2 s entre avisos de por dónde va la consola
     parameter CON_GPU   = 1                  // 0: sin gpu; grafico va directo a la MIG
 )(
     input  wire       clk_50m,
@@ -125,13 +125,15 @@ module ax7035b_top #(
     assign usb_oe_n    = 1'b1;
     assign hdmi_out_en = 1'b1;
 
-    // ---- El reloj del núcleo: 50 MHz × 27 = 1,350 MHz en el MMCM, entre 25 da 54 MHz. Hasta que el
-    // MMCM avisa que es estable, todo lo que lo usa se queda en reset y arranque no empieza
+    // ---- El reloj del núcleo: 50 MHz × 24 = 1,200 MHz en el MMCM, entre 20 da 60 MHz. Baja al 55 % del
+    // ciclo, porque lo de antes de la bajada (la instrucción y su dirección) tarda más que lo de después.
+    // Hasta que el MMCM avisa que es estable, todo lo que lo usa se queda en reset y arranque no empieza
     wire reloj_fb, reloj_nucleo, reloj_listo, clk;
     wire sin_uso_r0b, sin_uso_rfbb, sin_uso_r1, sin_uso_r1b, sin_uso_r2, sin_uso_r2b, sin_uso_r3, sin_uso_r3b;
     wire sin_uso_r4, sin_uso_r5, sin_uso_r6;
     MMCME2_BASE #(
-        .CLKIN1_PERIOD (20.0), .CLKFBOUT_MULT_F (27.0), .DIVCLK_DIVIDE (1), .CLKOUT0_DIVIDE_F (25.0)
+        .CLKIN1_PERIOD (20.0), .CLKFBOUT_MULT_F (24.0), .DIVCLK_DIVIDE (1), .CLKOUT0_DIVIDE_F (20.0),
+        .CLKOUT0_DUTY_CYCLE (0.55)
     ) u_reloj (
         .CLKIN1 (clk_50m), .CLKFBIN (reloj_fb), .RST (1'b0), .PWRDWN (1'b0),
         .CLKFBOUT (reloj_fb), .CLKOUT0 (reloj_nucleo), .LOCKED (reloj_listo),
@@ -197,7 +199,7 @@ module ax7035b_top #(
     );
     BUFG b_200 (.I (pll_200), .O (clk_200));
 
-    wire         ui_clk, ui_clk_sync_rst, calibrada, app_en, app_rdy, app_wdf_end, app_wdf_wren, app_wdf_rdy;
+    wire         ui_clk, ui_clk_sync_rst, calibrada, app_en, app_rdy, app_wdf_wren, app_wdf_rdy;
     wire         app_rd_data_valid, sin_uso_fin, sin_uso_sr, sin_uso_ref, sin_uso_zq;
     wire [27:0]  app_addr;
     wire [2:0]   app_cmd;
@@ -211,7 +213,7 @@ module ax7035b_top #(
         .ddr3_cs_n (ddr3_cs_n), .ddr3_dm (ddr3_dm), .ddr3_odt (ddr3_odt),
         .sys_clk_i (clk_200), .sys_rst (pll_listo),
         .app_addr (app_addr), .app_cmd (app_cmd), .app_en (app_en), .app_rdy (app_rdy),
-        .app_wdf_data (app_wdf_data), .app_wdf_end (app_wdf_end), .app_wdf_mask (app_wdf_mask),
+        .app_wdf_data (app_wdf_data), .app_wdf_end (app_wdf_wren), .app_wdf_mask (app_wdf_mask),
         .app_wdf_wren (app_wdf_wren), .app_wdf_rdy (app_wdf_rdy),
         .app_rd_data (app_rd_data), .app_rd_data_end (sin_uso_fin), .app_rd_data_valid (app_rd_data_valid),
         .app_sr_req (1'b0), .app_ref_req (1'b0), .app_zq_req (1'b0),
@@ -254,26 +256,34 @@ module ax7035b_top #(
     wire [3:0]  x_we;
     wire        x_req;
     reg  [3:0]  leds;
-    wire        en_leds = x_req & (x_addr == 26'd4);
-    wire        en_display = x_req & (x_addr == 26'd5);
     wire [29:0] display;
-    wire        en_consola = x_req & (x_addr == 26'd0);
-    wire        en_estado  = x_req & (x_addr == 26'd6);
-    wire        en_dato    = x_req & (x_addr == 26'd7);
-    wire        en_pantalla = x_req & (x_addr == 26'd8);
-    wire        en_cursor   = x_req & (x_addr == 26'd9);
-    wire        en_formato  = x_req & (x_addr == 26'd12);
-    wire        en_lugar    = x_req & (x_addr == 26'd13);
-    wire        en_escala   = x_req & (x_addr == 26'd10);
-    wire        en_pagina   = x_req & (x_addr == 26'd11);
-    wire        en_modo     = x_req & (x_addr == 26'd14);
-    wire        en_salida   = x_req & (x_addr == 26'd15);
-    wire        en_color    = x_req & (x_addr[27:10] == 18'd1);     // 0x2000_0400 a 0x2000_07FC
-    wire        en_imagen   = x_req & x_addr[27];                   // 0x2800_0000 en adelante
-    wire        a_imagen    = en_imagen & (x_we != 4'd0);
-    wire        en_gpu      = x_req & (x_addr[27:7] == 21'h20);     // 0x2000_1000 a 0x2000_107C
-    wire        en_perif    = x_req & (x_addr[27:6] == 22'd1);      // 0x2000_0040 a 0x2000_007C
-    wire        en_red      = x_req & (x_addr[27:4] == 24'd8);      // 0x2000_0080 a 0x2000_008C
+    // Como dmem con su dirección, en la bajada del reloj se guarda a quién le toca y cuál de sus
+    // registros: la segunda mitad del ciclo es toda para escoger el dato
+    reg         en_consola, en_leds, en_display, en_estado, en_dato, en_pantalla, en_cursor, en_escala, en_pagina;
+    reg         en_formato, en_lugar, en_modo, en_salida, en_perif, en_red, en_color, en_gpu, en_imagen;
+    reg  [5:2]  cual;
+    always @(negedge clk) begin
+        cual        <= x_addr[5:2];
+        en_consola  <= x_req & (x_addr == 26'd0);
+        en_leds     <= x_req & (x_addr == 26'd4);
+        en_display  <= x_req & (x_addr == 26'd5);
+        en_estado   <= x_req & (x_addr == 26'd6);
+        en_dato     <= x_req & (x_addr == 26'd7);
+        en_pantalla <= x_req & (x_addr == 26'd8);
+        en_cursor   <= x_req & (x_addr == 26'd9);
+        en_escala   <= x_req & (x_addr == 26'd10);
+        en_pagina   <= x_req & (x_addr == 26'd11);
+        en_formato  <= x_req & (x_addr == 26'd12);
+        en_lugar    <= x_req & (x_addr == 26'd13);
+        en_modo     <= x_req & (x_addr == 26'd14);
+        en_salida   <= x_req & (x_addr == 26'd15);
+        en_perif    <= x_req & (x_addr[27:6] == 22'd1);            // 0x2000_0040 a 0x2000_007C
+        en_red      <= x_req & (x_addr[27:4] == 24'd8);            // 0x2000_0080 a 0x2000_008C
+        en_color    <= x_req & (x_addr[27:10] == 18'd1);           // 0x2000_0400 a 0x2000_07FC
+        en_gpu      <= x_req & (x_addr[27:7] == 21'h20);           // 0x2000_1000 a 0x2000_107C
+        en_imagen   <= x_req & x_addr[27];                         // 0x2800_0000 en adelante
+    end
+    wire        a_imagen = en_imagen & (x_we != 4'd0);
     wire [31:0] p_leido, r_leido;
     wire        p_espera;
     wire        g_lleno, g_lista;
@@ -386,7 +396,7 @@ module ax7035b_top #(
         .clk        (clk),
         .rst_n      (rst_n & corre),
         .pedir      (en_perif),
-        .indice     (x_addr[5:2]),
+        .indice     (cual),
         .bytes      (x_we),
         .dato       (x_wdata),
         .leido      (p_leido),
@@ -410,7 +420,7 @@ module ax7035b_top #(
         .clk        (clk),
         .rst_n      (rst_n & corre),
         .pedir      (en_red),
-        .indice     (x_addr[3:2]),
+        .indice     (cual[3:2]),
         .bytes      (x_we),
         .dato       (x_wdata),
         .leido      (r_leido),
@@ -431,7 +441,7 @@ module ax7035b_top #(
     // La imagen va a la DDR3 por gpu, que mete lo que dibuja cuando grafico no pide nada
     wire [27:0]  g_addr;
     wire [2:0]   g_cmd;
-    wire         g_en, g_rdy, g_wdf_end, g_wdf_wren, g_wdf_rdy, g_rd_valid;
+    wire         g_en, g_rdy, g_wdf_wren, g_wdf_rdy, g_rd_valid;
     wire [127:0] g_wdf_data;
     wire [15:0]  g_wdf_mask;
     wire         gpu_llena, gpu_ocupada, gpu_irq;
@@ -464,7 +474,6 @@ module ax7035b_top #(
             .app_en       (app_en),
             .app_rdy      (app_rdy),
             .app_wdf_data (app_wdf_data),
-            .app_wdf_end  (app_wdf_end),
             .app_wdf_mask (app_wdf_mask),
             .app_wdf_wren (app_wdf_wren),
             .app_wdf_rdy  (app_wdf_rdy),
@@ -477,7 +486,6 @@ module ax7035b_top #(
         assign app_en       = g_en;
         assign g_rdy        = app_rdy;
         assign app_wdf_data = g_wdf_data;
-        assign app_wdf_end  = g_wdf_end;
         assign app_wdf_mask = g_wdf_mask;
         assign app_wdf_wren = g_wdf_wren;
         assign g_wdf_rdy    = app_wdf_rdy;
@@ -511,7 +519,6 @@ module ax7035b_top #(
         .app_en       (g_en),
         .app_rdy      (g_rdy),
         .app_wdf_data (g_wdf_data),
-        .app_wdf_end  (g_wdf_end),
         .app_wdf_mask (g_wdf_mask),
         .app_wdf_wren (g_wdf_wren),
         .app_wdf_rdy  (g_wdf_rdy),
@@ -576,6 +583,23 @@ module ax7035b_top #(
         .carga_dato   (carga_dato)
     );
 
+    // Contesta uno solo: basta un OR
+    wire [31:0] x_rdata = ({32{en_leds}}     & {28'd0, leds})
+                        | ({32{en_display}}  & {2'd0, display})
+                        | ({32{en_estado}}   & {30'd0, recibido | u_recibido, (salida[0] & ocupada) | (salida[1] & u_ocupada) | p_ocupada})
+                        | ({32{en_dato}}     & {24'd0, recibido ? dato_rx : u_dato})
+                        | ({32{en_pantalla}} & {31'd0, p_ocupada})
+                        | ({32{en_cursor}}   & {16'd0, cursor})
+                        | ({32{en_escala}}   & {23'd0, g_lista, 4'd0, g_escala})
+                        | ({32{en_pagina}}   & {27'd0, g_mostrada})
+                        | ({32{en_formato}}  & formato)
+                        | ({32{en_lugar}}    & lugar)
+                        | ({32{en_modo}}     & {30'd0, modo_visto})
+                        | ({32{en_salida}}   & {30'd0, salida})
+                        | ({32{en_perif}}    & p_leido)
+                        | ({32{en_red}}      & r_leido)
+                        | ({32{en_gpu}}      & {17'd0, gpu_libres, 7'd0, gpu_ocupada});
+
     misiri_soc #(.IMEM_FILE(IMEM_FILE)) u_soc (
         .clk         (clk),
         .rst_n       (rst_n & corre),
@@ -589,22 +613,7 @@ module ax7035b_top #(
         .x_wdata     (x_wdata),
         .x_we        (x_we),
         .x_req       (x_req),
-        .x_rdata     (en_leds    ? {28'd0, leds}
-                    : en_display ? {2'd0, display}
-                    : en_estado  ? {30'd0, recibido | u_recibido, (salida[0] & ocupada) | (salida[1] & u_ocupada) | p_ocupada}
-                    : en_dato    ? {24'd0, recibido ? dato_rx : u_dato}
-                    : en_pantalla ? {31'd0, p_ocupada}
-                    : en_cursor  ? {16'd0, cursor}
-                    : en_formato ? formato
-                    : en_lugar   ? lugar
-                    : en_escala  ? {23'd0, g_lista, 4'd0, g_escala}
-                    : en_pagina  ? {27'd0, g_mostrada}
-                    : en_modo    ? {30'd0, modo_visto}
-                    : en_salida  ? {30'd0, salida}
-                    : en_gpu     ? {17'd0, gpu_libres, 7'd0, gpu_ocupada}
-                    : en_perif   ? p_leido
-                    : en_red     ? r_leido
-                    : 32'd0),
+        .x_rdata     (x_rdata),
         .x_ready     (~((a_imagen & g_lleno) | (en_gpu & (x_we != 4'd0) & gpu_llena) | p_espera)),
         .flash_sck   (s_sck),
         .flash_cs_n  (s_cs_n),

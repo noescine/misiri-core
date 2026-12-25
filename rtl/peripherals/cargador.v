@@ -15,7 +15,7 @@
 // -----------------------------------------------------------------------------
 module cargador #(
     parameter WORDS    = 8192,
-    parameter SILENCIO = 27000000            // Ciclos sin un byte a media carga antes de dejarla con ERR
+    parameter SILENCIO = 30000000            // Ciclos sin un byte a media carga antes de dejarla con ERR
 )(
     input  wire                     clk,
     input  wire                     rst_n,
