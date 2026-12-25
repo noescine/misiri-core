@@ -42,7 +42,9 @@ set_false_path -from [get_ports {rst_n uart_rx usb_rxf_n usb_txe_n gpio[*] scl s
 
 set_load 12 [all_outputs]
 set_input_transition 1 [all_inputs]
-set_clock_uncertainty $::env(CLOCK_UNCERTAINTY_CONSTRAINT) [all_clocks]
+# En la retención, un registro suelta y otro toma en el mismo flanco: lo que varíe el oscilador no cuenta
+set_clock_uncertainty -setup $::env(CLOCK_UNCERTAINTY_CONSTRAINT) [all_clocks]
+set_clock_uncertainty -hold 0.1 [all_clocks]
 set_clock_transition $::env(CLOCK_TRANSITION_CONSTRAINT) [get_clocks {clk clk_video}]
 set_timing_derate -early [expr 1 - $::env(TIME_DERATING_CONSTRAINT) / 100.0]
 set_timing_derate -late  [expr 1 + $::env(TIME_DERATING_CONSTRAINT) / 100.0]
