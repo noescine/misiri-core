@@ -14,7 +14,9 @@
 //  15  modo        Bits 1:0, qué líneas; bit 2, rápido
 // Menos los tres primeros, se escriben con sw. irq: 0 y 1, los temporizadores; 2, el sonido.
 // -----------------------------------------------------------------------------
-module perifericos (
+module perifericos #(
+    parameter FRECUENCIA = 60000000    // La de clk, en Hz
+)(
     input  wire        clk,
     input  wire        rst_n,
     input  wire        pedir,
@@ -72,7 +74,7 @@ module perifericos (
     wire [8:0]  libres;
     wire        a_sonido = escribir & (indice == 4'd12);
     assign espera = a_sonido & llena;
-    sonido u_sonido (
+    sonido #(.PASO(FRECUENCIA / 48000)) u_sonido (
         .clk (clk), .rst_n (rst_n), .escribir (a_sonido), .dato (dato), .llena (llena), .libres (libres),
         .izquierda (izquierda), .derecha (derecha), .muestra (muestra), .cambia (cambia), .irq (irq[2]), .ack (ack[2])
     );
@@ -80,7 +82,7 @@ module perifericos (
     wire [2:0]  modo;
     wire        ocupado, sin_ack;
     wire [7:0]  recibido;
-    i2c u_i2c (
+    i2c #(.LENTO((FRECUENCIA + 399999) / 400000), .RAPIDO((FRECUENCIA + 1499999) / 1500000)) u_i2c (
         .clk (clk), .rst_n (rst_n), .ordenar (escribir & (indice == 4'd14)), .orden (dato[11:0]),
         .poner_modo (escribir & (indice == 4'd15)), .modo_nuevo (dato[2:0]), .modo (modo),
         .ocupado (ocupado), .sin_ack (sin_ack), .recibido (recibido),

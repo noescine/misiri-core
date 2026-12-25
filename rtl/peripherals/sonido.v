@@ -29,17 +29,22 @@ module sonido #(
     output reg         irq,
     input  wire        ack
 );
-    (* ram_style = "distributed" *) reg [31:0] cola [0:255];
     reg  [7:0]  pone, saca;
     reg  [8:0]  hay;
     reg         usada;                 // Ya se escribió la primera
     reg  [$clog2(PASO)-1:0] t;
-    reg  [31:0] actual;                // La que suena
+    reg         toco;                  // Ya sonó la primera; antes, silencio
+    wire [31:0] tocada;
+    wire [31:0] actual = tocada & {32{toco}};      // La que suena
     wire        toca = t == PASO - 1;
     wire        sale = toca & (hay != 9'd0);
     wire        mete = escribir & ~llena;
     assign llena  = hay[8];
     assign libres = 9'd256 - hay;
+    ram #(.ANCHO(32), .BITS(8), .MEMORIA("distributed")) u_cola (
+        .clk_a (clk), .pone (mete), .dir_a (pone), .dato_a (dato),
+        .clk_b (clk), .lee  (sale), .dir_b (saca), .dato_b (tocada)
+    );
 
     reg  [$clog2(PASO)-1:0] t_hdmi;
     initial {t_hdmi, cambia} = 0;
@@ -56,14 +61,13 @@ module sonido #(
     reg  [1:0]  fase;
     reg  [15:0] resto_i, resto_d;
     always @(posedge clk) begin
-        if (mete) cola[pone] <= dato;
         if (!rst_n) begin
             pone   <= 8'd0;
             saca   <= 8'd0;
             hay    <= 9'd0;
             usada  <= 1'b0;
             t      <= 0;
-            actual <= 32'd0;
+            toco   <= 1'b0;
             irq    <= 1'b0;
             fase   <= 2'd0;
             {izquierda, resto_i} <= 17'd0;
@@ -72,8 +76,8 @@ module sonido #(
             t <= toca ? 0 : t + 1'b1;
             if (mete) pone <= pone + 8'd1;
             if (sale) begin
-                saca   <= saca + 8'd1;
-                actual <= cola[saca];
+                saca <= saca + 8'd1;
+                toco <= 1'b1;
             end
             hay <= hay + {8'd0, mete} - {8'd0, sale};
             usada <= usada | mete;

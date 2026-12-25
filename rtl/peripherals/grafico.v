@@ -14,9 +14,8 @@
 //   derecha o abajo.
 // - pagina es la imagen que se ve. escala y pagina se toman al empezar el borrado vertical: el
 //   cambio se ve en el siguiente cuadro completo, nunca a la mitad. mostrada dice cuál se ve.
-// - La paleta son 256 colores 0x00RRGGBB, que se escriben uno por uno. Al configurarse la FPGA es
-//   RGB 3-3-2: rojo en los bits 7 a 5 del punto, verde en 4 a 2 y azul en 1 y 0. Un reset no la
-//   cambia.
+// - La paleta son 256 colores 0x00RRGGBB, que se escriben uno por uno. Nada la borra: al encender trae lo que sea,
+//   y después, la del programa de antes.
 // - DDR3 (ui_clk, la interfaz de usuario de la MIG, 100 MHz): antes de cada renglón que cambia de
 //   renglón de la imagen, el video pide los suyos y este lado los lee, de 16 en 16 bytes, a la
 //   mitad libre de un búfer de dos renglones. Leer va antes que escribir; cada escritura es de 16
@@ -27,6 +26,7 @@
 // -----------------------------------------------------------------------------
 module grafico (
     input  wire         clk,
+    input  wire         encendido,          // 0 solo al encender: la cola empieza vacía
     input  wire         rst_n,
     input  wire         escribir,           // Una palabra a la ventana
     input  wire [24:0]  palabra,
@@ -60,7 +60,7 @@ module grafico (
     input  wire         modo,               // 0: 1920×1080 en 2200×1125; 1: 1280×720 en 1650×750
     input  wire [11:0]  x,
     input  wire [10:0]  y,
-    output reg  [23:0]  color
+    output wire [23:0]  color
 );
     // =========================================================== Núcleo (clk)
     reg [4:0] pagina;
@@ -81,24 +81,13 @@ module grafico (
         lista      <= lista_1;
     end
 
-    // La paleta: RGB 3-3-2 al configurarse
-    reg [23:0] paleta [0:255];
-    integer i, rojo, verde, azul;
-    initial for (i = 0; i < 256; i = i + 1) begin
-        rojo  = (i >> 5) * 255 / 7;
-        verde = ((i >> 2) & 7) * 255 / 7;
-        azul  = (i & 3) * 85;
-        paleta[i] = {rojo[7:0], verde[7:0], azul[7:0]};
-    end
-    always @(posedge clk) if (poner_color) paleta[indice] <= dato[23:0];
-
     // Las escrituras: {palabra, bytes, dato}
     wire        vacia;
     wire [60:0] escrita;
     reg         sacar;
     cola #(.ANCHO(61), .BITS(9)) u_cola (
-        .clk_a (clk),    .poner (escribir), .dato_a ({palabra, bytes, dato}), .llena (lleno),
-        .clk_b (ui_clk), .sacar (sacar),    .dato_b (escrita),                 .vacia (vacia)
+        .clk_a (clk),    .rst_a_n (encendido), .poner (escribir), .dato_a ({palabra, bytes, dato}), .llena (lleno),
+        .clk_b (ui_clk), .rst_b_n (ui_rst_n),  .sacar (sacar),    .dato_b (escrita),                 .vacia (vacia)
     );
 
     // =========================================================== Video (clk_pixel)
@@ -180,30 +169,38 @@ module grafico (
         end
     end
 
-    // El búfer de dos renglones: 128 palabras de 16 bytes cada uno
-    reg [127:0] renglones [0:255];
-    reg [127:0] leida;
-    reg [3:0]   byte_1;
-    reg         con_imagen;
+    // El búfer de dos renglones, 128 palabras de 16 bytes cada uno, y la paleta: un ciclo cada uno
+    reg          mitad;                     // La que se llena, y la palabra que le llega (ui_clk)
+    reg  [6:0]   k_llega;
+    wire [127:0] leida;
+    wire [23:0]  tono;
+    reg [3:0]    byte_1;
+    reg          con_imagen, con_imagen_2;
     always @(posedge clk_pixel) begin
-        leida      <= renglones[{r_act[0], px[10:4]}];
-        byte_1     <= px[3:0];
-        con_imagen <= e != 4'd0;
-        color      <= con_imagen ? paleta[leida[8 * byte_1 +: 8]] : 24'd0;
+        byte_1       <= px[3:0];
+        con_imagen   <= e != 4'd0;
+        con_imagen_2 <= con_imagen;
     end
+    ram #(.ANCHO(128), .BITS(8)) u_renglones (
+        .clk_a (ui_clk),    .pone (app_rd_data_valid), .dir_a ({mitad, k_llega}),       .dato_a (app_rd_data),
+        .clk_b (clk_pixel), .lee  (1'b1),              .dir_b ({r_act[0], px[10:4]}),   .dato_b (leida)
+    );
+    ram #(.ANCHO(24), .BITS(8)) u_paleta (
+        .clk_a (clk),       .pone (poner_color),       .dir_a (indice),                 .dato_a (dato[23:0]),
+        .clk_b (clk_pixel), .lee  (1'b1),              .dir_b (leida[8 * byte_1 +: 8]), .dato_b (tono)
+    );
+    assign color = tono & {24{con_imagen_2}};
 
     // =========================================================== DDR3 (ui_clk)
     (* ASYNC_REG = "TRUE" *) reg [2:0] pide_u;
     reg  [10:0] r_leer;
     reg  [4:0]  p_leer;
-    reg         mitad;
-    reg  [6:0]  pedir, k_pide, k_llega;     // Lecturas por pedir, siguiente que se pide y que llega
+    reg  [6:0]  pedir, k_pide;              // Lecturas por pedir y la siguiente que se pide
     reg         orden_dada, dato_dado;      // De la escritura en curso
     wire        leyendo = pedir != 7'd0 && !orden_dada && !dato_dado;
     wire        escribiendo = !leyendo && !vacia && calibrada;
     always @(posedge ui_clk) begin
         pide_u <= {pide_u[1:0], pide};
-        if (app_rd_data_valid) renglones[{mitad, k_llega}] <= app_rd_data;
         if (!ui_rst_n) begin
             pedir <= 7'd0;
             k_pide <= 7'd0;

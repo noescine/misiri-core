@@ -331,7 +331,7 @@ module tb_placa;
     endtask
 
     int esperas = 0;                              // Ciclos que el núcleo esperó a la cola de la imagen
-    always @(posedge clk) if (dut.a_imagen && dut.g_lleno) esperas++;
+    always @(posedge clk) if (dut.u_completo.a_imagen && dut.u_completo.g_lleno) esperas++;
 
     // Para el cargador: lo que sale termina con `que` (antes pueden venir los ecos del programa)
     task automatic esperar_final(string que, int ciclos);
@@ -352,9 +352,9 @@ module tb_placa;
     // borrada, el renglón 0 de la pantalla es el de la memoria
     task automatic revisar_pantalla(string que, bit [15:0] cursor, string falla);
         string hay = "";
-        for (int k = 0; k < que.len(); k++) hay = {hay, string'(byte'(dut.u_pantalla.letras[k]))};
-        revisar(hay == que && dut.u_pantalla.cursor == cursor,
-                $sformatf("%s: dice \"%s\" y el cursor está en %h", falla, hay, dut.u_pantalla.cursor));
+        for (int k = 0; k < que.len(); k++) hay = {hay, string'(byte'(dut.u_completo.u_pantalla.u_letras.datos[k]))};
+        revisar(hay == que && dut.u_completo.u_pantalla.cursor == cursor,
+                $sformatf("%s: dice \"%s\" y el cursor está en %h", falla, hay, dut.u_completo.u_pantalla.cursor));
     endtask
 
     // Lo que debe prender cada carácter, según el manual de la placa: seg_n[0] es A ... seg_n[6] es G
@@ -384,7 +384,7 @@ module tb_placa;
 
     initial begin
         automatic string hola = "Hola, MISIRI\n", codigo = "int x = 40; while (x % 7) x++; printf(\"%d\", x);\nlw a0, 1(zero)\n2.5 * 2\n";
-        wait (dut.listo);
+        wait (dut.u_completo.listo);
         repeat (3) @(negedge clk);
         revisar(seg_n === segmentos("-") && $countones(~sel_n) == 1,
                 $sformatf("antes de que escriba el programa no hay guiones: seg_n = %b, sel_n = %b", seg_n, sel_n));
@@ -416,7 +416,7 @@ module tb_placa;
         cargar(0);
         esperar_final("STRT\015\nRDY\015\n", 80 * BIT);
         revisar_display("123456", "el programa cargado no escribió en el display");
-        revisar(!dut.recibido, "el último byte de la trama quedó como recibido: el programa cargado lo leería");
+        revisar(!dut.u_completo.recibido, "el último byte de la trama quedó como recibido: el programa cargado lo leería");
         ft.a_pc.delete();                         // No escoge salida: su consola va por la UART, y el USB solo repite el aviso
         repeat (2 * AVISO) @(negedge clk);
         begin
@@ -469,7 +469,7 @@ module tb_placa;
             cargar(0);
             esperar_final("STRT\015\nRDY\015\n", 80 * BIT);
             for (int k = 0; k < 2000 && dut.display != 30'h11; k++) @(negedge clk);
-            revisar(dut.display == 30'h11 && !dut.gpu_irq, $sformatf("gpu: mcause es %h y su línea %b", dut.display, dut.gpu_irq));
+            revisar(dut.display == 30'h11 && !dut.u_completo.gpu_irq, $sformatf("gpu: mcause es %h y su línea %b", dut.display, dut.u_completo.gpu_irq));
             for (int k = 0; k < 48 * 3; k++) begin
                 automatic int x = k % 48, b = 5 * 4194304 + 2048 * (k / 48) + x;
                 automatic logic [127:0] w = dut.u_ddr3.mem.exists(b >> 4) ? dut.u_ddr3.mem[b >> 4] : '0;
@@ -482,14 +482,14 @@ module tb_placa;
             texto = "";
             programa = aparatos;
             cargar(0);
-            for (int k = 0; k < 80000 && dut.display != 30'h12; k++) begin @(negedge clk); espero += dut.p_espera; end
+            for (int k = 0; k < 80000 && dut.display != 30'h12; k++) begin @(negedge clk); espero += dut.u_completo.p_espera; end
             revisar(dut.display == 30'h12, $sformatf("la interrupción del temporizador 1: mcause es %h", dut.display));
             revisar(espero > 42 * 1250 && espero < 44 * 1250, $sformatf("con la cola de sonido llena el núcleo esperó %0d ciclos", espero));
             repeat (40) @(negedge clk);
             repeat (100) begin @(negedge clk); arriba += gpio[0]; end
             revisar(arriba == 30, $sformatf("el PWM estuvo arriba %0d ciclos de 100", arriba));
             revisar(gpio[31:1] === {16'h055A, 15'h7FFF}, $sformatf("los pines tienen %h", gpio));
-            revisar(eeprom.inicios == 1 && eeprom.finales == 1 && eeprom.faltas == 0 && dut.p_irq[2] === 0, $sformatf("la EEPROM vio %0d inicios y %0d finales; %s", eeprom.inicios, eeprom.finales, eeprom.falta));
+            revisar(eeprom.inicios == 1 && eeprom.finales == 1 && eeprom.faltas == 0 && dut.u_completo.p_irq[2] === 0, $sformatf("la EEPROM vio %0d inicios y %0d finales; %s", eeprom.inicios, eeprom.finales, eeprom.falta));
         end
         revisar(red_rst_n === 0, "el chip de la red no empezó apagado");
         texto = "";
@@ -502,20 +502,20 @@ module tb_placa;
 
         // Los registros de la placa, leídos por el núcleo. El video está detenido: aquí se dice qué modo y qué imagen se ven
         force dut.u_ddr3.app_rdy = 1'b0;
-        force dut.modo_activo = 2'd2;
-        force dut.g_mostrada = 5'h15;
+        force dut.u_completo.modo = 2'd2;
+        force dut.u_completo.g_mostrada = 5'h15;
         leer_registros();
         cargar_usb();
         esperar_usb("STRT\015\nRDY\015\n", 20000);
         repeat (4000) @(negedge clk);
-        revisar(dut.u_soc.u_memory_controller.u_dmem.mem[0] === 0, "la ventana de la imagen no se leyó en 0");
+        revisar(dut.u_completo.u_soc.u_memory_controller.u_dmem.mem[0] === 0, "la ventana de la imagen no se leyó en 0");
         foreach (registros[k])
             if (registros[k][0] != 32'h20001001 || dut.CON_GPU != 0)
-                revisar(dut.u_soc.u_memory_controller.u_dmem.mem[k + 1] === registros[k][2],
-                        $sformatf("en %h se leyó %h y no %h", registros[k][0] & ~32'd1, dut.u_soc.u_memory_controller.u_dmem.mem[k + 1], registros[k][2]));
+                revisar(dut.u_completo.u_soc.u_memory_controller.u_dmem.mem[k + 1] === registros[k][2],
+                        $sformatf("en %h se leyó %h y no %h", registros[k][0] & ~32'd1, dut.u_completo.u_soc.u_memory_controller.u_dmem.mem[k + 1], registros[k][2]));
         release dut.u_ddr3.app_rdy;
-        release dut.modo_activo;
-        release dut.g_mostrada;
+        release dut.u_completo.modo;
+        release dut.u_completo.g_mostrada;
 
         // Un programa por el USB: su consola sale por el USB sin que lo pida
         texto = "";

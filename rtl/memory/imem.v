@@ -6,8 +6,8 @@
 //   para todo el ciclo que empieza.
 // - Datos (constantes del programa): toma la dirección a medio ciclo, en el flanco de
 //   bajada; el dato queda listo antes de que el ciclo termine.
-// - Escritura (w_en): por el puerto de las instrucciones, en el flanco de subida. Solo la usa el
-//   cargador de la placa, con el núcleo detenido en reset.
+// - Escritura (w_en): por el puerto de las instrucciones, en el flanco de subida. La usan el
+//   cargador, con el núcleo detenido en reset, y la palabra que llega de la flash para ejecutarse.
 // -----------------------------------------------------------------------------
 module imem #(
     parameter WORDS = 8192,

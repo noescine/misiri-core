@@ -39,13 +39,9 @@ module pantalla (
     input  wire        clk_pixel,          // El video
     input  wire [6:0]  renglon,            // De la terminal
     input  wire [7:0]  columna,
-    output reg  [6:0]  letra               // Dos ciclos de clk_pixel después
+    output wire [6:0]  letra               // Dos ciclos de clk_pixel después
 );
     localparam [6:0] ESPACIO = 7'h20;
-
-    (* ram_style = "block" *) reg [6:0] letras [0:16383];
-    integer i;
-    initial for (i = 0; i < 16384; i = i + 1) letras[i] = ESPACIO;
 
     reg  [7:0]  columnas;
     reg  [6:0]  renglones;
@@ -86,7 +82,6 @@ module pantalla (
     wire        we      = ocupada | letra_nueva;
     wire [13:0] dir     = ocupada ? borra : dir_letra;
     wire [6:0]  escrita = ocupada ? ESPACIO : (b >= 8'h7F ? 7'h7F : b[6:0]);
-    always @(posedge clk) if (we) letras[dir] <= escrita;
 
     // El formato que se pide, recortado a lo que cabe
     wire [7:0] c_pedidas = (dato[7:0] == 8'd0) ? 8'd1 : (dato[7:0] > 8'd240) ? 8'd240 : dato[7:0];
@@ -183,9 +178,13 @@ module pantalla (
     // El formato cruza de clk: si cambia a medio cuadro, ese cuadro puede verse mal
     (* use_dsp = "yes" *) reg [13:0] base;
     reg [7:0]  col_1;
+    wire [13:0] vista = base + col_1;
     always @(posedge clk_pixel) begin
         base  <= fisico(renglon, arriba, renglones) * columnas;
         col_1 <= columna;
-        letra <= letras[base + col_1];
     end
+    ram #(.ANCHO(7), .BITS(14), .MEMORIA("block")) u_letras (
+        .clk_a (clk),       .pone (we),   .dir_a (dir),   .dato_a (escrita),
+        .clk_b (clk_pixel), .lee  (1'b1), .dir_b (vista), .dato_b (letra)
+    );
 endmodule
