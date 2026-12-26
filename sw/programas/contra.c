@@ -2,16 +2,15 @@
 //
 // A / D o flechas: correr        W / S: apuntar arriba, y pecho a tierra (abajo, si vas en el aire)        Espacio o K: saltar
 // F o J: disparar        T: fuego automatico        C: bajar de una plataforma
-// P: piloto automatico (asi empieza)        N: otro nivel        R: reiniciar
+// P: piloto automatico (asi empieza)        N: otro nivel        R: reiniciar        M: con o sin musica
 //
 // Todo se dibuja en cada cuadro: el cielo, el sol, dos capas lejanas y los arboles, cada una a su velocidad, el terreno con texturas
 // y los personajes. Los dibujos se calculan al empezar: cada persona son piernas y torso aparte, hechos de huesos con volumen, para
 // que corra hacia un lado y apunte hacia cualquiera. El agua, la lava y el nucleo se mueven solo cambiando la paleta.
-#pragma GCC optimize("Os", "no-tree-ch", "no-move-loop-invariants", "no-jump-tables", "no-tree-loop-im")
+#pragma GCC optimize("Os", "no-tree-ch", "no-move-loop-invariants", "no-jump-tables", "no-tree-loop-im", "no-caller-saves")
 #include "misiri.h"
 
 #define AQUI static inline __attribute__((always_inline))
-#define RAPIDO static __attribute__((noinline, optimize("O2", "tree-ch", "move-loop-invariants", "tree-loop-im")))
 #define CADA(p, lista) for (typeof(&lista[0]) p = lista; p < lista + sizeof lista / sizeof *lista; p++)
 enum { ANCHO = 1280, ALTO = 720, TILE = 16, MAP_W = 144, MAP_H = 11, MUNDO_H = 176, VISTA = 320, BOSS_COL = 139 };      // Un punto del mundo, 4 de la pantalla
 enum { DIBUJOS = 3, SILUETA = 4, FONDO = 5 };              // Paginas de la DDR3: los dibujos, los mismos en blanco, y las capas lejanas
@@ -37,9 +36,7 @@ static const struct { u8 donde, cuantos; u32 oscuro, claro; } FIJOS[] = {
     { C_LETRAS, 8, 0xFFFFFF, 0xB0C4E0 }, { C_LETRAS + 8, 8, 0xFFF8B0, 0xF07010 }, { C_LETRAS + 16, 8, 0xFF9080, 0xC01020 },
 };
 static const s8 DIR8_X[8] = { 1, 1, 0, -1, -1, -1, 0, 1 }, DIR8_Y[8] = { 0, -1, -1, -1, 0, 1, 1, 1 };      // 0: derecha, y en contra del reloj
-static const u8 LETRAS[59][5] = {                          // De ' ' a 'Z', por columnas; el bit 0 es el de arriba
-    { 0, 0, 0, 0, 0 }, { 0, 0, 0x5F, 0, 0 }, { 0, 7, 0, 7, 0 }, { 0x14, 0x7F, 0x14, 0x7F, 0x14 }, { 0x24, 0x2A, 0x7F, 0x2A, 0x12 }, { 0x23, 0x13, 8, 0x64, 0x62 }, { 0x36, 0x49, 0x56, 0x20, 0x50 }, { 0, 8, 7, 3, 0 },
-    { 0, 0x1C, 0x22, 0x41, 0 }, { 0, 0x41, 0x22, 0x1C, 0 }, { 0x2A, 0x1C, 0x7F, 0x1C, 0x2A }, { 8, 8, 0x3E, 8, 8 }, { 0, 0x40, 0x30, 0, 0 }, { 8, 8, 8, 8, 8 }, { 0, 0, 0x60, 0x60, 0 }, { 0x20, 0x10, 8, 4, 2 },
+static const u8 LETRAS[43][5] = {                          // De '0' a 'Z', por columnas; el bit 0 es el de arriba
     { 0x3E, 0x51, 0x49, 0x45, 0x3E }, { 0, 0x42, 0x7F, 0x40, 0 }, { 0x72, 0x49, 0x49, 0x49, 0x46 }, { 0x21, 0x41, 0x49, 0x4D, 0x33 }, { 0x18, 0x14, 0x12, 0x7F, 0x10 }, { 0x27, 0x45, 0x45, 0x45, 0x39 }, { 0x3C, 0x4A, 0x49, 0x49, 0x31 }, { 0x41, 0x21, 0x11, 9, 7 },
     { 0x36, 0x49, 0x49, 0x49, 0x36 }, { 0x46, 0x49, 0x49, 0x29, 0x1E }, { 0, 0, 0x14, 0, 0 }, { 0, 0x40, 0x34, 0, 0 }, { 0, 8, 0x14, 0x22, 0x41 }, { 0x14, 0x14, 0x14, 0x14, 0x14 }, { 0, 0x41, 0x22, 0x14, 8 }, { 2, 1, 0x59, 9, 6 },
     { 0x3E, 0x41, 0x5D, 0x59, 0x4E }, { 0x7C, 0x12, 0x11, 0x12, 0x7C }, { 0x7F, 0x49, 0x49, 0x49, 0x36 }, { 0x3E, 0x41, 0x41, 0x41, 0x22 }, { 0x7F, 0x41, 0x41, 0x41, 0x3E }, { 0x7F, 0x49, 0x49, 0x49, 0x41 }, { 0x7F, 9, 9, 9, 1 }, { 0x3E, 0x41, 0x41, 0x51, 0x73 },
@@ -88,7 +85,7 @@ static u32 tono(u32 base, u32 n, float t) { return base + (u32)entre(t * n + aza
 // ---- El taller: dibujos de huesos redondos con contorno, en un lienzo de 128 x 128
 static float ox, oy, cs = 1, sn, sombra;
 static void marco(float x, float y, float a) { ox = x; oy = y; cs = seno(a + 1.5707963f); sn = seno(a); }
-RAPIDO void hueso(float x0, float y0, float x1, float y1, float r0, float r1, u32 c, u32 n, float borde) {    // De un punto a otro, con su radio en cada punta
+static __attribute__((noinline)) void hueso(float x0, float y0, float x1, float y1, float r0, float r1, u32 c, u32 n, float borde) {    // De un punto a otro, con su radio en cada punta
     float ax = ox + x0 * cs - y0 * sn, ay = oy + x0 * sn + y0 * cs, dx = (x1 - x0) * cs - (y1 - y0) * sn, dy = (x1 - x0) * sn + (y1 - y0) * cs;
     float q = 1 / (dx * dx + dy * dy + 0.01f), m = __builtin_fmaxf(r0, r1) + borde + 1, bx = ax + dx, by = ay + dy;
     s32 xa = (s32)entre(__builtin_fminf(ax, bx) - m, 0, 127), xb = (s32)entre(__builtin_fmaxf(ax, bx) + m, 0, 127), ya = (s32)entre(__builtin_fminf(ay, by) - m, 0, 127), yb = (s32)entre(__builtin_fmaxf(ay, by) + m, 0, 127);
@@ -196,7 +193,7 @@ static void cosas(void) {
     for (u32 k = 0; k < 8; k++) { marco(24, 24, (k & 3) * -0.7854f); if (k < 4) { LISTA(H(-9, 0, 9, 0, 4, 4, C_FUEGO + 9, 3, 0), H(-6, 0, 8, 0, 2, 2, C_BLANCO, 1, 0)); } else { LISTA(H(-21, 0, 21, 0, 4, 4, C_LASER, 4, 0), H(-20, 0, 20, 0, 1.8f, 1.8f, C_LASER + 7, 1, 0)); } guardar(k * 48, Y_BALAS, 48, 48); }
     marco(24, 24, 0); for (u32 k = 0; k < 4; k++) { hueso(0, 0, 0, 0, k == 3 ? 13 : 11 - k, k == 3 ? 13 : 11 - k, k == 3 ? C_FUEGO + 10 : C_BANDA + (k == 1), k == 3 ? 6 : 3, 1); hueso(-2, -2, -1, -2, k == 3 ? 7 : 4.5f, k == 3 ? 7 : 4.5f, k == 3 ? C_BLANCO : C_FUEGO + 13, k == 3 ? 1 : 3, 0); guardar(384 + k * 48, Y_BALAS, 48, 48); }
     for (u32 t = 0; t < 4; t++) for (u32 y = 0; y < 8; y++) for (u32 k = 0; k < 59; k += 16) {       // Las letras, en tres tintas y su sombra
-        for (u32 i = 0; i < 128; i++) { u32 l = k + i / 8; lienzo[i] = l < 59 && (i & 7) < 5 && LETRAS[l][i & 7] >> y & 1 ? (t == 3 ? C_NEGRO : C_LETRAS + t * 8 + y) : 0; }
+        for (u32 i = 0; i < 128; i++) { u32 l = k + i / 8; lienzo[i] = l < 43 && (i & 7) < 5 && LETRAS[l][i & 7] >> y & 1 ? (t == 3 ? C_NEGRO : C_LETRAS + t * 8 + y) : 0; }
         renglon_en(GPU_LUGAR(DIBUJOS, k * 8, Y_LETRAS + t * 8 + y), lienzo, 128);
     }
     for (u32 y = 0; y < 8; y++) for (u32 k = 0; k < 256; k += 128) { for (u32 i = 0; i < 128; i++) lienzo[i] = k + i; renglon_en(GPU_LUGAR(DIBUJOS, k, Y_LUCES + y), lienzo, 128); }
@@ -313,7 +310,7 @@ static void tapiz(u32 lx, s32 x, s32 y, s32 w, s32 h, u32 u, u32 v) {  // La los
     GPU_XI = 0; GPU_DXI = 0; GPU_XD = w << 16; GPU_DXD = 0; GPU_DESTINO = GPU_LUGAR(pag, x, y); GPU_TAMANO = h << 16; GPU_TRIANGULO = GPU_TEXTURA(n * 16, 64) | GPU_TRANSPARENTE(0);
 }
 static void texto(s32 x, s32 y, const char *s, u32 tam, u32 t) {
-    for (; *s; s++, x += 6 * tam) if (*s > ' ') for (u32 k = 0; k < 2; k++) gpu_copiar(DIB((*s - 32) * 8, Y_LETRAS + (k ? t * 8 : 24)), GPU_LUGAR(pag, x + (k ? 0 : (tam + 1) / 2), y + (k ? 0 : (tam + 1) / 2)), 5, 8, GPU_TRANSPARENTE(0) | GPU_ESCALA(tam));
+    for (; *s; s++, x += 6 * tam) if (*s > ' ') for (u32 k = 0; k < 2; k++) gpu_copiar(DIB((*s - '0') * 8, Y_LETRAS + (k ? t * 8 : 24)), GPU_LUGAR(pag, x + (k ? 0 : (tam + 1) / 2), y + (k ? 0 : (tam + 1) / 2)), 5, 8, GPU_TRANSPARENTE(0) | GPU_ESCALA(tam));
 }
 static void centrado(s32 y, const char *s, u32 tam, u32 t) { u32 n = 0; while (s[n]) n++; texto(640 - (s32)(n * 6 - 1) * (s32)tam / 2, y, s, tam, t); }
 static void cifras(s32 x, s32 y, u32 n, u32 c, u32 tam, u32 t) { char b[9]; b[c] = 0; while (c) { b[--c] = '0' + n % 10; n /= 10; } texto(x, y, b, tam, t); }
@@ -435,6 +432,7 @@ static void estallar(s32 x, s32 y, u32 grande) {
     CADA(e, expl) if (!e->act) { e->x = x; e->y = y; e->act = 1; e->t = 0; e->grande = grande; break; }
     chispas(x, y, C_FUEGO + 8, grande ? 10 : 5);
     if (shake_t < (grande ? 10 : 3)) shake_t = grande ? 10 : 3;
+    sonar(5, ONDA_RUIDO, grande ? 66 : 80, grande ? 190 : 120, grande ? 700 : 300, -24);
 }
 static void poner(s32 r, s32 c0, s32 c1, u32 t) { for (; c0 <= c1; c0++) mapa[r][c0] = t; }
 static void agregar_enemigo(s32 col, s32 fila, u32 tipo) {
@@ -471,6 +469,13 @@ static void cargar_nivel(u32 n) {
     pl_x = 3 * TILE << 8; pl_y = (9 * TILE - 20) << 8; pl_vx = pl_vy = 0; pl_dir = 1; pl_aim = 0; pl_suelo = 1; pl_prone = 0; invuln_t = 60; fire_cd = muzzle_t = shake_t = coyote_t = jbuf_t = drop_t = 0; cam = cam_x = 0; estado_j = JUGANDO; pausa_t = 0; aviso_t = 0;
     while (leer_csr(mcycle) - t < FRECUENCIA / 2 * 3) {}   // Segundo y medio de letrero
 }
+static u8 sin_musica;
+static void ambiente(void) {                               // Voces: 0, la melodia; 1, el bajo; de la 4 a la 6, los efectos. Con el jefe, mas aprisa
+    static u8 va; u8 toca = sin_musica || estado_j == FIN_JUEGO ? 0 : 1 + boss.activo; if (toca == va) return;
+    va = toca; u32 ms = toca == 2 ? 88 : 112;
+    musica(0, toca ? "o5e3gf+2e2" "d3ec2<b2>" "c3de2g2" "f+6r2" "g3ab2>d2<" ">c3<ba2f+2" "g2f+2e2d+2" "e6r2" : 0, ONDA_PULSO, 60, ms);
+    musica(1, toca ? "o2e2eee2e2" "d2ddd2d2" "c2ccc2c2" "<b2bbb2b2>" "g2ggg2g2" "a2aaa2a2" "b2bbb2b2" "e2eee2<b2" : 0, ONDA_TRIANGULO, 130, ms);
+}
 static void nueva_partida(void) { puntos = 0; vidas = 3; kills = 0; pl_arma = W_RIFLE; cargar_nivel(0); }
 static void bala_jug(s32 x, s32 y, s32 vx, s32 vy, u32 dmg) { CADA(b, pbul) if (!b->act) { *b = (bala){ x << 8, y << 8, vx, vy, 54, pl_arma, dmg }; return; } }
 static void bala_enem(s32 x, s32 y, s32 vx, s32 vy, u32 grande) { CADA(b, ebul) if (!b->act) { *b = (bala){ x << 8, y << 8, vx, vy, 140, grande, 1 }; return; } }
@@ -484,7 +489,7 @@ static void disparar(void) {
     else if (pl_arma == W_LASER) { bala_jug(bx, by, vx, vy, 3); bala_jug(bx - dx * 5, by - dy * 5, vx, vy, 3); fire_cd = 11; }
     else if (pl_arma == W_MGUN) { bala_jug(bx, by, vx, vy, 2); fire_cd = 6; }
     else { bala_jug(bx, by, vx, vy, 1); fire_cd = 10; }
-    muzzle_t = 3;
+    muzzle_t = 3; sonar(4, pl_arma == W_LASER ? ONDA_SENO : ONDA_PULSO, 84 - pl_arma * 4, 50, 80, -20);
 }
 static void apuntado(s32 sx, s32 sy, s32 tx, s32 ty, s32 v, u32 grande) {
     s32 dx = tx - sx, dy = ty - sy, ax = iabs(dx), ay = iabs(dy), m = ax > ay ? ax + (ay >> 1) : ay + (ax >> 1); if (m < 1) m = 1;
@@ -492,7 +497,7 @@ static void apuntado(s32 sx, s32 sy, s32 tx, s32 ty, s32 v, u32 grande) {
 }
 static void matar_jugador(void) {
     if (invuln_t) return;
-    estallar((pl_x >> 8) + 8, (pl_y >> 8) + 10, 0); estado_j = MUERTO; pausa_t = 48; pl_arma = W_RIFLE;
+    estallar((pl_x >> 8) + 8, (pl_y >> 8) + 10, 0); sonar(6, ONDA_CUADRADA, 64, 90, 500, -30); estado_j = MUERTO; pausa_t = 48; pl_arma = W_RIFLE;
 }
 static u8 hay_piso_col(s32 col, s32 r) {
     if ((u32)col >= MAP_W) return 0;
@@ -551,6 +556,7 @@ static void teclas(void) {                                 // Una terminal no av
         else if (c == 't') autofire ^= 1;
         else if (c == 'n') cargar_nivel(nivel + 1);
         else if (c == 'r') nueva_partida();
+        else if (c == 'm') sin_musica ^= 1;
         else if (c == 'a' || c == 'd' || c == 'w' || c == 's' || c == 'c' || c == ' ' || c == 'k' || c == 'f' || c == 'j') {
             modo_auto = 0;
             if (c == 'a') { izq_t = izq_t ? 9 : 14; der_t = 0; aba_t = pl_suelo ? 0 : aba_t; } else if (c == 'd') { der_t = der_t ? 9 : 14; izq_t = 0; aba_t = pl_suelo ? 0 : aba_t; }
@@ -575,7 +581,7 @@ static void mover_jugador(void) {
     }
     pl_vx = pl_prone ? 0 : der ? 430 : izq ? -430 : 0;
     if (pl_vx && !modo_auto) pl_dir = pl_vx > 0;
-    if (jbuf_t && (pl_suelo || coyote_t)) { if (pl_prone) { pl_prone = 0; pl_y -= 2560; } pl_vy = -1040; pl_suelo = coyote_t = jbuf_t = 0; }
+    if (jbuf_t && (pl_suelo || coyote_t)) { if (pl_prone) { pl_prone = 0; pl_y -= 2560; } pl_vy = -1040; pl_suelo = coyote_t = jbuf_t = 0; sonar(6, ONDA_TRIANGULO, 52, 130, 140, 12); }
     if (tiro) disparar();
     s32 h = pl_alto(); pl_x += pl_vx; if (pl_x < cam_x << 8) pl_x = cam_x << 8; if (pl_x > (boss.x - 16) << 8) pl_x = (boss.x - 16) << 8;
     s32 x0 = (pl_x >> 8) + 2, x1 = x0 + 11, y0 = (pl_y >> 8) + 2, y1 = (pl_y >> 8) + h - 2;
@@ -654,7 +660,7 @@ static void paso(void) {
     if (estado_j == FIN_JUEGO) { if (!--pausa_t) nueva_partida(); return; }
     if (estado_j == MUERTO) {
         if (pausa_t) { pausa_t--; return; }
-        if (vidas < 2) { estado_j = FIN_JUEGO; pausa_t = 200; return; }
+        if (vidas < 2) { musica(6, "e3d3c3<b9.", ONDA_PULSO, 90, 130); estado_j = FIN_JUEGO; pausa_t = 200; return; }
         vidas--; s32 x = cam_x + 36; if (x > (BOSS_COL - 8) * TILE) x = (BOSS_COL - 8) * TILE;
         pl_x = x << 8; pl_y = 2 * TILE << 8; pl_vx = pl_vy = 0; pl_suelo = pl_prone = 0; invuln_t = 110; estado_j = JUGANDO; return;
     }
@@ -674,17 +680,17 @@ static void paso(void) {
     s32 x = pl_x >> 8, y = pl_y >> 8;
     CADA(k, caps) if (k->act) {
         if (!k->suelo) { k->x += k->vx; k->vy += 32; k->y += k->vy; s32 cy = (k->y >> 8) + 10, cx = (k->x >> 8) + 6; if (k->vy > 0 && es_piso(mapa_en(cy >> 4, cx >> 4))) { k->y = ((cy >> 4) * TILE - 10) << 8; k->suelo = 1; } if ((k->y >> 8) > MUNDO_H + 12) { k->act = 0; continue; } }
-        if (iabs(x + 2 - (k->x >> 8)) < 14 && iabs(y + pl_alto() / 2 - (k->y >> 8) - 5) < 14) { u32 antes = puntos / 10000; pl_arma = k->arma; k->act = 0; puntos += 500; if (puntos / 10000 > antes) vidas++; chispas(x + 8, y + 6, C_LASER + 4, 6); }
+        if (iabs(x + 2 - (k->x >> 8)) < 14 && iabs(y + pl_alto() / 2 - (k->y >> 8) - 5) < 14) { u32 antes = puntos / 10000; musica(6, "o5eb>e3.", ONDA_CUADRADA, 60, 60); pl_arma = k->arma; k->act = 0; puntos += 500; if (puntos / 10000 > antes) vidas++; chispas(x + 8, y + 6, C_LASER + 4, 6); }
     }
     balas_jugador(); mover_enemigos();
 }
 
 int main(void) {
-    grafico_esperar(); video_modo(1); rng = AZAR | 1; pantalla_formato(80, 1, 0, 0); pantalla_lugar(320, ALTO - 16);
+    grafico_esperar(); video_modo(1); rng = AZAR | 1; pantalla_formato(90, 1, 0, 0); pantalla_lugar(280, ALTO - 16);
     grafico_ver(0, 1); gpu_llenar(0, ANCHO, ALTO, 0); personas(); cosas(); nueva_partida();
-    pantalla_cursor(0, 0); for (const char *s = "A/D correr  W/S apuntar  Espacio saltar  F disparar  T auto  P piloto  N nivel"; *s; s++) pantalla_car(*s);
+    pantalla_cursor(0, 0); for (const char *s = "A/D correr  W/S apuntar  Espacio saltar  F disparar  T auto  P piloto  N nivel  M musica"; *s; s++) pantalla_car(*s);
     for (;;) {
-        teclas(); paso();
+        teclas(); paso(); ambiente();
         for (u32 k = 0; k < 8; k++) GRAFICO_PALETA[C_AGUA + k] = AGUA[nivel][(k + (cuadro >> 2)) & 7];
         u32 pul = cuadro & 16 ? 31 - (cuadro & 31) : cuadro & 15; for (u32 k = 0; k < 8; k++) GRAFICO_PALETA[C_NUCLEO + k] = mezcla(mezcla(0x500010, 0xFF2858, pul / 15.0f), 0xFFE0E0, k / 9.0f);
         dibujar();

@@ -35,7 +35,7 @@ MISIRI.exe --cargar USB sw\hex\pintar.hex < sw\dibujos\taller.txt
 
 ### Juegos
 
-Ocho juegos completos, cada uno en un solo archivo de C que cabe, con todo y dibujos, en los 32 KiB del programa. Salen a 1280 × 720 (`oblea`, con puntos de 2 × 2) y, medidos en la placa, a 60 cuadros por segundo; `voxel`, a 59. Juegan solos, y así prueban de corrido el núcleo, la GPU, la DDR3 y el video; con las teclas que salen en pantalla juegas tú (`tetris` empieza contigo, y con `p` sigue solo).
+Ocho juegos completos, cada uno en un solo archivo de C que cabe, con todo y dibujos, en los 32 KiB del programa. Salen a 1280 × 720 (`oblea`, con puntos de 2 × 2) y, medidos en la placa, a 60 cuadros por segundo; `voxel`, a 59. Juegan solos, y así prueban de corrido el núcleo, la GPU, la DDR3 y el video; con las teclas que salen en pantalla juegas tú (`tetris` empieza contigo, y con `p` sigue solo). Suenan por el monitor, con música original y efectos.
 
 | | |
 |---|---|
@@ -256,7 +256,7 @@ Cada prueba compara el RTL con un modelo de referencia escrito aparte, salvo `tb
 | `pines`, `temperatura` | Los 32 pines de J9, los dos PWM y sus avisos, sin conectar nada; el I2C con los chips de la placa | `32 pines: cada uno por su lado`; la temperatura y la EEPROM leída a 100 y a 375 kHz |
 | `sonido`, `arbolito` | El sonido por HDMI1, con un monitor que tenga bocinas o salida de audífonos | Una caja de música; 45 piezas, con cada LED del árbol a tiempo |
 | `red` | El conector de red, con el cable en un módem | Una dirección y `contesta ping`; y el `ping` desde una computadora de esa red |
-| Los ocho juegos | Todo a la vez, durante el tiempo que se quiera | Que sigan jugando solos, sin trabarse ni ensuciar la imagen |
+| Los ocho juegos | Todo a la vez, durante el tiempo que se quiera | Que sigan jugando solos, sin trabarse, ensuciar la imagen ni cortar el sonido |
 
 `enteros`, `flotantes`, `funciones`, `memoria` e `interrupciones` se revisan en el simulador, que dice si terminaron bien.
 

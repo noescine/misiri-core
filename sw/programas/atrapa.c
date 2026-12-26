@@ -1,6 +1,7 @@
 // atrapa: caen frutas del árbol y hay que atraparlas con la canasta, que se mueve con a y d o con las flechas.
 // La fruta tiembla antes de caer. Seis seguidas valen el doble, y luego el triple; cada 12 se sube de nivel y caen más
-// aprisa. Una fruta en el suelo o una bomba en la canasta cuestan una vida; una estrella la regresa. q termina.
+// aprisa. Una fruta en el suelo o una bomba en la canasta cuestan una vida; una estrella la regresa. m quita la música y q
+// termina.
 // Es el primer juego del manual (sección 6), ya crecido: varias cosas a la vez, dibujos, velocidad y otra partida.
 //
 // El fondo se calcula una vez y se guarda en otra imagen. Copiarlo entero se llevaría 62 % del cuadro, así que cada vez
@@ -138,15 +139,28 @@ static void salpicar(float x, float y, u32 color, u32 n) {
     }
 }
 
+// Lo que se oye. Voces: 0, la melodía; 1, los acordes, nota por nota; 2, el bajo; de la 4 a la 6, los efectos
+static u32 sin_musica;
+static void tocar_musica(u32 si) {
+    si = si && !sin_musica;
+    musica(0, si ? "o5e2g2>c3<b" "a2e2c4" "f2a2>c2d2<" "b6r2" "g2e2g3a" "b2g2e4" "a2f2b2>d2<" ">c6<r2"
+                   ">c2<a2f2a2" "b2g2d2g2" "g2b2e2g2" "a2>c2e4<" ">f2e2d2c2<" "b2>d2<g4" ">e2c2<g2>d2<" ">c6<r2" : 0, ONDA_SENO, 80, 170);
+    musica(1, si ? "cgegcgeg" "<a>ece<a>ece" "<f>c<a>c<f>c<a>c" "<g>d<b>d<g>d<b>d" "cgegcgeg" "<ebgbebgb>" "<f>c<a>c<g>d<b>d" "cgegc4"
+                   "<f>c<a>c<f>c<a>c" "<g>d<b>d<g>d<b>d" "<ebgbebgb>" "<a>ece<a>ece" "<f>c<a>c<f>c<a>c" "<g>d<b>d<g>d<b>d" "cgeg<g>d<b>d" "cgegc4" : 0, ONDA_TRIANGULO, 50, 170);
+    musica(2, si ? "o3c8<a8f8g8>c8<e8f4g4>c8" "<f8g8e8a8f8g8>c4<g4>c8" : 0, ONDA_TRIANGULO, 100, 170);
+}
+
 static u32 partida(u32 record) {                            // Devuelve los puntos; con q, un uno y 31 ceros
     u32 puntos = 0, vidas = VIDAS, racha = 0, buenas = 0, nivel = 1, falta = 40, parte = 0, cambio = 1;
     float x = (ANCHO - CESTA) / 2, vx = 0;
     for (u32 k = 0; k < COSAS; k++) cosas[k].tipo = TIPOS;
+    tocar_musica(1);
     for (u32 t = 0;; t++) {
         // Leer: cada letra empuja la canasta. Con la tecla apretada Windows la repite, y entre una y otra se desliza
         while (UART_ESTADO & 2) {
             u8 k = UART_DATO;
             if (k == 'q') return 1u << 31;
+            if (k == 'm') { sin_musica ^= 1; tocar_musica(vidas); }
             if (k == 'a' || (parte == 2 && k == 'D')) vx = vx > 0 ? -7 : vx - 7;
             if (k == 'd' || (parte == 2 && k == 'C')) vx = vx < 0 ? 7 : vx + 7;
             parte = k == 27 ? 1 : parte == 1 && k == '[' ? 2 : 0;
@@ -173,12 +187,13 @@ static u32 partida(u32 record) {                            // Devuelve los punt
             cosas[k].y += cosas[k].vy; cosas[k].vy += 0.035f;
             float medio = cosas[k].x + LADO / 2 - x, abajo = cosas[k].y + LADO;
             if (abajo > CESTA_Y + 14 && abajo < CESTA_Y + 50 && medio > 6 && medio < CESTA - 6) {      // Adentro
-                if (q == BOMBA) { vidas -= vidas > 0; racha = 0; salpicar(x + CESTA / 2, CESTA_Y, FRUTA + 16 * NARANJA + 6, 24); }
-                else if (q == ESTRELLA) { vidas += vidas < VIDAS; puntos += 50; salpicar(cosas[k].x + LADO / 2, CESTA_Y, FRUTA + 16 * ESTRELLA + 9, 20); }
-                else { racha++; puntos += 10 * (racha > 12 ? 3 : racha > 6 ? 2 : 1); if (++buenas % 12 == 0) nivel++; salpicar(cosas[k].x + LADO / 2, CESTA_Y, FRUTA + 16 * q + 8, 7); }
+                if (q == BOMBA) { vidas -= vidas > 0; racha = 0; sonar(6, ONDA_RUIDO, 76, 200, 500, -36); sonar(4, ONDA_TRIANGULO, 45, 230, 300, -20); salpicar(x + CESTA / 2, CESTA_Y, FRUTA + 16 * NARANJA + 6, 24); }
+                else if (q == ESTRELLA) { vidas += vidas < VIDAS; puntos += 50; musica(5, "o6ceg>ce4.", ONDA_CUADRADA, 55, 60); salpicar(cosas[k].x + LADO / 2, CESTA_Y, FRUTA + 16 * ESTRELLA + 9, 20); }
+                else { racha++; puntos += 10 * (racha > 12 ? 3 : racha > 6 ? 2 : 1); if (++buenas % 12 == 0) { nivel++; musica(5, "o5g2>c2e2g4.", ONDA_CUADRADA, 60, 70); }
+                       sonar(4, ONDA_PULSO, racha < 18 ? 67 + racha : 85, 70, 130, 5); salpicar(cosas[k].x + LADO / 2, CESTA_Y, FRUTA + 16 * q + 8, 7); }
                 cosas[k].tipo = TIPOS; cambio = 1;
             } else if (abajo > SUELO) {                     // Al suelo: la bomba y la estrella no cuestan
-                if (q < BOMBA) { vidas -= vidas > 0; racha = 0; cambio = 1; }
+                if (q < BOMBA) { vidas -= vidas > 0; racha = 0; cambio = 1; sonar(6, ONDA_RUIDO, 84, 140, 160, -26); }
                 salpicar(cosas[k].x + LADO / 2, SUELO - 8, FRUTA + 16 * q + 7, 14);
                 cosas[k].tipo = TIPOS;
             }
@@ -223,12 +238,14 @@ int main(void) {
     for (u32 k = 0; k < 2; k++) gpu_copiar(GPU_LUGAR(FONDO, 0, 0), GPU_LUGAR(k, 0, 0), ANCHO, ALTO, 0);
     gpu_esperar(); grafico_ver(0, 1); p = 1;
     for (u32 record = 0;;) {
-        imprimir("\fAtrapa las frutas con a y d o con las flechas, y deja pasar las bombas.\nUna tecla para empezar; q para salir");
+        imprimir("\fAtrapa las frutas con a y d o con las flechas, y deja pasar las bombas.\nUna tecla para empezar; m, la música; q para salir");
         if (leer_car() == 'q') return 0;
         azar = leer_csr(mcycle) | 1;                        // Cuándo se apretó la tecla: otra partida cada vez
         imprimir_car('\f');
         u32 puntos = partida(record);
+        tocar_musica(0);
         if (puntos >> 31) return 0;
+        musica(4, "o5g2e2c2<g6.", ONDA_PULSO, 80, 110);
         if (puntos > record) record = puntos;
         imprimir("\fFin: "); imprimir_num(puntos); imprimir(" puntos. El mejor, "); imprimir_num(record); imprimir_car('.');
         for (u32 t = leer_csr(mcycle); leer_csr(mcycle) - t < 2u * FRECUENCIA; ) {}                // Que se alcance a leer

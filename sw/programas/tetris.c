@@ -1,6 +1,6 @@
 // tetris: Tetris a 1280x720 y 60 cuadros por segundo, dibujado con la GPU. Para MISIRI (60 MHz)
 // A/D o flechas: mover     W/X/arriba: girar     Z: girar al reves     S/abajo: bajar     Espacio: caer
-// C: guardar la pieza      P: piloto automatico  R: reiniciar
+// C: guardar la pieza      P: piloto automatico  R: reiniciar          M: con o sin musica
 //
 // El fondo se calcula una vez y se mueve solo, cambiando la paleta. El pozo con sus bloques fijos se guarda aparte en la DDR3 y
 // en cada cuadro se copia de un jalon; encima van la pieza, su sombra, las chispas y los letreros.
@@ -61,6 +61,27 @@ static void chispa(float x, float y, float fuerza, u32 color) {
 }
 static void anunciar(const char *s) { letrero = s; letrero_t = DURA_LETRERO; }
 
+// ---- Lo que se oye. Voces: 0, la melodia; 1, los acordes, nota por nota; 2, el bajo; 3, la bateria; de la 4 a la 7, los efectos
+static u8 sin_musica;
+static void tocar_musica(u32 si) {
+#define CM  "cg>e-<gcg>e-<gcg>e-<gcg>e-<g"
+#define LAB "<a->e->c<e-<a->e->c<e-<a->e->c<e-<a->e->c<e-"
+#define MIB "e-b->g<b-e-b->g<b-e-b->g<b-e-b->g<b-"
+#define SIB "<b->f>d<f<b->f>d<f<b->f>d<f<b->f>d<f"
+#define FAM "f>c<a->c<f>c<a->c<f>c<a->c<f>c<a->c<"
+#define SOL "<g>dbd<g>dbd<g>dbd<g>dbd"
+#define BAJO(n) n "2" n "2>" n "2<" n "2" n "2" n "2>" n "2<" n "2"
+    static const char *const PARTES[4] = {
+        "o5g4e-2f2g4b-4" "a-6g2e-4c4" "e-4g4b-6a-2" "f8d4r4" "e-4d2c2g4>c4<" ">c6<b-2a-4e-4" "a-4g2f2a-4>c4<" "b6g2d4r4"
+        "c4e-4a-6g2" "f4b-4>d6<b-2" ">e-6d2c4<g4" ">c8<r8" "a-4g4f4e-4" "d4f4b-6a-2" "g4f4e-4d4" "<b4>d4g8",
+        CM LAB MIB SIB CM LAB FAM SOL LAB SIB CM CM LAB SIB SOL SOL,
+        "o2" BAJO("c") BAJO("a-") BAJO("e-") BAJO("b-") BAJO("c") BAJO("a-") BAJO("f") BAJO("g")
+        BAJO("a-") BAJO("b-") BAJO("c") BAJO("c") BAJO("a-") BAJO("b-") BAJO("g") BAJO("g"),
+        "o4cr3o7cr1o9cr1o4crcr1o7cr1o9cr1" };
+    static const u8 COMO[4][2] = { { ONDA_CUADRADA, 44 }, { ONDA_PULSO, 26 }, { ONDA_TRIANGULO, 130 }, { ONDA_RUIDO, 34 } };
+    for (u32 k = 0; k < 4; k++) musica(k, si && !sin_musica ? PARTES[k] : 0, COMO[k][0], COMO[k][1], 108);
+}
+
 static void bloque(u32 en, s32 x, s32 y, u32 cual) { gpu_copiar(GPU_LUGAR(DIBUJOS, cual * T, 0), GPU_LUGAR(en, x, y), T, T, GPU_TRANSPARENTE(0)); }
 static void ensuciar(void) { sucios[0] = sucios[1] = 14; }     // Los tres tableros, en las dos paginas
 
@@ -81,7 +102,7 @@ static u8 siguiente_de_cola(void) {
     if (cola_idx >= 7) { for (u32 i = 0; i < 7; i++) cola[i] = cola[i + 7]; llenar_bolsa(7); cola_idx = 0; }
     return p;
 }
-static void perder(void) { gameover_t = 260; if (puntos > record) record = puntos; }
+static void perder(void) { tocar_musica(0); musica(4, "o5g3f+3f3e3e-12.", ONDA_PULSO, 90, 70); gameover_t = 260; if (puntos > record) record = puntos; }
 static void sacar_pieza(u8 p) {
     pieza = p; rot = 0; px = 3; py = p == 0 ? -1 : 0;
     grav_t = lock_t = giros = ia_listo = 0; ensuciar();
@@ -90,14 +111,14 @@ static void sacar_pieza(u8 p) {
 }
 static void reiniciar_partida(void) {
     memset(tablero, 0, sizeof tablero);
-    puntos = lineas = combo = seguidas = 0; nivel = 1; hold_pieza = -1; hold_usado = 0; flash_t = flash_mask = gameover_t = 0; sucio_pila = 1;
+    puntos = lineas = combo = seguidas = 0; nivel = 1; hold_pieza = -1; hold_usado = 0; flash_t = flash_mask = gameover_t = 0; sucio_pila = 1; tocar_musica(1);
     cola_idx = 0; llenar_bolsa(0); llenar_bolsa(7); sacar_pieza(siguiente_de_cola());
 }
 static void tocar(void) { if (lock_t && giros < 15) { lock_t = 1; giros++; } }              // Moverla en el suelo da otro rato, hasta 15 veces
 static u8 mover_pieza(s32 dx, s32 dy) {
     if (!cabe(pieza, rot, px + dx, py + dy)) return 0;
     px += dx; py += dy;
-    if (!dy) tocar();
+    if (!dy) { tocar(); sonar(5, ONDA_CUADRADA, 76, 26, 40, 0); }
     return 1;
 }
 static u8 rotar_pieza(s32 delta) {                          // Si topa, prueba a un lado, arriba o abajo, con la tabla del Tetris moderno
@@ -106,12 +127,12 @@ static u8 rotar_pieza(s32 delta) {                          // Si topa, prueba a
     u8 nr = (rot + delta) & 3;
     for (u32 k = 0; k < (pieza ? 5 : 7); k++) {
         s32 dx = pieza ? CAJA[rot][k][0] - CAJA[nr][k][0] : LARGA[k][0], dy = pieza ? CAJA[rot][k][1] - CAJA[nr][k][1] : LARGA[k][1];
-        if (cabe(pieza, nr, px + dx, py + dy)) { px += dx; py += dy; rot = nr; tocar(); return 1; }
+        if (cabe(pieza, nr, px + dx, py + dy)) { px += dx; py += dy; rot = nr; tocar(); sonar(5, ONDA_PULSO, 72, 50, 80, 8); return 1; }
     }
     return 0;
 }
 static void fijar_pieza(void) {
-    u8 desbordo = 0;
+    u8 desbordo = 0; sonar(6, ONDA_TRIANGULO, 50, 190, 140, -14);
     for (s32 fr = 0; fr < 4; fr++) for (s32 fc = 0; fc < 4; fc++) if (celda_forma(pieza, rot, fr, fc)) {
         if (py + fr < 0) { desbordo = 1; continue; }
         tablero[py + fr][px + fc] = pieza + 1; bloque(PILA, POZO_X + (px + fc) * T, POZO_Y + (py + fr) * T, pieza);
@@ -122,6 +143,8 @@ static void fijar_pieza(void) {
     for (s32 r = 0; r < FILAS; r++) { u8 llena = 1; for (s32 c = 0; c < COLS; c++) if (!tablero[r][c]) { llena = 0; break; } if (llena) { flash_mask |= 1u << r; n++; } }
     if (n) {
         static const char *const NOMBRE[5] = { "", "LINEA", "DOBLE", "TRIPLE", "TETRIS!" };
+        static const char *const SUENA[5] = { "", "o5ceg4.", "o5cegb-4.", "o5ceg>ce4.", "o5ceg>ceg>ceg8." };
+        musica(4, SUENA[n], ONDA_PULSO, 90, 55); musica(7, "o7c4.", ONDA_RUIDO, 70, 40 * n);
         flash_t = LIMPIAR; anunciar(NOMBRE[n]); golpe = 2.0f + n * 1.5f;
     } else { combo = 0; sacar_pieza(siguiente_de_cola()); }
 }
@@ -137,11 +160,11 @@ static void completar_limpieza(void) {
     if (n == 4) { if (seguidas) gana += gana / 2; seguidas = 1; } else seguidas = 0;     // Dos TETRIS seguidos valen la mitad mas
     puntos += gana; if (puntos > record) record = puntos;
     combo++; lineas += n; flash_mask = 0; sucio_pila = 1;
-    u32 antes = nivel; nivel = 1 + lineas / 10; if (nivel != antes) anunciar("NIVEL +");
+    u32 antes = nivel; nivel = 1 + lineas / 10; if (nivel != antes) { anunciar("NIVEL +"); musica(4, "o5g2>c2e2g2>c8.", ONDA_CUADRADA, 80, 60); }
     sacar_pieza(siguiente_de_cola());
 }
 static void caida_rapida(void) {
-    u32 dist = 0;
+    u32 dist = 0; sonar(7, ONDA_RUIDO, 108, 90, 170, -36);
     estela_y = (py < 0 ? 0 : py) * T; estela_col = 0; estela_color = C_PIEZAS + pieza * 8 + 2;
     while (cabe(pieza, rot, px, py + 1)) { py++; dist++; }
     estela_t = 9; estela_fin = py * T; golpe = 5; ver_x = px * T; ver_y = py * T;
@@ -155,7 +178,7 @@ static void caida_rapida(void) {
 }
 static void usar_hold(void) {
     if (hold_usado) return;
-    s8 antes = hold_pieza; hold_pieza = pieza;
+    s8 antes = hold_pieza; hold_pieza = pieza; musica(5, "o5eb3.", ONDA_TRIANGULO, 130, 50);
     sacar_pieza(antes < 0 ? siguiente_de_cola() : antes);
     hold_usado = 1;
 }
@@ -224,6 +247,7 @@ static void leer_uart(void) {
         if (c >= 'A' && c <= 'Z') c += 32;
         if (c == 'p') { modo_auto ^= 1; ia_listo = 0; ensuciar(); }
         else if (c == 'r') reiniciar_partida();
+        else if (c == 'm') { sin_musica ^= 1; tocar_musica(!gameover_t); }
         else if (c < '1' || c > '7') for (const char *t = TECLAS; *t; t++) if (*t == (char)c) { while (*t > '7' || *t == ' ') t++; accion(*t - '0'); ensuciar(); break; }
     }
 }
@@ -305,9 +329,9 @@ static void preparar(void) {                               // Todo lo que no cam
     texto(268, 250, "PUNTOS", 2, 2); texto(268, 326, "RECORD", 2, 2); texto(268, 402, "LINEAS", 2, 2); texto(268, 478, "NIVEL", 2, 2);
     gpu_copiar(GPU_LUGAR(FONDO, 0, 0), GPU_LUGAR(0, 0, 0), ANCHO, ALTO, 0); gpu_copiar(GPU_LUGAR(FONDO, 0, 0), GPU_LUGAR(1, 0, 0), ANCHO, ALTO, 0); gpu_copiar(GPU_LUGAR(FONDO, 0, 0), GPU_LUGAR(PILA, 0, 0), ANCHO, ALTO, 0);
     pag = 0;
-    pantalla_formato(110, 1, 0, 0); pantalla_lugar(200, ALTO - 20);
+    pantalla_formato(116, 1, 0, 0); pantalla_lugar(176, ALTO - 20);
     pantalla_cursor(0, 0);
-    for (const char *s = "A/D: mover   W/Z: girar   S: bajar   Espacio: caer   C: guardar   P: piloto automatico   R: reiniciar"; *s; s++) pantalla_car(*s);
+    for (const char *s = "A/D: mover   W/Z: girar   S: bajar   Espacio: caer   C: guardar   P: piloto automatico   R: reiniciar   M: musica"; *s; s++) pantalla_car(*s);
 }
 static void animar_fondo(void) {                           // Las ondas caminan y cambian de color sin volver a pintarlas
     static float a[6]; static u32 fase;

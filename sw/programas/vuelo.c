@@ -1,7 +1,7 @@
 // VUELO: pasear en avioneta sobre un mapa de alturas, a 1280x720 y 60 cuadros por segundo. Para MISIRI (60 MHz y GPU).
 //
 // Flechas o WASD: girar, subir y bajar     Q / Z: mas y menos motor     C: camara     M: mapa
-// N: otro paisaje     I: invertir subir y bajar     P: piloto automatico (asi empieza; cualquier tecla de vuelo te da el control)
+// N: otro paisaje     I: invertir subir y bajar     P: piloto automatico (asi empieza; cualquier tecla de vuelo te da el control)     K: callar
 //
 // Como funciona: el mundo son 256 x 256 alturas de 12 bits, y al salir por una orilla se entra por la otra. Se dibuja como un arbol
 // de cuadros: el de lejos es grande y el de cerca se parte en cuatro, hasta 6 veces. Todos llevan 64 x 64 puntos de textura,
@@ -28,7 +28,7 @@ typedef struct {
 } paisaje;
 static const paisaje PAISAJES[4] = {
     { "ISLAS", 1.0f, 0.2f, 26.0f, 0.43f, 0, 99, 0.50f, 0.80f, { 0x58D8C4, 0xF4E0A8, 0x86B84C, 0x64A03C, 0x2E7034, 0x948A7C, 0xA08058, 0xF4F8FF, 0xC8C060, 0x98B850, 0x8C6C44, 0xB8C070, 0xD0C098, 0x083C80 }, 0x2060C8, 0xB8DCF0, 0xFFF0D0, 0x687CA0 },
-    { "SIERRA", 0.2f, 1.0f, 27.0f, 0.24f, 0, 11.0f, 0.42f, 0.84f, { 0x3C98A8, 0xB0A890, 0x8CA050, 0x6C8C44, 0x28503A, 0x868280, 0x6C645C, 0xF4F8FF, 0xC4B860, 0x88A448, 0x7C6444, 0xA8B460, 0xB8AC8C, 0x103C60 }, 0x2458B0, 0xC4DCF0, 0xFFF4E0, 0x687CA0 },
+    { "ONDA_SIERRA", 0.2f, 1.0f, 27.0f, 0.24f, 0, 11.0f, 0.42f, 0.84f, { 0x3C98A8, 0xB0A890, 0x8CA050, 0x6C8C44, 0x28503A, 0x868280, 0x6C645C, 0xF4F8FF, 0xC4B860, 0x88A448, 0x7C6444, 0xA8B460, 0xB8AC8C, 0x103C60 }, 0x2458B0, 0xC4DCF0, 0xFFF4E0, 0x687CA0 },
     { "BARRANCAS", 0.0f, 0.0f, 18.0f, 0.13f, 4.0f, 99, 0.86f, 2.0f, { 0x58A898, 0xE8B878, 0xD09858, 0xB08848, 0x788040, 0xD87840, 0xA84C2C, 0xF0C890, 0xC4B860, 0x88A448, 0x7C6444, 0xA8B460, 0xE0C090, 0x1C5870 }, 0x3070C0, 0xF0D8B8, 0xFFE8C0, 0x806090 },
     { "OTONO", 0.6f, 0.5f, 19.0f, 0.30f, 0, 99, 0.50f, 0.74f, { 0x6898A0, 0xC8B080, 0xB0A448, 0xC89840, 0xC05C20, 0x8C8078, 0x907050, 0xF4F8FF, 0xE8C858, 0xB4B048, 0x885838, 0xD8A848, 0xD8C8A0, 0x204868 }, 0x4868B0, 0xF8D0A8, 0xFFD8A0, 0x685C90 },
 };
@@ -293,6 +293,7 @@ static u32 cargada[2], turno, cuadros_;
 static u32 pedida, por_verse, vista_en, empezo, acabo; static volatile u32 hechos, tardes, tarda;      // tarda: lo que le tomo a la GPU el ultimo cuadro
 __attribute__((interrupt("machine"), aligned(4))) static void pasar(void) {
     volatile u32 *const g = (volatile u32 *)0x20001000;
+    if (leer_csr(mcause) == 0x80000014) { sonido_atender(); return; }
     if (!(leer_csr(mcause) >> 31)) fin(leer_csr(mepc));
     if (por_verse && GRAFICO_PAGINA == pedida) {            // Ya se ve: si paso mas de un cuadro desde la anterior, el vuelo debe esos pasos
         u32 t = leer_csr(mcycle), k = (t - vista_en + CUADRO_720 / 2) / CUADRO_720;
@@ -656,6 +657,7 @@ static void piloto(void) {                                 // Va serpenteando, y
     palanca_y = entre((alto + 2.4f + seno(t * 0.7f) * 1.1f - yo.y) * 0.35f - cabeceo * 0.8f, -0.8f, 1);
     motor = 0.55f;
 }
+static u8 callado;
 static void volar(void) {
     tic++;
     if (automatico) piloto();
@@ -677,8 +679,13 @@ static void volar(void) {
     if (yo.x < 0) { yo.x += N; ojo.x += N; } else if (yo.x >= N) { yo.x -= N; ojo.x -= N; }
     if (yo.z < 0) { yo.z += N; ojo.z += N; } else if (yo.z >= N) { yo.z -= N; ojo.z -= N; }
     float s = suelo(yo.x, yo.z) + 0.22f;                    // No se estrella: rebota en un colchon de aire
-    if (yo.y < s) { yo.y += (s - yo.y) * 0.4f; if (cabeceo < 0.12f) cabeceo += 0.02f; }
+    if (yo.y < s) { if (!callado && tic % 9 == 0) sonar(3, ONDA_RUIDO, 72, 150, 160, -10); yo.y += (s - yo.y) * 0.4f; if (cabeceo < 0.12f) cabeceo += 0.02f; }
     if (yo.y > 34) yo.y = 34;
+}
+static void sonido(void) {                                 // El motor, con su octava de abajo un poco desafinada, y el viento; adentro, el motor suena mas y el viento menos
+    float t = (float)tic, nota = 33 + motor * 13 + cabeceo * -2 + seno(t * 0.9f) * 0.12f; u32 v = callado ? 0 : vista ? 70 : 50;
+    sonar(0, ONDA_SIERRA, nota, v * (0.6f + motor * 0.4f), 0, 0); sonar(1, ONDA_PULSO, nota - 11.93f, v, 0, 0);
+    sonar(2, ONDA_RUIDO, 92 + vel * 220, callado ? 0 : entre((vel - 0.02f) * (vista ? 500.0f : 900.0f), 4, 70), 0, 0);
 }
 static float cam_r, cam_c, cam_l;
 static void camara(void) {
@@ -727,6 +734,7 @@ static void teclas(void) {
         else if (c == 'c') vista ^= 1;
         else if (c == 'm') mapa ^= 1;
         else if (c == 'i') invertido ^= 1;
+        else if (c == 'k') callado ^= 1;
         else if (c == 'n') nivel = LISTO;
         else for (u32 k = 0; k < 6; k++) if ("adwsqz"[k] == (char)c) {
             automatico = 0; tecla[k ^ 1] = 0;
@@ -761,6 +769,7 @@ int main(void) {
         teclas();
         if (nivel == LISTO) { nivel = 0; cual = (cual + 1) & 3; while (entra != sale) {} preparar(cual); pagados = tardes; }
         for (u32 k = 0; k < pasos; k++) { volar(); camara(); }
+        sonido();
         cielo(); sol_y_nubes(); terreno();
         if (cuadros_ % 7 == 0) for (u32 k = 0; k < 4; k++) GRAFICO_PALETA[P_BRILLO + k] = (cuadros_ / 7 & 3) == k ? 0xF8FCFF : pal[4 + (k & 1)];
         if (!vista) avioneta();

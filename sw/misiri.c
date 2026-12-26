@@ -1,4 +1,4 @@
-// misiri.c: texto, pantalla, imagen, copiar y llenar memoria, PWM, I2C, la red, internet y manejo de la flash.
+// misiri.c: texto, pantalla, imagen, copiar y llenar memoria, PWM, efectos y música, I2C, la red, internet y manejo de la flash.
 #include "misiri.h"
 
 typedef u32 __attribute__((may_alias)) palabra;          // Cualquier dato, de a 4 bytes, o de a 2
@@ -187,6 +187,120 @@ void pwm(u32 cual, u32 frecuencia, u32 milesimas) {
     t[2] = periodo * milesimas / 1000;
     if (t[0] != preescala || t[1] != periodo) { t[0] = preescala; t[1] = periodo; }    // Solo cambió el ancho: que siga la cuenta
     GPIO_FUNCION |= cual == 2 ? 2 : 1;
+}
+
+// Cada bloque son 64 muestras a 24 kHz; entre una y otra va su promedio, y así la cola recibe 128 a 48 kHz, 8/3 de ms
+static struct {
+    float paso, sube, fuerza, baja;                      // La fase da una vuelta cada 2^32; sube y baja, por lo que se multiplica en cada bloque
+    u32 fase, forma;
+    const char *notas, *sigue;                           // La música: la cadena y por dónde va
+    u32 suena, volumen, ms;
+    s32 octava, falta;                                   // falta: tercios de ms para la que sigue
+} voces[8];
+static void con_sonido(void);
+
+void sonar(u32 voz, u32 forma, float nota, u32 volumen, u32 ms, float sube) {
+    typeof(*voces) *v = &voces[voz];                     // Solo escribe: si la interrupción llega a la mitad, no se pierde nada
+    u32 octava = nota / 12;
+    float x = nota / 12 - octava, t = ms;
+    v->paso = 1463116.0f * (1 << octava) * (1 + x * (0.6960656f + x * (0.2244943f + x * 0.0794402f)));   // 8.1758 Hz la nota 0, por 2 a la x
+    v->forma = forma;
+    v->fuerza = volumen;
+    v->baja = ms ? t / (t + 14.7f) : 1;                  // Al terminar queda en un 1 %
+    v->sube = ms ? 1 + sube * 0.154f / t : 1;
+    con_sonido();
+}
+
+static u32 cuenta(const char **s) {                      // El número que sigue; 1 si no hay
+    u32 n = 0;
+    while (**s >= '0' && **s <= '9') n = n * 10 + *(*s)++ - '0';
+    return n ? n : 1;
+}
+
+static void siguiente_nota(u32 voz) {
+    static const u8 tono[] = { 9, 11, 0, 2, 4, 5, 7 };   // De a, el la, a g, el sol
+    typeof(*voces) *v = &voces[voz];
+    for (;;) {
+        u32 c = *v->sigue++;
+        if (c == 0) v->sigue = v->notas;
+        else if (c == '.') { v->notas = 0; return; }
+        else if (c == '<') v->octava -= 12;
+        else if (c == '>') v->octava += 12;
+        else if (c == 'o') v->octava = 12 + 12 * cuenta(&v->sigue);
+        else if ((c >= 'a' && c <= 'g') || c == 'r') {
+            s32 nota = c == 'r' ? -1 : v->octava + tono[c - 'a'];
+            while (*v->sigue == '+' || *v->sigue == '-') nota += *v->sigue++ == '+' ? 1 : -1;
+            u32 dura = cuenta(&v->sigue) * v->ms;
+            v->falta += dura * 3;
+            if (nota >= 0) sonar(voz, v->suena, nota, v->volumen, dura * 2, 0);
+            return;
+        }
+    }
+}
+
+void sonido_atender(void) {
+    static s32 antes;
+    static u32 azar = 1;
+    s32 suma[64];
+    if (SONIDO < 128) return;                            // Mientras calculaba tocó otra muestra y volvió a avisar
+    memset(suma, 0, sizeof suma);
+    for (u32 k = 0; k < 8; k++) {
+        typeof(*voces) *v = &voces[k];
+        if (v->notas && (v->falta -= 8) < 0) siguiente_nota(k);
+        s32 fuerza = v->fuerza, forma = v->forma;
+        u32 a = v->fase, paso = v->paso;
+        if (!fuerza) continue;
+        for (s32 *p = suma; p < suma + 64; p++) {
+            a += paso;
+            s32 s = (s32)a >> 16;                        // La sierra
+            if (forma == ONDA_CUADRADA) s = s < 0 ? -16384 : 16384;
+            else if (forma == ONDA_PULSO) s = s < -16384 ? -24576 : 8192;
+            else if (forma == ONDA_RUIDO) {                   // Un valor nuevo en cada vuelta
+                if (a < paso) { azar ^= azar << 13; azar ^= azar >> 17; azar ^= azar << 5; }
+                s = (s32)azar >> 17;
+            } else if (forma != ONDA_SIERRA) {
+                if (forma == ONDA_SENO) s = s * (32768 - (s < 0 ? -s : s)) >> 13;                                      // Dos parábolas
+                else s = (s < 0 ? -s : s) * 2 - 32768;
+            }
+            *p += s * fuerza;
+        }
+        v->fase = a;
+        v->fuerza *= v->baja; v->paso *= v->sube;
+    }
+    for (s32 *p = suma; p < suma + 64; p++) {
+        s32 s = *p >> 9;
+        if (s > 32767) s = 32767;
+        if (s < -32768) s = -32768;
+        antes = (antes + s) >> 1;
+        SONIDO = SONIDO_MUESTRA(antes, antes);
+        SONIDO = SONIDO_MUESTRA(s, s);
+        antes = s;
+    }
+}
+
+void trampa_inesperada(void);
+static void __attribute__((interrupt("machine"), aligned(4))) solo_sonido(void) {
+    if (leer_csr(mcause) != 0x80000014) trampa_inesperada();
+    sonido_atender();
+}
+
+static __attribute__((noinline)) void con_sonido(void) { // La primera vez arranca la cola
+    if (leer_csr(mie) >> 20 & 1) return;
+    if (leer_csr(mtvec) == (u32)trampa_inesperada) escribir_csr(mtvec, (u32)solo_sonido);
+    poner_csr(mie, 1 << 20);
+    SONIDO = 0;
+    poner_csr(mstatus, 8);
+}
+
+void musica(u32 voz, const char *notas, u32 forma, u32 volumen, u32 ms) {
+    typeof(*voces) *v = &voces[voz];
+    v->notas = 0;                                        // La interrupción la deja en paz mientras cambia
+    __asm__ volatile("" ::: "memory");
+    v->sigue = notas; v->suena = forma; v->volumen = volumen; v->ms = ms;
+    v->octava = 60; v->falta = 0;
+    __asm__ volatile("" ::: "memory");
+    v->notas = notas;
+    con_sonido();
 }
 
 static u32 i2c_byte(u32 orden) {                         // 1 si contestaron
