@@ -71,6 +71,29 @@ PL_RESIZER_HOLD_SLACK_MARGIN: 0.35
 PL_RESIZER_SETUP_SLACK_MARGIN: 0.5
 RSZ_DONT_TOUCH_RX: tarde                   # Las celdas que atrasan el reloj del núcleo: para OpenROAD son amplificadores de más
 MAX_FANOUT_CONSTRAINT: 32                  # Con los 10 de siempre se hacen cadenas de amplificadores
+# Lo que pesa una micra de cada capa (kohm y pF) y una vía, medido con RCX sobre un chip nuestro ya cableado. Las cifras
+# del proceso le cargan las vías al Metal2 y dejan en 0 los dos metales de arriba; con ellas, OpenROAD acomoda creyendo
+# que los cables pesan 40 % menos
+LAYERS_RC:
+  "*":
+    Metal1: {res: 8.4E-4, cap: 1.6E-4}
+    Metal2: {res: 5.2E-4, cap: 1.6E-4}
+    Metal3: {res: 5.2E-4, cap: 1.8E-4}
+    Metal4: {res: 5.2E-4, cap: 1.7E-4}
+    Metal5: {res: 5.2E-4, cap: 1.7E-4}
+    TopMetal1: {res: 1.4E-5, cap: 1.4E-4}
+    TopMetal2: {res: 7.0E-6, cap: 1.1E-4}
+VIAS_R:
+  "*":
+    Cont: {res: 2.2E-2}
+    Via1: {res: 2.0E-2}
+    Via2: {res: 2.0E-2}
+    Via3: {res: 2.0E-2}
+    Via4: {res: 2.0E-2}
+    TopVia1: {res: 4.0E-3}
+    TopVia2: {res: 2.2E-3}
+SIGNAL_WIRE_RC_LAYERS: [Metal2, Metal3, Metal4, Metal5]
+CLOCK_WIRE_RC_LAYERS: [Metal2, Metal3, Metal4, Metal5]
 
 FP_SIZING: absolute
 FP_PRUNE_THRESHOLD: 76                     # Un renglón más corto puede no tocar una tira de cada alimentación
