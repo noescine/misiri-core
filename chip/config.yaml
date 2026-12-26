@@ -73,6 +73,7 @@ CORE_AREA: [365, 365, 3755, 3901]
 PL_SOFT_OBSTRUCTIONS:                      # Los dos pasillos entre las memorias de en medio, solo para cables
 - [1159.48, 1351.7, 1299.92, 1978.4]
 - [2820.08, 1351.7, 2960.52, 1978.4]
+KLAYOUT_FILLER_SCRIPT: dir::relleno.py     # El del PDK no cabe en memoria
 MACROS:
   RM_IHPSG13_1P_8192x32_c4:
     gds: [pdk_dir::libs.ref/sg13g2_sram/gds/RM_IHPSG13_1P_8192x32_c4.gds]

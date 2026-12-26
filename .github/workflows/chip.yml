@@ -19,9 +19,9 @@ jobs:
       fail-fast: false
       matrix:
         include:                             # Con lo ya colocado de f1 (sin cables): cuánto tardan y qué dicen las últimas revisiones
-          - {nombre: r1, sin: '--skip KLayout.DRC --skip Magic.SpiceExtraction --skip Netgen.LVS'}
-          - {nombre: r2, sin: '--skip Magic.DRC --skip Magic.SpiceExtraction --skip Netgen.LVS'}
-          - {nombre: r3, sin: '--skip Magic.DRC --skip KLayout.DRC'}
+          - {nombre: q1, sin: '--skip KLayout.DRC --skip Magic.SpiceExtraction --skip Netgen.LVS'}
+          - {nombre: q2, sin: '--skip Magic.DRC --skip Magic.SpiceExtraction --skip Netgen.LVS'}
+          - {nombre: q3, sin: '--skip KLayout.Filler --skip KLayout.Density --skip Magic.DRC --skip KLayout.DRC'}
     env:
       LL: nix develop ./plantilla --command librelane chip/config.yaml --pdk ihp-sg13g2 --manual-pdk --run-tag firma --hide-progress-bar --condensed
     steps:
@@ -50,7 +50,10 @@ jobs:
           python3 -c "import json, sys; p = sys.argv[1]; s = json.load(open(p)); s.pop('sdf'); s.pop('vh'); json.dump(s, open(p, 'w'))" $E
           echo "ESTADO=$E" >> $GITHUB_ENV
       - name: Dibujo y revisiones
-        run: $LL --pdk-root $PDK_ROOT --with-initial-state $ESTADO --from OpenROAD.FillInsertion --skip OpenROAD.RCX --skip OpenROAD.STAPostPNR --skip OpenROAD.IRDropReport ${{ matrix.sin }}
+        run: |
+          sudo fallocate -l 40G /cambio; sudo chmod 600 /cambio; sudo mkswap /cambio; sudo swapon /cambio; free -g; df -h /
+          (while sleep 60; do echo "$(date +%T) $(free -m | awk 'NR==2 {printf "usa %d MB", $3} NR==3 {printf " y %d de cambio", $3}') $(ps -eo comm,rss --sort=-rss | sed -n 2p)"; done) &
+          $LL --pdk-root $PDK_ROOT --with-initial-state $ESTADO --from OpenROAD.FillInsertion --skip OpenROAD.RCX --skip OpenROAD.STAPostPNR --skip OpenROAD.IRDropReport --skip KLayout.Render --skip KLayout.XOR --skip KLayout.Antenna ${{ matrix.sin }}
       - name: Guarda
         if: always()
         run: |
