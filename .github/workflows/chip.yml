@@ -11,41 +11,6 @@ concurrency:
   group: chip-${{ github.sha }}
   cancel-in-progress: true
 jobs:
-  revisa:                                    # Las revisiones de fábrica del que ya está cableado, para no descubrir nada al final
-    runs-on: ubuntu-24.04
-    timeout-minutes: 355
-    permissions: {contents: read, actions: read}
-    env:
-      LL: nix develop ./plantilla --command librelane chip/config.yaml --pdk ihp-sg13g2 --manual-pdk --run-tag firma --hide-progress-bar --condensed
-    steps:
-      - uses: AdityaGarg8/remove-unwanted-software@v5
-        with: {remove-dotnet: "true", remove-android: "true", remove-haskell: "true", remove-codeql: "true", remove-docker-images: "true"}
-      - uses: actions/checkout@v4
-      - uses: DeterminateSystems/nix-installer-action@main
-        with:
-          determinate: false
-          extra-conf: |
-            extra-substituters = https://nix-cache.fossi-foundation.org
-            extra-trusted-public-keys = nix-cache.fossi-foundation.org:3+K59iFwXqKsL7BNu6Guy0v+uTlwsxYQxjspXzqLYQs=
-      - name: Herramientas y proceso
-        run: |
-          git clone -q https://github.com/IHP-GmbH/ihp-sg13-librelane-template plantilla
-          git -C plantilla checkout -q a7c0d22970787d7a250992b6cd4cee65a8ad356a
-          nix develop ./plantilla --command ciel enable e73adb4045731ddec21634146d536380057f6a26 --pdk-root $PWD/pdk --pdk-family ihp-sg13
-          echo "PDK_ROOT=$PWD/pdk" >> $GITHUB_ENV
-      - uses: actions/download-artifact@v4
-        with: {name: D-w1, path: /tmp/d, run-id: 51888871498, github-token: '${{ github.token }}'}
-      - name: Dibujar y revisar
-        run: |
-          sudo fallocate -l 40G /cambio; sudo chmod 600 /cambio; sudo mkswap /cambio; sudo swapon /cambio; free -g; df -h /
-          tar xzPf /tmp/d/estado.tgz; jq 'keys' estado.json
-          $LL --pdk-root $PDK_ROOT --with-initial-state $PWD/estado.json --from Magic.StreamOut --skip Magic.DRC --skip Checker.MagicDRC
-      - name: Guarda
-        if: always()
-        run: |
-          cd chip/runs/firma; ls; df -h . | tail -1; find . -name '*.gds' | xargs ls -la
-          find . -type f \( -name '*.log' -o -name '*.rpt' -o -name '*.json' -o -name 'COMMANDS' -o -name '*.lyrdb' -o -name '*.xml' -o -name '*.png' -o -name '*.xor' \) -size -80M -print0 | tar czf /tmp/R.tgz --null -T -
-      - {uses: actions/upload-artifact@v4, if: always(), with: {name: 'R-w1', path: "/tmp/R.tgz", compression-level: 0}}
   gds:
     runs-on: ubuntu-24.04
     timeout-minutes: 350
@@ -53,12 +18,11 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          # El latch de la instrucción con su propio amplificador, y más margen de retención
-          - {nombre: x1, plano: n1, opciones: '-c RUN_POST_GRT_DESIGN_REPAIR=true -c GRT_DESIGN_REPAIR_MAX_SLEW_PCT=30 -c GRT_DESIGN_REPAIR_MAX_CAP_PCT=20'}
-          - {nombre: x2, plano: n1, opciones: '-c RUN_POST_GRT_DESIGN_REPAIR=true -c GRT_DESIGN_REPAIR_MAX_SLEW_PCT=30 -c GRT_DESIGN_REPAIR_MAX_CAP_PCT=20 -c RUN_POST_GRT_RESIZER_TIMING=true -c GRT_RESIZER_HOLD_SLACK_MARGIN=0.45 -c GRT_RESIZER_SETUP_SLACK_MARGIN=0.3 -c DRT_ANTENNA_REPAIR_ITERS=6'}
-          - {nombre: x3, plano: n1, opciones: '-c DESIGN_REPAIR_MAX_SLEW_PCT=40 -c DESIGN_REPAIR_MAX_CAP_PCT=30'}
-          - {nombre: x4, plano: n3, opciones: '-c RUN_POST_GRT_DESIGN_REPAIR=true -c GRT_DESIGN_REPAIR_MAX_SLEW_PCT=30 -c GRT_DESIGN_REPAIR_MAX_CAP_PCT=20'}
-          - {nombre: x5, plano: n1, opciones: '-c PL_RESIZER_HOLD_SLACK_MARGIN=0.45 -c RUN_POST_GRT_DESIGN_REPAIR=true -c GRT_DESIGN_REPAIR_MAX_SLEW_PCT=50 -c GRT_DESIGN_REPAIR_MAX_CAP_PCT=30'}
+          # La retención se corrige en la esquina rápida, que es donde falla: r1, el margen al acomodar; r2, tras el trazo
+          - {nombre: y1, plano: n1, r1: 0.3, r2: 0.2, lenta: si, opciones: '-c GRT_DESIGN_REPAIR_MAX_SLEW_PCT=50 -c GRT_DESIGN_REPAIR_MAX_CAP_PCT=30'}
+          - {nombre: y2, plano: n1, r1: 0.3, r2: 0.2, opciones: '-c GRT_DESIGN_REPAIR_MAX_SLEW_PCT=50 -c GRT_DESIGN_REPAIR_MAX_CAP_PCT=30'}
+          - {nombre: y3, plano: n1, r1: 0.4, r2: 0.3, lenta: si, opciones: '-c GRT_DESIGN_REPAIR_MAX_SLEW_PCT=50 -c GRT_DESIGN_REPAIR_MAX_CAP_PCT=30 -c DRT_ANTENNA_REPAIR_ITERS=6'}
+          - {nombre: y4, plano: n1, r1: 0.3, r2: 0.2, lenta: si, opciones: '-c DESIGN_REPAIR_MAX_SLEW_PCT=40 -c DESIGN_REPAIR_MAX_CAP_PCT=30 -c GRT_DESIGN_REPAIR_MAX_SLEW_PCT=50 -c GRT_DESIGN_REPAIR_MAX_CAP_PCT=30'}
     env:
       LL: nix develop ./plantilla --command librelane chip/config.yaml --pdk ihp-sg13g2 --manual-pdk --run-tag chip --hide-progress-bar --condensed -c GRT_ALLOW_CONGESTION=true -c GRT_OVERFLOW_ITERS=20 ${{ matrix.opciones }}
     steps:
@@ -114,13 +78,20 @@ jobs:
       - name: Colocar, reloj y ajuste
         timeout-minutes: 90
         run: |
-          $LL --pdk-root $PDK_ROOT --from OpenROAD.Floorplan --to OpenROAD.STAMidPNR-2
+          R="-c PNR_CORNERS=nom_fast_1p32V_m40C -c RSZ_CORNERS=nom_fast_1p32V_m40C"
+          $LL --pdk-root $PDK_ROOT --from OpenROAD.Floorplan --to OpenROAD.ResizerTimingPostCTS -c PL_RESIZER_HOLD_SLACK_MARGIN=0.2
+          $LL --pdk-root $PDK_ROOT --from OpenROAD.ResizerTimingPostCTS --to OpenROAD.ResizerTimingPostCTS $R -c PL_RESIZER_HOLD_SLACK_MARGIN=${{ matrix.r1 }} -c PL_RESIZER_SETUP_SLACK_MARGIN=0
+          $LL --pdk-root $PDK_ROOT --from OpenROAD.STAMidPNR-2 --to OpenROAD.STAMidPNR-2
           bash rapida.sh 1 openroad-stamidpnr-2
       - {name: Guarda C, if: always(), run: bash guarda.sh C openroad-resizertimingpostcts}
       - {uses: actions/upload-artifact@v4, if: always(), with: {name: 'C-${{ matrix.nombre }}', path: "/tmp/C*.tgz", compression-level: 0}}
       - name: Cables, a grandes rasgos
         run: |
-          $LL --pdk-root $PDK_ROOT --from OpenROAD.GlobalRouting --to OpenROAD.STAMidPNR-3
+          R="-c PNR_CORNERS=nom_fast_1p32V_m40C -c RSZ_CORNERS=nom_fast_1p32V_m40C"; P=OpenROAD.ResizerTimingPostGRT
+          $LL --pdk-root $PDK_ROOT --from OpenROAD.GlobalRouting --to OpenROAD.RepairDesignPostGRT -c RUN_POST_GRT_DESIGN_REPAIR=true
+          [ -z "${{ matrix.lenta }}" ] || $LL --pdk-root $PDK_ROOT --from $P --to $P -c RUN_POST_GRT_RESIZER_TIMING=true -c GRT_RESIZER_HOLD_SLACK_MARGIN=0.1 -c GRT_RESIZER_SETUP_SLACK_MARGIN=0.4
+          $LL --pdk-root $PDK_ROOT --from $P --to $P $R -c RUN_POST_GRT_RESIZER_TIMING=true -c GRT_RESIZER_HOLD_SLACK_MARGIN=${{ matrix.r2 }} -c GRT_RESIZER_SETUP_SLACK_MARGIN=0
+          $LL --pdk-root $PDK_ROOT --from Odb.DiodesOnPorts --to OpenROAD.STAMidPNR-3
           bash rapida.sh 2 openroad-stamidpnr-3
       - name: Guarda G
         if: always()
