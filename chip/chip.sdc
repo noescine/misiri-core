@@ -2,7 +2,7 @@
 # chip.sdc: los relojes de misiri_chip y los tiempos de sus patas, en ns y pF.
 #
 # - clk_2 y clk_video entran por sus patas; clk, el del núcleo, es clk_2 a la mitad; m_clk y clk_rgb son clk_video al
-#   revés, ya en la suya. primera vale 1 en la primera mitad de clk y abre el latch de la instrucción.
+#   revés, ya en la suya. primera vale 1 en la primera mitad de clk.
 # - La SDRAM (una de 133 MHz o más) y la imagen (un transmisor de DVI como el TFP410) se revisan contra el reloj que
 #   sale junto con ellas. Lo demás es lento: sale antes de 15 ns y llega antes de 31, de los 40 de clk.
 # -----------------------------------------------------------------------------
@@ -14,9 +14,16 @@ proc maneja {red} { foreach p [get_pins -of_objects [get_nets $red]] { if {[get_
 create_clock -name clk_2     -period 20     [get_pins p_clk/p2c]
 create_clock -name clk_video -period 13.468 [get_pins p_clk_video/p2c]
 create_generated_clock -name clk     -source [get_pins p_clk/p2c] -divide_by 2 [maneja c]
-create_generated_clock -name primera -source [maneja c] -edges {1 2 3} [maneja *u_imem.primera]
 create_generated_clock -name m_clk   -source [get_pins p_clk_video/p2c] -divide_by 1 -invert [get_ports m_clk]
 create_generated_clock -name clk_rgb -source [get_pins p_clk_video/p2c] -divide_by 1 -invert [get_ports clk_rgb]
+
+# El latch de la instrucción lo abre primera. Al acomodar y cablear, OpenROAD lo ve siempre abierto: así tarda la quinta
+# parte en sacar los tiempos. OpenSTA, que es quien los revisa al final, sí lo ve como es
+set adentro {clk_2 clk clk_video}
+if {[namespace exists ord]} { set_case_analysis 1 [get_pins */GATE] } else {
+    create_generated_clock -name primera -source [maneja c] -edges {1 2 3} [maneja *u_imem.primera]
+    lappend adentro primera
+}
 
 # La memoria del programa toma una dirección en cada subida de clk_2: a medio ciclo, la de una constante, y al final, la
 # de la instrucción que sigue o la de lo que se escribe, que tienen el ciclo completo
@@ -56,9 +63,9 @@ set_input_transition 1 [all_inputs]
 # En la retención, un registro suelta y otro toma en el mismo flanco: lo que varíe el oscilador no cuenta
 set_clock_uncertainty -setup $::env(CLOCK_UNCERTAINTY_CONSTRAINT) [all_clocks]
 set_clock_uncertainty -hold 0.1 [all_clocks]
-set_clock_transition $::env(CLOCK_TRANSITION_CONSTRAINT) [get_clocks {clk_2 clk primera clk_video}]
+set_clock_transition $::env(CLOCK_TRANSITION_CONSTRAINT) [get_clocks $adentro]
 set_timing_derate -early [expr 1 - $::env(TIME_DERATING_CONSTRAINT) / 100.0]
 set_timing_derate -late  [expr 1 + $::env(TIME_DERATING_CONSTRAINT) / 100.0]
 # Mientras no hay árbol, los relojes de adentro son ideales: quien acomoda las celdas no tiene cables que medir
 set_propagated_clock [get_clocks {m_clk clk_rgb}]
-if { [llength [get_cells -quiet clkbuf_*]] } { set_propagated_clock [get_clocks {clk_2 clk primera clk_video}] }
+if { [llength [get_cells -quiet clkbuf_*]] } { set_propagated_clock [get_clocks $adentro] }

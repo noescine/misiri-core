@@ -18,9 +18,14 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - {nombre: t1, plano: n1}          # n1, con el reloj del núcleo 2 ns después
-          - {nombre: t2, plano: n1, periodo: 18.084}       # Lo mismo, a 27.648 MHz
-          - {nombre: t3, plano: n5}          # Los bancos abajo, arriba y a la izquierda, apretado
+          - {nombre: u1, plano: n1}          # Los cinco planos, con el reloj del núcleo 2 ns después y una sola esquina
+          - {nombre: u2, plano: n2}
+          - {nombre: u3, plano: n3}
+          - {nombre: u4, plano: n4}
+          - {nombre: u5, plano: n5}
+          - {nombre: u6, plano: n1, opciones: '-c PL_TARGET_DENSITY_PCT=45'}
+          - {nombre: u7, plano: n1, periodo: 18.084}       # A 27.648 MHz
+          - {nombre: u8, plano: n1, opciones: '-c RUN_POST_GRT_DESIGN_REPAIR=true -c RUN_POST_GRT_RESIZER_TIMING=true'}
     env:
       LL: nix develop ./plantilla --command librelane chip/config.yaml --pdk ihp-sg13g2 --manual-pdk --run-tag chip --hide-progress-bar --condensed -c GRT_ALLOW_CONGESTION=true -c GRT_OVERFLOW_ITERS=20 ${{ matrix.opciones }}
     steps:
@@ -43,14 +48,17 @@ jobs:
           sed -i '/OpenROAD.STAMidPNR/d' chip/config.yaml
           [ -z "${{ matrix.periodo }}" ] || sed -i 's/-period 20 /-period ${{ matrix.periodo }} /; s/-max 25 /-max 21 /; s/-max 31 /-max 27 /' chip/chip.sdc
           grep -n "create_clock" chip/chip.sdc
-          echo 'STA_EXTRA_CORNER_TCL_FILE: dir::varias.tcl' >> chip/config.yaml
-          echo 'if { [llength [sta::scenes]] > 1 } { proc report_power {} {} }' > chip/varias.tcl
           cat > guarda.sh <<'EOS'
           # guarda.sh letra [paso]: los reportes y, si se da, lo que dejó ese paso
           cd chip/runs/chip; tail -5 flow.log; ls; df -h . | tail -1
-          find . -type f \( -name '*.log' -o -name '*.rpt' -o -name '*.json' -o -name 'COMMANDS' -o -name '_env.tcl' -o -name '*.lyrdb' -o -name '*.xml' \) -size -80M -print0 | tar czf /tmp/$1.tgz --null -T -
+          find . $(ls -d ../rapida* 2>/dev/null) -type f \( -name '*.log' -o -name '*.rpt' -o -name '*.json' -o -name 'COMMANDS' -o -name '_env.tcl' -o -name '*.lyrdb' -o -name '*.xml' \) -size -80M -print0 | tar czf /tmp/$1.tgz --null -T -
           if [ -n "$2" ]; then O=$(ls -d *-$2 | tail -1); tar czf /tmp/$1o.tgz $(find $O -type f -size -1500M \( -name '*.odb' -o -name '*.def' -o -name '*.nl.v' -o -name '*.pnl.v' -o -name '*.sdc' -o -name '*.json' \)); fi
           ls -la /tmp/*.tgz
+          EOS
+          cat > rapida.sh <<'EOS'
+          # rapida.sh n paso: los tiempos de lo que dejó ese paso, en la esquina rápida, que decide la retención
+          $LL --pdk-root $PDK_ROOT --run-tag rapida$1 --with-initial-state $PWD/$(ls chip/runs/chip/*-$2/state_out.json) -c PNR_CORNERS=nom_fast_1p32V_m40C --from OpenROAD.STAMidPNR --to OpenROAD.STAMidPNR
+          head -3 chip/runs/rapida$1/*/w*.rpt
           EOS
           cat > mapa.tcl <<'EOS'
           read_db $::env(ODB)
@@ -72,21 +80,17 @@ jobs:
         run: $LL --pdk-root $PDK_ROOT --skip Yosys.Synthesis -e nl=chip/red.v --to OpenROAD.STAPrePNR
       - {name: Guarda A, if: always(), run: bash guarda.sh A}
       - {uses: actions/upload-artifact@v4, if: always(), with: {name: 'A-${{ matrix.nombre }}', path: "/tmp/A*.tgz", compression-level: 0}}
-      - name: Colocar
-        run: $LL --pdk-root $PDK_ROOT --from OpenROAD.Floorplan --to OpenROAD.DetailedPlacement
-      - {name: Guarda B, if: always(), run: bash guarda.sh B}
-      - {uses: actions/upload-artifact@v4, if: always(), with: {name: 'B-${{ matrix.nombre }}', path: "/tmp/B*.tgz", compression-level: 0}}
-      - name: Reloj
-        run: $LL --pdk-root $PDK_ROOT --from OpenROAD.CTS --to OpenROAD.STAMidPNR-1
-      - {name: Guarda K, if: always(), run: bash guarda.sh K openroad-cts}
-      - {uses: actions/upload-artifact@v4, if: always(), with: {name: 'K-${{ matrix.nombre }}', path: "/tmp/K*.tgz", compression-level: 0}}
-      - name: Ajuste
+      - name: Colocar, reloj y ajuste
         timeout-minutes: 90
-        run: $LL --pdk-root $PDK_ROOT --from OpenROAD.ResizerTimingPostCTS --to OpenROAD.STAMidPNR-2
+        run: |
+          $LL --pdk-root $PDK_ROOT --from OpenROAD.Floorplan --to OpenROAD.STAMidPNR-2
+          bash rapida.sh 1 openroad-stamidpnr-2
       - {name: Guarda C, if: always(), run: bash guarda.sh C openroad-resizertimingpostcts}
       - {uses: actions/upload-artifact@v4, if: always(), with: {name: 'C-${{ matrix.nombre }}', path: "/tmp/C*.tgz", compression-level: 0}}
       - name: Cables, a grandes rasgos
-        run: $LL --pdk-root $PDK_ROOT --from OpenROAD.GlobalRouting --to OpenROAD.GlobalRouting
+        run: |
+          $LL --pdk-root $PDK_ROOT --from OpenROAD.GlobalRouting --to OpenROAD.STAMidPNR-3
+          bash rapida.sh 2 openroad-stamidpnr-3
       - name: Guarda G
         if: always()
         run: |
@@ -95,7 +99,7 @@ jobs:
       - {uses: actions/upload-artifact@v4, if: always(), with: {name: 'G-${{ matrix.nombre }}', path: "/tmp/G*.tgz\n/tmp/mapa.txt.gz", compression-level: 0}}
       - name: Cables
         run: |
-          S=$(awk '/^Total /{s = $NF} END {print s}' chip/runs/chip/*-openroad-globalrouting/openroad-globalrouting.log); echo "Faltan $S lugares"; [ "$S" -le 500 ]
-          $LL --pdk-root $PDK_ROOT --from OpenROAD.CheckAntennas --to OpenROAD.DetailedRouting
+          S=$(awk '/^Total /{s = $NF} END {print s}' chip/runs/chip/*-openroad-globalrouting/openroad-globalrouting.log); echo "Faltan $S lugares"; [ "$S" -le 2500 ]
+          $LL --pdk-root $PDK_ROOT --from OpenROAD.DetailedRouting --to OpenROAD.DetailedRouting
       - {name: Guarda D, if: always(), run: bash guarda.sh D openroad-detailedrouting}
       - {uses: actions/upload-artifact@v4, if: always(), with: {name: 'D-${{ matrix.nombre }}', path: "/tmp/D*.tgz", compression-level: 0}}

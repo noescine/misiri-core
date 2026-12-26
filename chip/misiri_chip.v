@@ -71,9 +71,11 @@ module misiri_chip (
     // tiene ese tiempo de más para decidir, antes de la bajada de este, a qué memoria o aparato le habla
     reg  mitad;
     wire c;
-    wire [1:0] tarde;
+    wire tarde_1, tarde_2;
     always @(posedge c_2) mitad <= ~mitad;
-    sg13g2_dlygate4sd3_1 u_tarde [2:0] (.A({tarde, mitad}), .X({c, tarde}));
+    sg13g2_dlygate4sd3_1 u_tarde_1 (.A(mitad),   .X(tarde_1));
+    sg13g2_dlygate4sd3_1 u_tarde_2 (.A(tarde_1), .X(tarde_2));
+    sg13g2_dlygate4sd3_1 u_tarde_3 (.A(tarde_2), .X(c));
 `ifndef __pnr__                              // LibreLane de aquí solo saca la alimentación, y no acepta este nombre
     assign u_completo.u_soc.u_memory_controller.u_imem.clk_2 = c_2;
 `endif

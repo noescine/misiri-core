@@ -63,7 +63,14 @@ PNR_SDC_FILE: dir::chip.sdc
 SIGNOFF_SDC_FILE: dir::chip.sdc
 FALLBACK_SDC: dir::chip.sdc
 EXTRA_EXCLUDED_CELLS: ["sg13g2_IOPad*"]   # Las patas también son amplificadores en su biblioteca
-PNR_CORNERS: [nom_slow_1p08V_125C, nom_fast_1p32V_m40C]
+# Se acomoda viendo solo la esquina lenta: con dos, OpenROAD le pone a los relojes que salen de otro los retardos de la
+# otra esquina. La retención, que se decide en la rápida, lleva margen de más; al final se revisan las tres
+PNR_CORNERS: [nom_slow_1p08V_125C]
+RSZ_CORNERS: [nom_slow_1p08V_125C]
+CTS_CORNERS: [nom_slow_1p08V_125C]
+PL_RESIZER_HOLD_SLACK_MARGIN: 0.25
+PL_RESIZER_SETUP_SLACK_MARGIN: 0.5
+RSZ_DONT_TOUCH_RX: tarde                   # Las celdas que atrasan el reloj del núcleo: para OpenROAD son amplificadores de más
 MAX_FANOUT_CONSTRAINT: 32                  # Con los 10 de siempre se hacen cadenas de amplificadores
 
 FP_SIZING: absolute
