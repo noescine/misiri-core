@@ -67,9 +67,9 @@ EXTRA_EXCLUDED_CELLS: ["sg13g2_IOPad*"]   # Las patas también son amplificadore
 PNR_CORNERS: [nom_slow_1p08V_125C]
 RSZ_CORNERS: [nom_slow_1p08V_125C]
 CTS_CORNERS: [nom_slow_1p08V_125C]
-PL_RESIZER_HOLD_SLACK_MARGIN: 0.35
-PL_RESIZER_SETUP_SLACK_MARGIN: 0.5
-RSZ_DONT_TOUCH_RX: tarde                   # Las celdas que atrasan el reloj del núcleo: para OpenROAD son amplificadores de más
+PL_RESIZER_HOLD_SLACK_MARGIN: 0.6
+PL_RESIZER_SETUP_SLACK_MARGIN: 0.8
+RSZ_DONT_TOUCH_RX: "tarde|abre"            # Las celdas puestas a mano en los relojes: para OpenROAD son amplificadores de más
 MAX_FANOUT_CONSTRAINT: 32                  # Con los 10 de siempre se hacen cadenas de amplificadores
 # Lo que pesa una micra de cada capa (kohm y pF) y una vía, medido con RCX sobre un chip nuestro ya cableado. Las cifras
 # del proceso le cargan las vías al Metal2 y dejan en 0 los dos metales de arriba; con ellas, OpenROAD acomoda creyendo

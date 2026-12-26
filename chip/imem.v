@@ -36,7 +36,12 @@ module imem #(
     RM_IHPSG13_1P_8192x32_c4 u_programa (
         .A_CLK(clk_2), .A_MEN(~primera | d_en), .A_WEN(~primera & w_en), .A_REN(1'b1), .A_ADDR(primera ? d_index : sigue), .A_DIN(w_data), .A_DLY(1'b1), .A_DOUT(d_rdata));
 
+    // Lo que abre al latch tiene su compuerta y su amplificador aparte: por los que llevan primera a los multiplexores
+    // se cerraba cuando la memoria ya daba la constante
+    wire abre_x, abre;
+    sg13g2_xor2_1 u_abre_1 (.A(sube), .B(baja), .X(abre_x));
+    sg13g2_buf_16 u_abre_2 (.A(abre_x), .X(abre));
     reg  [31:0] instruccion;
-    always @(*) if (primera) instruccion = d_rdata;
+    always @(*) if (abre) instruccion = d_rdata;
     assign i_rdata = instruccion;
 endmodule

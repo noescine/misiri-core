@@ -15,7 +15,7 @@
 // -----------------------------------------------------------------------------
 module tb_chip;
     reg          clk = 1, clk_video = 0, rst_n = 0, ciclo = 0;
-    always #10    clk = ~clk;                // 50 MHz
+    always #9.042 clk = ~clk;                // 55.296 MHz
     always @(posedge clk) ciclo <= ~ciclo;   // Los del núcleo
     always #6.734 clk_video = ~clk_video;    // 74.25 MHz
 

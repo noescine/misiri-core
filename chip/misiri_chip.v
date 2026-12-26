@@ -3,7 +3,7 @@
 // misiri_chip: MISIRI como un solo chip, en el proceso SG13G2 de IHP (130 nm). Es misiri_completo, igual que en la
 // placa, con sus memorias, el controlador de la SDRAM y las patas.
 //
-// - Dos relojes de afuera: clk, a 50 MHz, y clk_video, a 74.25 MHz, para la imagen, la gpu y la SDRAM. El núcleo y lo
+// - Dos relojes de afuera: clk, a 55.296 MHz, y clk_video, a 74.25 MHz, para la imagen, la gpu y la SDRAM. El núcleo y lo
 //   que habla con él van a la mitad de clk; solo la memoria del programa lo usa completo, porque se lee dos veces por
 //   ciclo. rst_n vale 0 hasta que los dos son estables, y entra a cada lado con dos registros.
 // - El programa llega de la flash (al encender), de la UART o del USB. Antes del primero, imem tiene basura.
@@ -152,7 +152,7 @@ module misiri_chip (
     (* keep *) sg13g2_IOPadIOVss p_iovss [10:0] (`ALIMENTA);
 
     // El dato de una escritura llega siempre junto con su orden: los dos se aceptan a la vez
-    misiri_completo #(.FRECUENCIA(25000000), .AVISO(67108864), .LETRAS(11), .COLA(6)) u_completo (
+    misiri_completo #(.FRECUENCIA(27648000), .AVISO(67108864), .LETRAS(11), .COLA(6)) u_completo (
         .clk(c), .encendido(rst_c), .rst_n(1'b1), .rst_programa_n(),
         .uart_rx(rx), .uart_tx(tx),
         .usb_entra(u_entra), .usb_sale(u_sale), .usb_maneja(u_maneja), .usb_rxf_n(rxf_n), .usb_txe_n(txe_n), .usb_rd_n(rd_n), .usb_wr_n(wr_n), .usb_siwu_n(siwu_n),

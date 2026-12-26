@@ -3,7 +3,7 @@
 # PDK_ROOT puesto: yosys -c chip/sintesis.tcl. LibreLane sigue desde ahí.
 #
 # - Las recetas de LibreLane tratan todo el circuito como un solo bloque: apuran el camino más largo, que tiene
-#   40 ns, y a lo demás le quitan velocidad para ahorrar área. Aquí cada grupo se apura por su cuenta: lo que va de
+#   36 ns, y a lo demás le quitan velocidad para ahorrar área. Aquí cada grupo se apura por su cuenta: lo que va de
 #   la instrucción a la memoria de datos o a una constante, que tiene medio ciclo; lo del reloj de la imagen, y el
 #   resto. Aparte, lo que junta cada pareja de memorias de datos, para que quede entero y junto a ellas, y lo último
 #   antes de la memoria del programa, que le da lo de cada mitad del ciclo: ahí se apoya chip.sdc.
