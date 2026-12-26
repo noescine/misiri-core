@@ -1,6 +1,6 @@
 `timescale 1ns / 1ps
 // -----------------------------------------------------------------------------
-// tb_sdram: el controlador de la SDRAM contra dos memorias que revisan sus tiempos. Órdenes al azar de varias
+// tb_sdram: el controlador de la SDRAM contra sus dos memorias, que revisan sus tiempos. Órdenes al azar de varias
 // imágenes a la vez, como las de la imagen, el dibujo y la Z de la gpu; todo lo leído se compara con lo escrito.
 // Después mide cuántos ciclos cuesta cada orden en los casos que importan.
 // -----------------------------------------------------------------------------
@@ -16,12 +16,13 @@ module tb_sdram;
     wire         lista, puede, llego;
     wire [127:0] leido;
     wire [12:0]  a;
-    wire [1:0]   ba, cs_n, dqm;
+    wire [1:0]   ba;
+    wire [3:0]   dqm;
     wire         ras_n, cas_n, we_n, dq_maneja;
-    wire [15:0]  dq_sale, dq = dq_maneja ? dq_sale : 16'bz;
+    wire [31:0]  dq_sale, dq = dq_maneja ? dq_sale : 32'bz;
     sdram dut (.*, .dq_entra(dq));
-    memoria_sdram m0 (.clk(~clk), .cke(1'b1), .cs_n(cs_n[0]), .*);
-    memoria_sdram m1 (.clk(~clk), .cke(1'b1), .cs_n(cs_n[1]), .*);
+    memoria_sdram m0 (.clk(~clk), .cke(1'b1), .cs_n(1'b0), .dqm(dqm[1:0]), .dq(dq[15:0]),  .*);
+    memoria_sdram m1 (.clk(~clk), .cke(1'b1), .cs_n(1'b0), .dqm(dqm[3:2]), .dq(dq[31:16]), .*);
 
     int errores = 0;
     logic [127:0] mem [int], esperado [$];
@@ -100,11 +101,11 @@ module tb_sdram;
         end
         vaciar();
         $display("tb_sdram: %0d lecturas, %0d refrescos", lecturas, m0.refrescos);
-        medir("leer la imagen", 0, 8.4);
-        medir("llenar un cuadro", 1, 8.5);
-        medir("copiar de una en una", 2, 10.5);
-        medir("copiar de ocho en ocho", 3, 8.7);
-        medir("todo al azar", 4, 14);
+        medir("leer la imagen", 0, 4.2);
+        medir("llenar un cuadro", 1, 4.3);
+        medir("copiar de una en una", 2, 5.8);
+        medir("copiar de ocho en ocho", 3, 4.4);
+        medir("todo al azar", 4, 6.5);
         if (m0.faltas + m1.faltas > 0) mal("la memoria se quejó");
         if (!m0.fresca() || !m1.fresca()) mal("faltaron refrescos");
         if (errores == 0) $display("RESULTADO: OK"); else $display("RESULTADO: FALLA (%0d errores)", errores);

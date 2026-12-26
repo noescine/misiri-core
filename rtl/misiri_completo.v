@@ -56,6 +56,8 @@ module misiri_completo #(
     parameter FRECUENCIA = 60000000,         // La de clk, en Hz: de ahí salen los tiempos de la UART, el sonido y el I2C
     parameter SILENCIO   = FRECUENCIA / 2,   // Medio segundo sin bytes a media carga: el cargador la deja
     parameter AVISO      = 134217728,        // Ciclos entre avisos de por dónde va la consola: 2.2 s a 60 MHz
+    parameter LETRAS     = 14,               // La terminal guarda 2^LETRAS (ver pantalla)
+    parameter COLA       = 9,                // Y la cola de escrituras a la imagen, 2^COLA (ver grafico)
     parameter CON_GPU    = 1                 // 0: sin gpu; grafico va directo a la memoria
 )(
     input  wire         clk,
@@ -231,7 +233,7 @@ module misiri_completo #(
     wire [6:0]  renglon, letra;
     wire [7:0]  columna;
     wire [23:0] fondo;
-    pantalla u_pantalla (
+    pantalla #(.BITS(LETRAS)) u_pantalla (
         .clk          (clk),
         .rst_n        (rst_programa_n),
         .escribir     ((en_consola | en_pantalla) & x_we[0]),
@@ -337,7 +339,7 @@ module misiri_completo #(
         assign gpu_irq      = 1'b0;
     end endgenerate
 
-    grafico u_grafico (
+    grafico #(.COLA(COLA)) u_grafico (
         .clk          (clk),
         .encendido    (encendido),
         .rst_n        (rst_programa_n),

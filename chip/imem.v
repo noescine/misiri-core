@@ -1,8 +1,11 @@
 `timescale 1ns / 1ps
 // -----------------------------------------------------------------------------
-// imem: lo mismo que rtl/memory/imem.v, con las memorias de IHP. Son de un puerto, así que el programa está dos
-// veces: de una salen las instrucciones, en la subida, y de la otra las constantes, en la bajada. Las dos se
-// escriben juntas, y mientras tanto nadie lee: el núcleo está detenido o espera a la flash. Al encender traen basura.
+// imem: lo mismo que rtl/memory/imem.v, con una memoria de IHP. Es de un puerto y se usa dos veces por ciclo: en la
+// subida de clk da la instrucción, o escribe, y en la bajada, una constante. Para eso su reloj, clk_2, sube en los dos
+// flancos de clk; misiri_chip se lo da directo, por su nombre, y así los puertos son los mismos que en la placa.
+// - La instrucción pasa por un latch: abierto en la primera mitad del ciclo y quieto en la segunda, cuando la memoria
+//   ya da otra cosa. Si el núcleo sigue con la misma, se vuelve a leer.
+// - Una escritura también sale por i_rdata, como en la placa. Al encender trae basura.
 // -----------------------------------------------------------------------------
 module imem #(
     parameter WORDS = 8192,
@@ -19,8 +22,21 @@ module imem #(
     input  wire [$clog2(WORDS)-1:0] d_index,
     output wire [31:0]              d_rdata
 );
-    RM_IHPSG13_1P_8192x32_c4 u_instrucciones (
-        .A_CLK(clk),  .A_MEN(w_en | i_en), .A_WEN(w_en), .A_REN(1'b1), .A_ADDR(w_en ? w_index : i_index), .A_DIN(w_data), .A_DLY(1'b1), .A_DOUT(i_rdata));
-    RM_IHPSG13_1P_8192x32_c4 u_constantes (
-        .A_CLK(~clk), .A_MEN(w_en | d_en), .A_WEN(w_en), .A_REN(d_en), .A_ADDR(w_en ? w_index : d_index), .A_DIN(w_data), .A_DLY(1'b1), .A_DOUT(d_rdata));
+    // Distintos en la primera mitad del ciclo. Cambian un poco después que clk, cuando el núcleo ya guardó lo que dejó
+    // la instrucción que termina
+    reg sube, baja;
+    always @(posedge clk) sube <= ~baja;
+    always @(negedge clk) baja <= sube;
+    wire primera = sube ^ baja;
+
+    wire                     clk_2;
+    reg  [$clog2(WORDS)-1:0] esta;           // La que se leyó o se escribió en la última subida
+    wire [$clog2(WORDS)-1:0] sigue = w_en ? w_index : i_en ? i_index : esta;
+    always @(posedge clk) esta <= sigue;
+    RM_IHPSG13_1P_8192x32_c4 u_programa (
+        .A_CLK(clk_2), .A_MEN(~primera | d_en), .A_WEN(~primera & w_en), .A_REN(1'b1), .A_ADDR(primera ? d_index : sigue), .A_DIN(w_data), .A_DLY(1'b1), .A_DOUT(d_rdata));
+
+    reg  [31:0] instruccion;
+    always @(*) if (primera) instruccion = d_rdata;
+    assign i_rdata = instruccion;
 endmodule

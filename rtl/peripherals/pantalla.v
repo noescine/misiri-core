@@ -4,9 +4,11 @@
 // escogen: de 1 a 240 columnas y de 1 a 67 renglones, con letras de 8×16, 16×32 o 32×64 pixeles,
 // en cualquier punto de la imagen de 1920×1080. Al reiniciarse es de 120 × 33 con letras de
 // 16×32, desde (0, 12): cubre la imagen completa.
-// - Las letras viven en un bloque de RAM de doble puerto de 16,384: el núcleo escribe con clk y el
+// - Las letras viven en un bloque de RAM de doble puerto de 2^BITS: el núcleo escribe con clk y el
 //   video lee con clk_pixel. La letra (f, c) está en ((f + arriba) mod renglones) × columnas + c:
 //   subir el texto no copia nada, solo cambia arriba, el renglón de la memoria que se ve arriba.
+//   Con 14 cabe cualquier formato; con 11, 2,047 letras: al reiniciarse es de 80 × 25, y pedir más
+//   deja las columnas y los renglones como estaban.
 // - escribir: un byte, en dato[7:0]. Lo imprimible (0x20 a 0x7E) va en el cursor y lo avanza; de
 //   0x7F a 0xFF sale un recuadro. Después de la última columna, lo siguiente va al inicio del
 //   renglón de abajo. \r regresa al inicio del renglón, \n baja al inicio del siguiente, \b
@@ -24,7 +26,9 @@
 // - poner_lugar: la esquina de arriba a la izquierda, en pixeles: x en dato[10:0] e y en
 //   dato[26:16]. No borra nada. Lo que no cabe en la imagen no se ve.
 // -----------------------------------------------------------------------------
-module pantalla (
+module pantalla #(
+    parameter BITS = 14
+)(
     input  wire        clk,
     input  wire        rst_n,
     input  wire        escribir,
@@ -42,6 +46,8 @@ module pantalla (
     output wire [6:0]  letra               // Dos ciclos de clk_pixel después
 );
     localparam [6:0] ESPACIO = 7'h20;
+    localparam [7:0] C0 = BITS < 12 ? 80 : 120;    // Al reiniciarse
+    localparam [6:0] R0 = BITS < 12 ? 25 : 33;
 
     reg  [7:0]  columnas;
     reg  [6:0]  renglones;
@@ -55,9 +61,9 @@ module pantalla (
     reg  [6:0]  fila;
     reg  [7:0]  col;
     reg         pendiente;                 // Se escribió en la última columna: lo siguiente va abajo
-    reg  [13:0] borra, quedan;             // Lo siguiente que se borra y cuántas letras faltan
+    reg  [BITS-1:0] borra, quedan;         // Lo siguiente que se borra y cuántas letras faltan
 
-    assign ocupada = quedan != 14'd0;
+    assign ocupada = |quedan;
     assign cursor  = {1'b0, fila, col};
 
     // El renglón de la memoria de una fila de la terminal
@@ -74,25 +80,26 @@ module pantalla (
     wire [6:0]  a_letra = pendiente & abajo  ? arriba_sig : arriba;
     wire [6:0]  f_letra = pendiente & ~abajo ? fila + 7'd1 : fila;
     wire [7:0]  c_letra = pendiente ? 8'd0 : col;
-    (* use_dsp = "yes" *) wire [13:0] dir_letra = fisico(f_letra, a_letra, renglones) * columnas + c_letra;
-    (* use_dsp = "yes" *) wire [13:0] todo = renglones * columnas;
-    (* use_dsp = "yes" *) wire [13:0] de_arriba = arriba * columnas;
+    (* use_dsp = "yes" *) wire [BITS-1:0] dir_letra = fisico(f_letra, a_letra, renglones) * columnas + c_letra;
+    (* use_dsp = "yes" *) wire [BITS-1:0] todo = renglones * columnas;
+    (* use_dsp = "yes" *) wire [BITS-1:0] de_arriba = arriba * columnas;
 
     // El puerto del núcleo: borrar, si está ocupada, o la letra nueva
-    wire        we      = ocupada | letra_nueva;
-    wire [13:0] dir     = ocupada ? borra : dir_letra;
-    wire [6:0]  escrita = ocupada ? ESPACIO : (b >= 8'h7F ? 7'h7F : b[6:0]);
+    wire            we      = ocupada | letra_nueva;
+    wire [BITS-1:0] dir     = ocupada ? borra : dir_letra;
+    wire [6:0]      escrita = ocupada ? ESPACIO : (b >= 8'h7F ? 7'h7F : b[6:0]);
 
     // El formato que se pide, recortado a lo que cabe
     wire [7:0] c_pedidas = (dato[7:0] == 8'd0) ? 8'd1 : (dato[7:0] > 8'd240) ? 8'd240 : dato[7:0];
     wire [6:0] r_pedidos = (dato[14:8] == 7'd0) ? 7'd1 : (dato[14:8] > 7'd67) ? 7'd67 : dato[14:8];
 
     (* use_dsp = "yes" *) wire [13:0] pedidas = r_pedidos * c_pedidas;
+    wire        cabe = ~|(pedidas >> BITS);
 
     always @(posedge clk) begin
         if (!rst_n) begin
-            columnas  <= 8'd120;
-            renglones <= 7'd33;
+            columnas  <= C0;
+            renglones <= R0;
             tamano    <= 2'd1;
             opaca     <= 1'b0;
             x0        <= 11'd0;
@@ -101,28 +108,30 @@ module pantalla (
             fila      <= 7'd0;
             col       <= 8'd0;
             pendiente <= 1'b0;
-            borra     <= 14'd0;
-            quedan    <= 14'd3960;
+            borra     <= 0;
+            quedan    <= R0 * C0;
         end else begin
             if (ocupada) begin
-                borra  <= borra + 14'd1;
-                quedan <= quedan - 14'd1;
+                borra  <= borra + 1'b1;
+                quedan <= quedan - 1'b1;
             end
             if (poner_lugar) begin
                 x0 <= dato[10:0];
                 y0 <= dato[26:16];
             end
             if (poner_formato) begin
-                columnas  <= c_pedidas;
-                renglones <= r_pedidos;
+                if (cabe) begin
+                    columnas  <= c_pedidas;
+                    renglones <= r_pedidos;
+                end
                 tamano    <= dato[17] ? 2'd2 : dato[17:16];
                 opaca     <= dato[20];
                 arriba    <= 7'd0;
                 fila      <= 7'd0;
                 col       <= 8'd0;
                 pendiente <= 1'b0;
-                borra     <= 14'd0;
-                quedan    <= pedidas;
+                borra     <= 0;
+                quedan    <= cabe ? pedidas[BITS-1:0] : todo;
             end else if (poner_cursor) begin
                 fila      <= (dato[15:8] >= {1'b0, renglones}) ? renglones - 7'd1 : dato[14:8];
                 col       <= (dato[7:0] >= columnas) ? columnas - 8'd1 : dato[7:0];
@@ -134,7 +143,7 @@ module pantalla (
                     col       <= {7'd0, columnas != 8'd1};
                     pendiente <= columnas == 8'd1;
                     if (abajo) begin               // Subió: se borra el resto del renglón nuevo
-                        borra  <= de_arriba + 14'd1;
+                        borra  <= de_arriba + 1'b1;
                         quedan <= columnas - 8'd1;
                     end
                 end else if (col == columnas - 8'd1) begin
@@ -165,7 +174,7 @@ module pantalla (
                         fila      <= 7'd0;
                         col       <= 8'd0;
                         pendiente <= 1'b0;
-                        borra     <= 14'd0;
+                        borra     <= 0;
                         quedan    <= todo;
                     end
                     default: ;                     // Los demás de control no hacen nada
@@ -176,14 +185,14 @@ module pantalla (
 
     // ---- El puerto del video: el renglón de la terminal se vuelve el de la memoria, y luego la letra.
     // El formato cruza de clk: si cambia a medio cuadro, ese cuadro puede verse mal
-    (* use_dsp = "yes" *) reg [13:0] base;
-    reg [7:0]  col_1;
-    wire [13:0] vista = base + col_1;
+    (* use_dsp = "yes" *) reg [BITS-1:0] base;
+    reg  [7:0]      col_1;
+    wire [BITS-1:0] vista = base + col_1;
     always @(posedge clk_pixel) begin
         base  <= fisico(renglon, arriba, renglones) * columnas;
         col_1 <= columna;
     end
-    ram #(.ANCHO(7), .BITS(14), .MEMORIA("block")) u_letras (
+    ram #(.ANCHO(7), .BITS(BITS), .MEMORIA("block")) u_letras (
         .clk_a (clk),       .pone (we),   .dir_a (dir),   .dato_a (escrita),
         .clk_b (clk_pixel), .lee  (1'b1), .dir_b (vista), .dato_b (letra)
     );

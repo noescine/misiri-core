@@ -3,7 +3,7 @@
 // grafico: la imagen que va detrás de la terminal en HDMI1. Está en la DDR3 y el núcleo solo la
 // escribe: lo que deja ahí ya no es asunto suyo. Este módulo la lleva a la memoria y la lee para
 // el video, cada parte con su reloj.
-// - Núcleo (clk): cada escritura entra a una cola de 512 y el núcleo sigue. Solo si la cola está
+// - Núcleo (clk): cada escritura entra a una cola de 2^COLA y el núcleo sigue. Solo si la cola está
 //   llena, lleno le pide esperar. La ventana es de 128 MiB: la palabra p va al byte 4p de la DDR3,
 //   con sus bytes en el orden de siempre (el byte 0 de la palabra en 4p).
 // - Cada punto de la imagen es un byte: un color de la paleta. La imagen p empieza en p × 4 MiB y
@@ -24,7 +24,9 @@
 //   modo es el de hdmi en ese cuadro. Al cambiar, el primer renglón del cuadro nuevo se lee con
 //   el tamaño del anterior; el monitor tarda más que eso en volver a sincronizarse.
 // -----------------------------------------------------------------------------
-module grafico (
+module grafico #(
+    parameter COLA = 9
+)(
     input  wire         clk,
     input  wire         encendido,          // 0 solo al encender: la cola empieza vacía
     input  wire         rst_n,
@@ -85,7 +87,7 @@ module grafico (
     wire        vacia;
     wire [60:0] escrita;
     reg         sacar;
-    cola #(.ANCHO(61), .BITS(9)) u_cola (
+    cola #(.ANCHO(61), .BITS(COLA)) u_cola (
         .clk_a (clk),    .rst_a_n (encendido), .poner (escribir), .dato_a ({palabra, bytes, dato}), .llena (lleno),
         .clk_b (ui_clk), .rst_b_n (ui_rst_n),  .sacar (sacar),    .dato_b (escrita),                 .vacia (vacia)
     );

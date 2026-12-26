@@ -8,7 +8,8 @@ set ihp $::env(PDK_ROOT)/ihp-sg13g2/libs.ref
 foreach l [glob $ihp/sg13g2_stdcell/lib/*_typ_1p20V_25C.lib $ihp/sg13g2_io/lib/*_typ_1p2V_3p3V_25C.lib $ihp/sg13g2_sram/lib/*_typ_1p20V_25C.lib] { read_liberty $l }
 read_verilog $::env(RED)
 link_design misiri_chip
-create_clock -name clk       -period 40     [get_pins p_clk/p2c]
+create_clock -name clk_2     -period 20     [get_pins p_clk/p2c]
+foreach p [get_pins -of_objects [get_nets c]] { if {[get_property $p direction] eq "output"} { create_generated_clock -name clk -source [get_pins p_clk/p2c] -divide_by 2 $p } }
 create_clock -name clk_video -period 13.468 [get_pins p_clk_video/p2c]
 set_propagated_clock [all_clocks]
 set_load 12 [all_outputs]

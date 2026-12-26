@@ -3,11 +3,12 @@
 // misiri_chip: MISIRI como un solo chip, en el proceso SG13G2 de IHP (130 nm). Es misiri_completo, igual que en la
 // placa, con sus memorias, el controlador de la SDRAM y las patas.
 //
-// - Dos relojes de afuera: clk, a 25 MHz, para el núcleo y lo que habla con él, y clk_video, a 74.25 MHz, para la
-//   imagen, la gpu y la SDRAM. rst_n vale 0 hasta que los dos son estables, y entra a cada uno con dos registros.
+// - Dos relojes de afuera: clk, a 50 MHz, y clk_video, a 74.25 MHz, para la imagen, la gpu y la SDRAM. El núcleo y lo
+//   que habla con él van a la mitad de clk; solo la memoria del programa lo usa completo, porque se lee dos veces por
+//   ciclo. rst_n vale 0 hasta que los dos son estables, y entra a cada lado con dos registros.
 // - El programa llega de la flash (al encender), de la UART o del USB. Antes del primero, imem tiene basura.
 // - La imagen sale en paralelo, de 24 bits, para un transmisor de DVI o un panel: todo cambia en la bajada de
-//   clk_rgb. La SDRAM son dos de 64 MB; su CKE va fijo a 3.3 V.
+//   clk_rgb. La SDRAM son dos de 64 MB, una en cada mitad de m_dq; su CKE va fijo a 3.3 V, y su CS#, a tierra.
 // - gpio son los pines 0 a 15 de J9 en la placa, y scl y sda, las líneas 0 de su I2C.
 // -----------------------------------------------------------------------------
 `ifdef USE_POWER_PINS
@@ -49,24 +50,26 @@ module misiri_chip (
     output wire        vsync,
 
     output wire        m_clk,                // La SDRAM
-    output wire [1:0]  m_cs_n,
     output wire        m_ras_n,
     output wire        m_cas_n,
     output wire        m_we_n,
     output wire [1:0]  m_ba,
     output wire [12:0] m_a,
-    output wire [1:0]  m_dqm,
-    inout  wire [15:0] m_dq,
+    output wire [3:0]  m_dqm,
+    inout  wire [31:0] m_dq,
 
     inout  wire [15:0] gpio,
     inout  wire        scl,
     inout  wire        sda
 );
     // ---- Relojes y reset
-    wire c, v, r, rst_c, rst_v;
-    `ENTRA(p_clk,       clk,       c)
+    wire c_2, v, r, rst_c, rst_v;
+    `ENTRA(p_clk,       clk,       c_2)
     `ENTRA(p_clk_video, clk_video, v)
     `ENTRA(p_rst_n,     rst_n,     r)
+    reg c;                                   // El del núcleo
+    always @(posedge c_2) c <= ~c;
+    assign u_completo.u_soc.u_memory_controller.u_imem.clk_2 = c_2;
     reg [1:0] rst_c_v, rst_v_v;
     always @(posedge c) rst_c_v <= {rst_c_v[0], r};
     always @(posedge v) rst_v_v <= {rst_v_v[0], r};
@@ -114,32 +117,33 @@ module misiri_chip (
     wire [2:0]   orden;
     wire         pide, puede, lista, llego, ras_n, cas_n, we_n, dq_maneja;
     wire [127:0] escrito, leido;
-    wire [15:0]  tapa, dq_sale, dq_entra;
+    wire [15:0]  tapa;
+    wire [31:0]  dq_sale, dq_entra;
     wire [12:0]  a;
-    wire [1:0]   ba, m_cs, dqm;
+    wire [3:0]   dqm;
+    wire [1:0]   ba;
     sdram u_sdram (
         .clk(v), .rst_n(rst_v), .lista(lista),
         .pide(pide), .pide_leer(orden[0]), .pide_dir(dir[25:3]), .pide_dato(escrito), .pide_tapa(tapa), .puede(puede), .leido(leido), .llego(llego),
-        .a(a), .ba(ba), .cs_n(m_cs), .ras_n(ras_n), .cas_n(cas_n), .we_n(we_n), .dqm(dqm), .dq_sale(dq_sale), .dq_maneja(dq_maneja), .dq_entra(dq_entra)
+        .a(a), .ba(ba), .ras_n(ras_n), .cas_n(cas_n), .we_n(we_n), .dqm(dqm), .dq_sale(dq_sale), .dq_maneja(dq_maneja), .dq_entra(dq_entra)
     );
     `SALE (p_m_clk,         m_clk,   ~v)
-    `SALE (p_m_cs_n [1:0],  m_cs_n,  m_cs)
     `SALE (p_m_ras_n,       m_ras_n, ras_n)
     `SALE (p_m_cas_n,       m_cas_n, cas_n)
     `SALE (p_m_we_n,        m_we_n,  we_n)
     `SALE (p_m_ba [1:0],    m_ba,    ba)
     `SALE (p_m_a [12:0],    m_a,     a)
-    `SALE (p_m_dqm [1:0],   m_dqm,   dqm)
-    `DOBLE(p_m_dq [15:0],   m_dq,    dq_sale, dq_maneja, dq_entra)
+    `SALE (p_m_dqm [3:0],   m_dqm,   dqm)
+    `DOBLE(p_m_dq [31:0],   m_dq,    dq_sale, dq_maneja, dq_entra)
 
-    // ---- La alimentación
+    // ---- La alimentación: una pata por cada cuatro o cinco señales que salen, por los 32 datos que cambian a la vez
     (* keep *) sg13g2_IOPadVdd   p_vdd   [3:0] (`ALIMENTA);
     (* keep *) sg13g2_IOPadVss   p_vss   [3:0] (`ALIMENTA);
-    (* keep *) sg13g2_IOPadIOVdd p_iovdd [7:0] (`ALIMENTA);
-    (* keep *) sg13g2_IOPadIOVss p_iovss [8:0] (`ALIMENTA);
+    (* keep *) sg13g2_IOPadIOVdd p_iovdd [9:0] (`ALIMENTA);
+    (* keep *) sg13g2_IOPadIOVss p_iovss [10:0] (`ALIMENTA);
 
     // El dato de una escritura llega siempre junto con su orden: los dos se aceptan a la vez
-    misiri_completo #(.FRECUENCIA(25000000), .AVISO(67108864)) u_completo (
+    misiri_completo #(.FRECUENCIA(25000000), .AVISO(67108864), .LETRAS(11), .COLA(6)) u_completo (
         .clk(c), .encendido(rst_c), .rst_n(1'b1), .rst_programa_n(),
         .uart_rx(rx), .uart_tx(tx),
         .usb_entra(u_entra), .usb_sale(u_sale), .usb_maneja(u_maneja), .usb_rxf_n(rxf_n), .usb_txe_n(txe_n), .usb_rd_n(rd_n), .usb_wr_n(wr_n), .usb_siwu_n(siwu_n),

@@ -1,7 +1,8 @@
 # -----------------------------------------------------------------------------
 # chip.sdc: los relojes de misiri_chip y los tiempos de sus patas, en ns y pF.
 #
-# - clk y clk_video entran por sus patas; m_clk y clk_rgb son clk_video al revés, ya en la suya.
+# - clk_2 y clk_video entran por sus patas; clk, el del núcleo, es clk_2 a la mitad; m_clk y clk_rgb son clk_video al
+#   revés, ya en la suya. primera vale 1 en la primera mitad de clk y abre el latch de la instrucción.
 # - La SDRAM (una de 133 MHz o más) y la imagen (un transmisor de DVI como el TFP410) se revisan contra el reloj que
 #   sale junto con ellas. Lo demás es lento: sale antes de 15 ns y llega antes de 31, de los 40 de clk.
 # -----------------------------------------------------------------------------
@@ -9,19 +10,29 @@ current_design $::env(DESIGN_NAME)
 set_units -time ns
 set_max_fanout $::env(MAX_FANOUT_CONSTRAINT) [current_design]
 
-create_clock -name clk       -period 40     [get_pins p_clk/p2c]
+proc maneja {red} { foreach p [get_pins -of_objects [get_nets $red]] { if {[get_property $p direction] eq "output"} { return $p } }; error "nadie maneja $red" }
+create_clock -name clk_2     -period 20     [get_pins p_clk/p2c]
 create_clock -name clk_video -period 13.468 [get_pins p_clk_video/p2c]
+create_generated_clock -name clk     -source [get_pins p_clk/p2c] -divide_by 2 [maneja c]
+create_generated_clock -name primera -source [maneja c] -edges {1 2 3} [maneja *u_imem.primera]
 create_generated_clock -name m_clk   -source [get_pins p_clk_video/p2c] -divide_by 1 -invert [get_ports m_clk]
 create_generated_clock -name clk_rgb -source [get_pins p_clk_video/p2c] -divide_by 1 -invert [get_ports clk_rgb]
 
-# Entre los dos relojes todo pasa por dos registros. Lo que se cuida es que los bits de una cuenta en código Gray no
+# La memoria del programa toma una dirección en cada subida de clk_2: a medio ciclo, la de una constante, y al final, la
+# de la instrucción que sigue, que tiene el ciclo completo
+set sigue [get_nets *u_imem.sigue*]
+if {[llength $sigue] != 13} { error "la dirección que sigue tiene [llength $sigue] cables" }
+set_multicycle_path 2 -setup -end -through $sigue -to [get_clocks clk_2]
+set_multicycle_path 1 -hold  -end -through $sigue -to [get_clocks clk_2]
+
+# Entre clk y clk_video todo pasa por dos registros. Lo que se cuida es que los bits de una cuenta en código Gray no
 # lleguen separados por más de un ciclo
 set_max_delay -ignore_clock_latency 13 -from [get_clocks clk] -to [get_clocks clk_video]
 set_max_delay -ignore_clock_latency 13 -from [get_clocks clk_video] -to [get_clocks clk]
 set_false_path -hold -from [get_clocks clk] -to [get_clocks clk_video]
 set_false_path -hold -from [get_clocks clk_video] -to [get_clocks clk]
 
-set memoria [get_ports {m_cs_n[*] m_ras_n m_cas_n m_we_n m_ba[*] m_a[*] m_dqm[*] m_dq[*]}]
+set memoria [get_ports {m_ras_n m_cas_n m_we_n m_ba[*] m_a[*] m_dqm[*] m_dq[*]}]
 set_output_delay -clock m_clk -max 1.5  $memoria
 set_output_delay -clock m_clk -min -1.0 $memoria
 set_input_delay  -clock m_clk -max 6.5  [get_ports {m_dq[*]}]
@@ -45,9 +56,9 @@ set_input_transition 1 [all_inputs]
 # En la retención, un registro suelta y otro toma en el mismo flanco: lo que varíe el oscilador no cuenta
 set_clock_uncertainty -setup $::env(CLOCK_UNCERTAINTY_CONSTRAINT) [all_clocks]
 set_clock_uncertainty -hold 0.1 [all_clocks]
-set_clock_transition $::env(CLOCK_TRANSITION_CONSTRAINT) [get_clocks {clk clk_video}]
+set_clock_transition $::env(CLOCK_TRANSITION_CONSTRAINT) [get_clocks {clk_2 clk primera clk_video}]
 set_timing_derate -early [expr 1 - $::env(TIME_DERATING_CONSTRAINT) / 100.0]
 set_timing_derate -late  [expr 1 + $::env(TIME_DERATING_CONSTRAINT) / 100.0]
-# Mientras no hay árbol, clk y clk_video son ideales: quien acomoda las celdas no tiene cables de reloj que medir
+# Mientras no hay árbol, los relojes de adentro son ideales: quien acomoda las celdas no tiene cables que medir
 set_propagated_clock [get_clocks {m_clk clk_rgb}]
-if { [llength [get_cells -quiet clkbuf_*]] } { set_propagated_clock [get_clocks {clk clk_video}] }
+if { [llength [get_cells -quiet clkbuf_*]] } { set_propagated_clock [get_clocks {clk_2 clk primera clk_video}] }

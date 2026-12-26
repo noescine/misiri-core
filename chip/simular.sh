@@ -17,7 +17,9 @@ echo 'module bondpad_70x70_novias (input wire pad); endmodule' >> "$d/celdas.v" 
 # Los archivos y las memorias son los de config.yaml
 rtl=$(sed -n 's/^- dir:://p' config.yaml)
 memorias=$(sed -n "s#^ *vh: \[pdk_dir::libs.ref\(.*\)\].*#$ihp\1#p" config.yaml)
-modelos=$(ls $ihp/sg13g2_sram/verilog/RM_IHPSG13_{1P_core_behavioral,1P_core_behavioral_bm_bist,2P_core_behavioral_bm_bist_ideal}.v)
+# La del programa da lo suyo 3 ns después de su reloj, no en el mismo instante: ahí el núcleo todavía guarda lo anterior
+sed 's/dr_r *<= */dr_r <= #3 /' $ihp/sg13g2_sram/verilog/RM_IHPSG13_1P_core_behavioral.v > "$d/programa.v"
+modelos="$d/programa.v $(ls $ihp/sg13g2_sram/verilog/RM_IHPSG13_{1P_core_behavioral_bm_bist,2P_core_behavioral_bm_bist_ideal}.v)"
 armar() {
     verilator --binary --timing -j 0 -Wno-fatal -Wno-lint --relative-includes -I../tb --x-initial unique +define+FUNCTIONAL --top-module tb_chip \
         -Mdir "$d/$1" "${@:2}" tb_chip.sv memoria_sdram.sv $memorias $modelos $ihp/sg13g2_io/verilog/sg13g2_io.v > "$d/$1.txt" 2>&1 || { tail -n 30 "$d/$1.txt"; exit 1; }

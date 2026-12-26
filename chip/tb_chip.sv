@@ -14,36 +14,37 @@
 //                       para consumo.tcl
 // -----------------------------------------------------------------------------
 module tb_chip;
-    reg          clk = 0, clk_video = 0, rst_n = 0;
-    always #20    clk = ~clk;                // 25 MHz
+    reg          clk = 1, clk_video = 0, rst_n = 0, ciclo = 0;
+    always #10    clk = ~clk;                // 50 MHz
+    always @(posedge clk) ciclo <= ~ciclo;   // Los del núcleo
     always #6.734 clk_video = ~clk_video;    // 74.25 MHz
 
     wire        uart_rx = 1, uart_tx, usb_rxf_n, usb_txe_n, usb_rd_n, usb_wr_n, usb_siwu_n, flash_cs_n, flash_sck, flash_mosi, flash_miso;
     wire [7:0]  usb_d;
     wire        clk_rgb, de, hsync, vsync, m_clk, m_ras_n, m_cas_n, m_we_n, scl, sda;
     wire [23:0] rgb;
-    wire [1:0]  m_cs_n, m_ba, m_dqm;
+    wire [1:0]  m_ba;
+    wire [3:0]  m_dqm;
     wire [12:0] m_a;
-    wire [15:0] m_dq, gpio;
+    wire [31:0] m_dq;
+    wire [15:0] gpio;
     misiri_chip dut (.*);
 
     ft232h ft (.d(usb_d), .rxf_n(usb_rxf_n), .txe_n(usb_txe_n), .rd_n(usb_rd_n), .wr_n(usb_wr_n), .siwu_n(usb_siwu_n));
     w25q   w25 (.sck(flash_sck), .cs_n(flash_cs_n), .mosi(flash_mosi), .miso(flash_miso));
-    memoria_sdram m0 (.clk(m_clk), .cke(1'b1), .cs_n(m_cs_n[0]), .ras_n(m_ras_n), .cas_n(m_cas_n), .we_n(m_we_n), .ba(m_ba), .dqm(m_dqm), .a(m_a), .dq(m_dq));
-    memoria_sdram m1 (.clk(m_clk), .cke(1'b1), .cs_n(m_cs_n[1]), .ras_n(m_ras_n), .cas_n(m_cas_n), .we_n(m_we_n), .ba(m_ba), .dqm(m_dqm), .a(m_a), .dq(m_dq));
+    memoria_sdram m0 (.clk(m_clk), .cke(1'b1), .cs_n(1'b0), .ras_n(m_ras_n), .cas_n(m_cas_n), .we_n(m_we_n), .ba(m_ba), .dqm(m_dqm[1:0]), .a(m_a), .dq(m_dq[15:0]));
+    memoria_sdram m1 (.clk(m_clk), .cke(1'b1), .cs_n(1'b0), .ras_n(m_ras_n), .cas_n(m_cas_n), .we_n(m_we_n), .ba(m_ba), .dqm(m_dqm[3:2]), .a(m_a), .dq(m_dq[31:16]));
     pullup (flash_miso);
     pullup (scl);
     pullup (sda);
 
     // ---- La huella: FNV de lo que sale por las patas, en cada punto del video
     reg  [31:0] huella = 0;
-    wire [95:0] salidas = {3'd0, uart_tx, usb_rd_n, usb_wr_n, usb_siwu_n, usb_d, flash_cs_n, flash_sck, flash_mosi, rgb, de, hsync, vsync,
-                           m_cs_n, m_ras_n, m_cas_n, m_we_n, m_ba, m_a, m_dqm, m_dq, scl, sda};
+    wire [3:0][31:0] salidas = {30'd0, uart_tx, usb_rd_n, usb_wr_n, usb_siwu_n, usb_d, flash_cs_n, flash_sck, flash_mosi, rgb, de, hsync, vsync,
+                                m_ras_n, m_cas_n, m_we_n, m_ba, m_a, m_dqm, m_dq, scl, sda};
     always @(negedge clk_video) begin
         #1.001;                              // Nunca en el mismo instante que un flanco de clk
-        huella = (huella ^ salidas[31:0])  * 32'h01000193;
-        huella = (huella ^ salidas[63:32]) * 32'h01000193;
-        huella = (huella ^ salidas[95:64]) * 32'h01000193;
+        foreach (salidas[k]) huella = (huella ^ salidas[k]) * 32'h01000193;
     end
 
     int    errores = 0;
@@ -52,7 +53,7 @@ module tb_chip;
 
     // ---- Una carga, como la hace la PC
     task automatic esperar_usb(string que);
-        for (int k = 0; k < 20000 && ft.a_pc.size() < que.len(); k++) @(posedge clk);
+        for (int k = 0; k < 20000 && ft.a_pc.size() < que.len(); k++) @(posedge ciclo);
         if (ft.recibido() != que) mal($sformatf("esperaba \"%s\" y llegó \"%s\"", que, ft.recibido()));
         ft.a_pc.delete();
     endtask
@@ -69,14 +70,14 @@ module tb_chip;
         mandar(32'h3CC35AA5);
         // Antes de STRT puede llegar algo del programa anterior
         for (int k = 0; k < 20000; k++) begin
-            @(posedge clk);
+            @(posedge ciclo);
             if (ft.a_pc.size() >= 6 && ft.a_pc[$] == 8'h0A && ft.a_pc[ft.a_pc.size() - 6] == "S") break;
         end
         ft.a_pc.delete();
         mandar(n);
         for (int k = 0; k < n; k++) begin mandar(programa[k]); suma += programa[k]; end
         mandar(suma);
-        while (ft.de_pc.size() > 0) @(posedge clk);
+        while (ft.de_pc.size() > 0) @(posedge ciclo);
         esperar_usb("RDY\r\n");
     endtask
 
@@ -85,13 +86,10 @@ module tb_chip;
     bit     fin = 0;
     bit [31:0] resultado;
 `ifndef COMPUERTAS
-    always @(posedge clk) if (dut.u_completo.x_req && dut.u_completo.x_we == 4'hF && dut.u_completo.x_addr == 1 && !fin) begin
+    always @(posedge dut.c) if (dut.u_completo.x_req && dut.u_completo.x_we == 4'hF && dut.u_completo.x_addr == 1 && !fin) begin
         fin       = 1;
         resultado = dut.u_completo.x_wdata;
     end
-    // Lo que las memorias de un puerto dan por hecho
-    always @(posedge clk) if (rst_n && dut.u_completo.u_soc.u_memory_controller.u_imem.w_en && dut.u_completo.u_soc.u_memory_controller.u_imem.d_en)
-        mal("se escribe imem mientras se lee una constante");
     always @(posedge clk_video) if (rst_n && dut.pide && dut.puede && dut.u_completo.app_wdf_wren == dut.orden[0]) mal("una orden sin su dato");
 `endif
     task automatic correr(string nombre, longint ciclos, output longint tardo);
@@ -100,9 +98,9 @@ module tb_chip;
         huella = 0; fin = 0; tardo = 0;
         while (tardo < ciclos && !fin) begin
             if (tardo == ciclos - 10000 && $value$plusargs("saif=%s", s)) begin $dumpfile(s); $dumpvars(0, dut); end
-            @(posedge clk); tardo++;
+            @(posedge ciclo); tardo++;
         end
-        if (fin) begin repeat (3000) @(posedge clk); tardo += 3000; end
+        if (fin) begin repeat (3000) @(posedge ciclo); tardo += 3000; end
         s = ft.recibido();
         $write("%s", s);
         if (fin && resultado != 0) mal($sformatf("%s informa %0d (%h)", nombre, resultado, resultado));

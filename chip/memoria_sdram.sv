@@ -1,7 +1,7 @@
 `timescale 1ns / 1ps
 // -----------------------------------------------------------------------------
 // memoria_sdram: una SDRAM de 64 MB (32M x 16) para simular, con los peores tiempos de las comunes de 143 MHz
-// (IS42S16320F-7, AS4C32M16SB-7). Contesta con latencia de 2 y ráfagas de 8, y apunta en faltas cada regla de su
+// (IS42S16320F-7, AS4C32M16SB-7). Contesta con latencia de 2 y ráfagas de 4, y apunta en faltas cada regla de su
 // hoja que no se le respete, menos en el primer microsegundo, antes del reset. Mientras sus datos no valen, saca
 // basura.
 // -----------------------------------------------------------------------------
@@ -49,7 +49,7 @@ module memoria_sdram (
         if (saca) begin
             saca_dato = mem[dir];
             saca_que  = {{8{tapa_antes[1]}}, {8{tapa_antes[0]}}};
-            dir       = {dir[24:3], dir[2:0] + 3'd1};
+            dir       = {dir[24:2], dir[1:0] + 2'd1};
             lee_n     = lee_n - 1;
         end
         tapa_antes = dqm;
@@ -67,11 +67,11 @@ module memoria_sdram (
             3'b101, 3'b100: begin                            // Leer o escribir
                 if (!abierta[ba]) mal("usar un banco cerrado");
                 if (sube - abre_t[ba] < tRCD) mal("tRCD");
-                if (a[10] || a[2:0] != 0) mal("columna");
+                if (a[10] || a[1:0] != 0) mal("columna");
                 if (lee_n > 0 || esc_n > 0) mal("ráfaga cortada");
                 if (!we_n && saca) mal("escribir encima de lo que se lee");
                 dir = {fila[ba], ba, a[9:0]};
-                if (we_n) begin lee_n = 8; b_lee = ba; end else begin esc_n = 8; b_esc = ba; end
+                if (we_n) begin lee_n = 4; b_lee = ba; end else begin esc_n = 4; b_esc = ba; end
             end
             3'b010: begin                                    // Cerrar
                 if (a[10] ? abierta != 0 && (sube - ultima_abre < tRAS) : sube - abre_t[ba] < tRAS) mal("tRAS");
@@ -97,7 +97,7 @@ module memoria_sdram (
             3'b000: begin                                    // El modo
                 if (abierta != 0 || refrescos < 8) mal("modo antes de tiempo");
                 if (sube - refresca_t < tRFC) mal("tRFC al poner el modo");
-                if (a != 13'h023 || ba != 0) mal("modo");
+                if (a != 13'h022 || ba != 0) mal("modo");
                 encendido = 2; modo_t = sube;
             end
             3'b110: mal("orden de cortar");
@@ -109,7 +109,7 @@ module memoria_sdram (
             if (^dq === 1'bx) mal("dato sin valor");
             if (!dqm[0]) mem[dir][7:0]  = dq[7:0];
             if (!dqm[1]) mem[dir][15:8] = dq[15:8];
-            dir = {dir[24:3], dir[2:0] + 3'd1};
+            dir = {dir[24:2], dir[1:0] + 2'd1};
             dato_t[b_esc] = sube;
             esc_n = esc_n - 1;
         end

@@ -3,9 +3,10 @@
 # SG13G2 de IHP. Lo corre .github/workflows/chip.yml; bondpad_70x70_novias viene de la plantilla de IHP, que
 # ese archivo pone en plantilla/.
 #
-# - El plano: abajo, la memoria de programa y dos bancos de la de datos; encima, un canal para el núcleo; luego los
-#   otros seis bancos y las letras de la terminal; otro canal, para la gpu, el video y la SDRAM, y arriba lo
-#   demás. Las memorias tienen sus señales de un solo lado, y ese lado mira siempre a un canal.
+# - El plano: a los lados, los ocho bancos de la memoria de datos, cada pareja frente a frente, con un canal entre las
+#   dos; en medio, de abajo hacia arriba, la memoria del programa, el núcleo y la gpu, con las memorias de la imagen a la
+#   izquierda y las suyas a la derecha. Una memoria no deja pasar cables encima, salvo
+#   los de Metal5, que van acostados: por eso arriba queda abierto, para la SDRAM.
 # -----------------------------------------------------------------------------
 meta:
   version: 3
@@ -63,16 +64,15 @@ SIGNOFF_SDC_FILE: dir::chip.sdc
 FALLBACK_SDC: dir::chip.sdc
 EXTRA_EXCLUDED_CELLS: ["sg13g2_IOPad*"]   # Las patas también son amplificadores en su biblioteca
 PNR_CORNERS: [nom_slow_1p08V_125C, nom_fast_1p32V_m40C]
+MAX_FANOUT_CONSTRAINT: 32                  # Con los 10 de siempre se hacen cadenas de amplificadores
 
 FP_SIZING: absolute
 FP_PRUNE_THRESHOLD: 76                     # Un renglón más corto puede no tocar una tira de cada alimentación
 PL_TARGET_DENSITY_PCT: 55
 PL_TIMING_DRIVEN: true                     # Sin esto, los cables le quitan 5 ns al ciclo
-DIE_AREA: [0, 0, 4260, 4266]
-CORE_AREA: [365, 365, 3895, 3901]
-PL_SOFT_OBSTRUCTIONS:                      # Los dos pasillos entre las memorias de en medio, solo para cables
-- [1159.48, 1351.7, 1369.92, 1978.4]
-- [2890.08, 1351.7, 3100.52, 1978.4]
+DIE_AREA: [0, 0, 3930, 3568]
+CORE_AREA: [365, 365, 3565, 3203]
+KLAYOUT_FILLER_SCRIPT: dir::relleno.py     # El del PDK no cabe en memoria
 MACROS:
   RM_IHPSG13_1P_8192x32_c4:
     gds: [pdk_dir::libs.ref/sg13g2_sram/gds/RM_IHPSG13_1P_8192x32_c4.gds]
@@ -83,8 +83,7 @@ MACROS:
       "*_fast_1p32V_m40C": [pdk_dir::libs.ref/sg13g2_sram/lib/RM_IHPSG13_1P_8192x32_c4_fast_1p32V_m55C.lib]
       "*_slow_1p08V_125C": [pdk_dir::libs.ref/sg13g2_sram/lib/RM_IHPSG13_1P_8192x32_c4_slow_1p08V_125C.lib]
     instances:
-      "u_completo.u_soc.u_memory_controller.u_imem.u_instrucciones": {location: [1369.92, 383.4], orientation: FS}
-      "u_completo.u_soc.u_memory_controller.u_imem.u_constantes": {location: [1369.92, 1351.7], orientation: N}
+      "u_completo.u_soc.u_memory_controller.u_imem.u_programa": {location: [1204.92, 375], orientation: FS}
   RM_IHPSG13_1P_2048x64_c2_bm_bist:
     gds: [pdk_dir::libs.ref/sg13g2_sram/gds/RM_IHPSG13_1P_2048x64_c2_bm_bist.gds]
     lef: [pdk_dir::libs.ref/sg13g2_sram/lef/RM_IHPSG13_1P_2048x64_c2_bm_bist.lef]
@@ -95,13 +94,13 @@ MACROS:
       "*_slow_1p08V_125C": [pdk_dir::libs.ref/sg13g2_sram/lib/RM_IHPSG13_1P_2048x64_c2_bm_bist_slow_1p08V_125C.lib]
     instances:
       "u_completo.u_soc.u_memory_controller.u_dmem.banco[0].u": {location: [375, 375], orientation: FS}
-      "u_completo.u_soc.u_memory_controller.u_dmem.banco[1].u": {location: [3100.52, 375], orientation: FS}
-      "u_completo.u_soc.u_memory_controller.u_dmem.banco[2].u": {location: [375, 1351.7], orientation: N}
-      "u_completo.u_soc.u_memory_controller.u_dmem.banco[3].u": {location: [3100.52, 1351.7], orientation: N}
-      "u_completo.u_soc.u_memory_controller.u_dmem.banco[4].u": {location: [375, 2048.4], orientation: N}
-      "u_completo.u_soc.u_memory_controller.u_dmem.banco[5].u": {location: [1283.51, 2048.4], orientation: N}
-      "u_completo.u_soc.u_memory_controller.u_dmem.banco[6].u": {location: [2192.01, 2048.4], orientation: N}
-      "u_completo.u_soc.u_memory_controller.u_dmem.banco[7].u": {location: [3100.52, 2048.4], orientation: N}
+      "u_completo.u_soc.u_memory_controller.u_dmem.banco[1].u": {location: [375, 1151.7], orientation: N}
+      "u_completo.u_soc.u_memory_controller.u_dmem.banco[2].u": {location: [2770.52, 375], orientation: FS}
+      "u_completo.u_soc.u_memory_controller.u_dmem.banco[3].u": {location: [2770.52, 1151.7], orientation: N}
+      "u_completo.u_soc.u_memory_controller.u_dmem.banco[4].u": {location: [375, 1788.4], orientation: FS}
+      "u_completo.u_soc.u_memory_controller.u_dmem.banco[5].u": {location: [375, 2565.1], orientation: N}
+      "u_completo.u_soc.u_memory_controller.u_dmem.banco[6].u": {location: [2770.52, 1788.4], orientation: FS}
+      "u_completo.u_soc.u_memory_controller.u_dmem.banco[7].u": {location: [2770.52, 2565.1], orientation: N}
   RM_IHPSG13_1P_2048x32_c2_bm_bist:
     gds: [pdk_dir::libs.ref/sg13g2_sram/gds/RM_IHPSG13_1P_2048x32_c2_bm_bist.gds]
     lef: [pdk_dir::libs.ref/sg13g2_sram/lef/RM_IHPSG13_1P_2048x32_c2_bm_bist.lef]
@@ -111,7 +110,7 @@ MACROS:
       "*_fast_1p32V_m40C": [pdk_dir::libs.ref/sg13g2_sram/lib/RM_IHPSG13_1P_2048x32_c2_bm_bist_fast_1p32V_m55C.lib]
       "*_slow_1p08V_125C": [pdk_dir::libs.ref/sg13g2_sram/lib/RM_IHPSG13_1P_2048x32_c2_bm_bist_slow_1p08V_125C.lib]
     instances:
-      "u_completo.con_gpu.u_gpu.u_texturas.bytes.de8k.u": {location: [3468.36, 2715.1], orientation: FS}
+      "u_completo.con_gpu.u_gpu.u_texturas.bytes.de8k.u": {location: [2333.88, 2565.1], orientation: N}
   RM_IHPSG13_1P_512x32_c2_bm_bist:
     gds: [pdk_dir::libs.ref/sg13g2_sram/gds/RM_IHPSG13_1P_512x32_c2_bm_bist.gds]
     lef: [pdk_dir::libs.ref/sg13g2_sram/lef/RM_IHPSG13_1P_512x32_c2_bm_bist.lef]
@@ -121,7 +120,7 @@ MACROS:
       "*_fast_1p32V_m40C": [pdk_dir::libs.ref/sg13g2_sram/lib/RM_IHPSG13_1P_512x32_c2_bm_bist_fast_1p32V_m55C.lib]
       "*_slow_1p08V_125C": [pdk_dir::libs.ref/sg13g2_sram/lib/RM_IHPSG13_1P_512x32_c2_bm_bist_slow_1p08V_125C.lib]
     instances:
-      "u_completo.con_gpu.u_gpu.u_luces.bytes.de2k.u": {location: [3468.36, 3450.47], orientation: N}
+      "u_completo.con_gpu.u_gpu.u_luces.bytes.de2k.u": {location: [2333.88, 1604.41], orientation: N}
   RM_IHPSG13_2P_64x22_c2_bm_bist:
     gds: [pdk_dir::libs.ref/sg13g2_sram/gds/RM_IHPSG13_2P_64x22_c2_bm_bist.gds]
     lef: [pdk_dir::libs.ref/sg13g2_sram/lef/RM_IHPSG13_2P_64x22_c2_bm_bist.lef]
@@ -131,8 +130,11 @@ MACROS:
       "*_fast_1p32V_m40C": [pdk_dir::libs.ref/sg13g2_sram/lib/RM_IHPSG13_2P_64x22_c2_bm_bist_fast_1p32V_m55C.lib]
       "*_slow_1p08V_125C": [pdk_dir::libs.ref/sg13g2_sram/lib/RM_IHPSG13_2P_64x22_c2_bm_bist_slow_1p08V_125C.lib]
     instances:
-      "u_completo.con_gpu.u_gpu.u_cola.u_ram.de64.parte[0].u": {location: [375, 3814.41], orientation: N}
-      "u_completo.con_gpu.u_gpu.u_cola.u_ram.de64.parte[1].u": {location: [1148.34, 3814.41], orientation: N}
+      "u_completo.con_gpu.u_gpu.u_cola.u_ram.de64.parte[0].u": {location: [2224.49, 1840.75], orientation: N}
+      "u_completo.con_gpu.u_gpu.u_cola.u_ram.de64.parte[1].u": {location: [2224.49, 1960.62], orientation: N}
+      "u_completo.u_grafico.u_cola.u_ram.de64.parte[0].u": {location: [2224.49, 2080.49], orientation: N}
+      "u_completo.u_grafico.u_cola.u_ram.de64.parte[1].u": {location: [2224.49, 2200.36], orientation: N}
+      "u_completo.u_grafico.u_cola.u_ram.de64.parte[2].u": {location: [2224.49, 2320.23], orientation: N}
   RM_IHPSG13_2P_256x32_c2_bm_bist:
     gds: [pdk_dir::libs.ref/sg13g2_sram/gds/RM_IHPSG13_2P_256x32_c2_bm_bist.gds]
     lef: [pdk_dir::libs.ref/sg13g2_sram/lef/RM_IHPSG13_2P_256x32_c2_bm_bist.lef]
@@ -142,12 +144,12 @@ MACROS:
       "*_fast_1p32V_m40C": [pdk_dir::libs.ref/sg13g2_sram/lib/RM_IHPSG13_2P_256x32_c2_bm_bist_fast_1p32V_m55C.lib]
       "*_slow_1p08V_125C": [pdk_dir::libs.ref/sg13g2_sram/lib/RM_IHPSG13_2P_256x32_c2_bm_bist_slow_1p08V_125C.lib]
     instances:
-      "u_completo.u_grafico.u_renglones.de256.parte[0].u": {location: [375, 3450.47], orientation: N}
-      "u_completo.u_grafico.u_renglones.de256.parte[1].u": {location: [375, 3632.44], orientation: N}
-      "u_completo.u_grafico.u_renglones.de256.parte[2].u": {location: [1148.34, 3450.47], orientation: N}
-      "u_completo.u_grafico.u_renglones.de256.parte[3].u": {location: [1148.34, 3632.44], orientation: N}
-      "u_completo.u_grafico.u_paleta.de256.parte[0].u": {location: [1921.68, 3715.24], orientation: N}
-      "u_completo.u_perifericos.u_sonido.u_cola.de256.parte[0].u": {location: [2695.02, 3715.24], orientation: N}
+      "u_completo.u_grafico.u_renglones.de256.parte[0].u": {location: [1179.48, 1697.22], orientation: N}
+      "u_completo.u_grafico.u_renglones.de256.parte[1].u": {location: [1179.48, 1884.19], orientation: N}
+      "u_completo.u_grafico.u_renglones.de256.parte[2].u": {location: [1179.48, 2071.16], orientation: N}
+      "u_completo.u_grafico.u_renglones.de256.parte[3].u": {location: [1179.48, 2258.13], orientation: N}
+      "u_completo.u_grafico.u_paleta.de256.parte[0].u": {location: [1179.48, 2829.87], orientation: N}
+      "u_completo.u_perifericos.u_sonido.u_cola.de256.parte[0].u": {location: [1179.48, 3011.84], orientation: N}
   RM_IHPSG13_2P_512x32_c2_bm_bist:
     gds: [pdk_dir::libs.ref/sg13g2_sram/gds/RM_IHPSG13_2P_512x32_c2_bm_bist.gds]
     lef: [pdk_dir::libs.ref/sg13g2_sram/lef/RM_IHPSG13_2P_512x32_c2_bm_bist.lef]
@@ -157,21 +159,7 @@ MACROS:
       "*_fast_1p32V_m40C": [pdk_dir::libs.ref/sg13g2_sram/lib/RM_IHPSG13_2P_512x32_c2_bm_bist_fast_1p32V_m55C.lib]
       "*_slow_1p08V_125C": [pdk_dir::libs.ref/sg13g2_sram/lib/RM_IHPSG13_2P_512x32_c2_bm_bist_slow_1p08V_125C.lib]
     instances:
-      "u_completo.u_grafico.u_cola.u_ram.de512.parte[0].u": {location: [1921.68, 3450.47], orientation: N}
-      "u_completo.u_grafico.u_cola.u_ram.de512.parte[1].u": {location: [2695.02, 3450.47], orientation: N}
-  RM_IHPSG13_2P_1024x32_c2_bm_bist:
-    gds: [pdk_dir::libs.ref/sg13g2_sram/gds/RM_IHPSG13_2P_1024x32_c2_bm_bist.gds]
-    lef: [pdk_dir::libs.ref/sg13g2_sram/lef/RM_IHPSG13_2P_1024x32_c2_bm_bist.lef]
-    vh: [pdk_dir::libs.ref/sg13g2_sram/verilog/RM_IHPSG13_2P_1024x32_c2_bm_bist.v]
-    lib:
-      "*_typ_1p20V_25C": [pdk_dir::libs.ref/sg13g2_sram/lib/RM_IHPSG13_2P_1024x32_c2_bm_bist_typ_1p20V_25C.lib]
-      "*_fast_1p32V_m40C": [pdk_dir::libs.ref/sg13g2_sram/lib/RM_IHPSG13_2P_1024x32_c2_bm_bist_fast_1p32V_m55C.lib]
-      "*_slow_1p08V_125C": [pdk_dir::libs.ref/sg13g2_sram/lib/RM_IHPSG13_2P_1024x32_c2_bm_bist_slow_1p08V_125C.lib]
-    instances:
-      "u_completo.u_pantalla.u_letras.bytes.de16k.parte[0].u": {location: [375, 2715.1], orientation: FS}
-      "u_completo.u_pantalla.u_letras.bytes.de16k.parte[1].u": {location: [1148.34, 2715.1], orientation: FS}
-      "u_completo.u_pantalla.u_letras.bytes.de16k.parte[2].u": {location: [1921.68, 2715.1], orientation: FS}
-      "u_completo.u_pantalla.u_letras.bytes.de16k.parte[3].u": {location: [2695.02, 2715.1], orientation: FS}
+      "u_completo.u_pantalla.u_letras.bytes.letras.u": {location: [1179.48, 2565.1], orientation: N}
 
 # La alimentación
 VDD_NETS: [VDD]
@@ -196,26 +184,28 @@ PAD_BONDPAD_NAME: bondpad_70x70_novias
 EXTRA_GDS: [dir::../plantilla/ip/sg13g2_bondpad_70x70_novias/gds/bondpad_70x70_novias.gds]
 EXTRA_LEFS: [dir::../plantilla/ip/sg13g2_bondpad_70x70_novias/lef/bondpad_70x70_novias.lef]
 IGNORE_DISCONNECTED_MODULES: [bondpad_70x70_novias]
-PAD_SOUTH: ['p_iovss\[0\]', 'p_gpio\[0\]', 'p_gpio\[1\]', 'p_gpio\[2\]', 'p_gpio\[3\]', 'p_gpio\[4\]',
-  'p_iovdd\[0\]', 'p_gpio\[5\]', 'p_gpio\[6\]', 'p_gpio\[7\]', 'p_gpio\[8\]', 'p_gpio\[9\]', 'p_vdd\[0\]',
-  'p_vss\[0\]', 'p_gpio\[10\]', 'p_gpio\[11\]', 'p_gpio\[12\]', 'p_gpio\[13\]', 'p_gpio\[14\]', 'p_gpio\[15\]',
-  'p_iovss\[1\]', p_scl, p_sda, p_flash_cs_n, p_flash_sck, p_flash_mosi, p_flash_miso, 'p_iovdd\[1\]', p_uart_rx,
-  p_uart_tx, 'p_iovss\[2\]', p_rst_n, p_clk]
-PAD_EAST: [p_usb_siwu_n, p_usb_wr_n, p_usb_rd_n, p_usb_txe_n, p_usb_rxf_n, 'p_iovss\[3\]', 'p_usb_d\[0\]',
-  'p_usb_d\[1\]', 'p_usb_d\[2\]', 'p_usb_d\[3\]', 'p_usb_d\[4\]', 'p_usb_d\[5\]', 'p_usb_d\[6\]', 'p_usb_d\[7\]',
-  'p_iovdd\[2\]', 'p_vdd\[1\]', 'p_vss\[1\]', 'p_m_dq\[15\]', 'p_m_dq\[14\]', 'p_m_dq\[13\]', 'p_m_dq\[12\]',
-  'p_m_dq\[11\]', 'p_iovss\[4\]', 'p_m_dq\[10\]', 'p_m_dq\[9\]', 'p_m_dq\[8\]', 'p_m_dq\[7\]', 'p_m_dq\[6\]',
-  'p_iovdd\[3\]', 'p_m_dq\[5\]', 'p_m_dq\[4\]', 'p_m_dq\[3\]', 'p_m_dq\[2\]']
-PAD_NORTH: [p_vsync, p_clk_video, 'p_iovss\[5\]', 'p_m_a\[12\]', 'p_m_a\[11\]', 'p_m_a\[9\]', 'p_m_a\[8\]',
-  'p_m_a\[7\]', 'p_iovdd\[4\]', 'p_m_a\[6\]', 'p_m_a\[5\]', 'p_m_a\[4\]', p_m_clk, 'p_vdd\[2\]', 'p_vss\[2\]',
-  'p_m_cs_n\[0\]', 'p_m_cs_n\[1\]', p_m_ras_n, p_m_cas_n, p_m_we_n, 'p_iovss\[6\]', 'p_m_ba\[0\]', 'p_m_ba\[1\]',
-  'p_m_a\[10\]', 'p_m_a\[0\]', 'p_m_a\[1\]', 'p_iovdd\[5\]', 'p_m_a\[2\]', 'p_m_a\[3\]', 'p_m_dqm\[0\]',
-  'p_m_dqm\[1\]', 'p_m_dq\[0\]', 'p_m_dq\[1\]']
-PAD_WEST: ['p_iovss\[7\]', 'p_rgb\[0\]', 'p_rgb\[1\]', 'p_rgb\[2\]', 'p_rgb\[3\]', 'p_rgb\[4\]', 'p_rgb\[5\]',
-  'p_iovdd\[6\]', 'p_rgb\[6\]', 'p_rgb\[7\]', 'p_rgb\[8\]', 'p_rgb\[9\]', 'p_rgb\[10\]', 'p_rgb\[11\]', 'p_vdd\[3\]',
-  'p_vss\[3\]', 'p_rgb\[12\]', 'p_rgb\[13\]', 'p_rgb\[14\]', 'p_rgb\[15\]', 'p_rgb\[16\]', 'p_rgb\[17\]',
-  'p_iovss\[8\]', 'p_rgb\[18\]', 'p_rgb\[19\]', 'p_rgb\[20\]', 'p_rgb\[21\]', 'p_rgb\[22\]', 'p_rgb\[23\]',
-  'p_iovdd\[7\]', p_de, p_hsync, p_clk_rgb]
+PAD_SOUTH: ['p_iovss\[0\]', p_clk_rgb, p_de, p_hsync, p_vsync, 'p_rgb\[0\]', 'p_rgb\[1\]', 'p_iovdd\[0\]',
+  'p_rgb\[2\]', 'p_rgb\[3\]', 'p_rgb\[4\]', 'p_rgb\[5\]', 'p_iovss\[1\]', 'p_gpio\[0\]', 'p_gpio\[1\]',
+  'p_gpio\[2\]', 'p_gpio\[3\]', 'p_gpio\[4\]', 'p_iovdd\[1\]', 'p_gpio\[5\]', 'p_gpio\[6\]', 'p_vdd\[0\]', p_clk,
+  p_rst_n, 'p_vss\[0\]', 'p_gpio\[7\]', 'p_gpio\[8\]', 'p_gpio\[9\]', 'p_iovss\[2\]', 'p_gpio\[10\]', 'p_gpio\[11\]',
+  'p_gpio\[12\]', 'p_gpio\[13\]', 'p_iovdd\[2\]', 'p_gpio\[14\]', 'p_gpio\[15\]', p_scl, p_sda, 'p_iovdd\[3\]']
+PAD_EAST: [p_flash_cs_n, p_flash_sck, p_flash_mosi, p_flash_miso, p_uart_rx, p_uart_tx, 'p_iovss\[3\]', p_usb_siwu_n,
+  p_usb_wr_n, p_usb_rd_n, p_usb_txe_n, p_usb_rxf_n, 'p_iovdd\[4\]', 'p_usb_d\[0\]', 'p_usb_d\[1\]', 'p_usb_d\[2\]',
+  'p_usb_d\[3\]', 'p_usb_d\[4\]', 'p_usb_d\[5\]', 'p_usb_d\[6\]', 'p_usb_d\[7\]', 'p_vdd\[1\]', 'p_vss\[1\]',
+  'p_m_dq\[15\]', 'p_m_dq\[14\]', 'p_m_dq\[13\]', 'p_m_dq\[12\]', 'p_iovdd\[5\]', 'p_m_dq\[11\]', 'p_m_dq\[10\]',
+  'p_m_dq\[9\]', 'p_m_dq\[8\]', 'p_iovss\[4\]', 'p_m_dq\[7\]', 'p_m_dq\[6\]', 'p_m_dq\[5\]']
+PAD_NORTH: ['p_m_dq\[20\]', 'p_m_dq\[19\]', 'p_m_dq\[18\]', 'p_m_dq\[17\]', 'p_m_dq\[16\]', 'p_iovss\[5\]',
+  'p_m_dqm\[3\]', 'p_m_dqm\[2\]', 'p_m_a\[12\]', 'p_m_a\[11\]', 'p_m_a\[9\]', 'p_m_a\[8\]', 'p_iovdd\[6\]',
+  'p_m_a\[7\]', 'p_m_a\[6\]', 'p_m_a\[5\]', 'p_m_a\[4\]', 'p_iovss\[6\]', p_m_clk, 'p_vdd\[2\]', p_clk_video,
+  'p_vss\[2\]', p_m_we_n, p_m_cas_n, p_m_ras_n, 'p_m_ba\[0\]', 'p_m_ba\[1\]', 'p_iovdd\[7\]', 'p_m_a\[10\]',
+  'p_m_a\[0\]', 'p_m_a\[1\]', 'p_m_a\[2\]', 'p_m_a\[3\]', 'p_m_dqm\[1\]', 'p_m_dqm\[0\]', 'p_iovss\[7\]',
+  'p_m_dq\[0\]', 'p_m_dq\[1\]', 'p_m_dq\[2\]', 'p_m_dq\[3\]', 'p_m_dq\[4\]']
+PAD_WEST: ['p_iovss\[8\]', 'p_rgb\[6\]', 'p_rgb\[7\]', 'p_rgb\[8\]', 'p_rgb\[9\]', 'p_rgb\[10\]', 'p_rgb\[11\]',
+  'p_iovdd\[8\]', 'p_rgb\[12\]', 'p_rgb\[13\]', 'p_rgb\[14\]', 'p_rgb\[15\]', 'p_rgb\[16\]', 'p_rgb\[17\]',
+  'p_vdd\[3\]', 'p_vss\[3\]', 'p_rgb\[18\]', 'p_rgb\[19\]', 'p_rgb\[20\]', 'p_rgb\[21\]', 'p_rgb\[22\]',
+  'p_rgb\[23\]', 'p_iovss\[9\]', 'p_m_dq\[31\]', 'p_m_dq\[30\]', 'p_m_dq\[29\]', 'p_m_dq\[28\]', 'p_m_dq\[27\]',
+  'p_iovdd\[9\]', 'p_m_dq\[26\]', 'p_m_dq\[25\]', 'p_m_dq\[24\]', 'p_m_dq\[23\]', 'p_m_dq\[22\]', 'p_m_dq\[21\]',
+  'p_iovss\[10\]']
 
 # Las revisiones
 PRIMARY_GDSII_STREAMOUT_TOOL: klayout
