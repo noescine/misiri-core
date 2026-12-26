@@ -18,13 +18,9 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - {nombre: n1}                     # Los bancos en dos columnas, a los lados
-          - {nombre: n2}                     # Lo mismo, apretado
-          - {nombre: n3}                     # Lo mismo, con 120 um mas en medio
-          - {nombre: n4}                     # Los bancos abajo, arriba y a la izquierda
-          - {nombre: n5}                     # Lo mismo, apretado
-          - {nombre: n6, plano: n1, opciones: '-c PL_TARGET_DENSITY_PCT=45'}
-          - {nombre: n7, plano: n1, opciones: '-c MAX_FANOUT_CONSTRAINT=16'}
+          - {nombre: t1, plano: n1}          # n1, con el reloj del núcleo 2 ns después
+          - {nombre: t2, plano: n1, periodo: 18.084}       # Lo mismo, a 27.648 MHz
+          - {nombre: t3, plano: n5}          # Los bancos abajo, arriba y a la izquierda, apretado
     env:
       LL: nix develop ./plantilla --command librelane chip/config.yaml --pdk ihp-sg13g2 --manual-pdk --run-tag chip --hide-progress-bar --condensed -c GRT_ALLOW_CONGESTION=true -c GRT_OVERFLOW_ITERS=20 ${{ matrix.opciones }}
     steps:
@@ -45,6 +41,8 @@ jobs:
           echo "PDK_ROOT=$PWD/pdk" >> $GITHUB_ENV
           cp chip/variantes/${{ matrix.plano || matrix.nombre }}.yaml chip/config.yaml
           sed -i '/OpenROAD.STAMidPNR/d' chip/config.yaml
+          [ -z "${{ matrix.periodo }}" ] || sed -i 's/-period 20 /-period ${{ matrix.periodo }} /; s/-max 25 /-max 21 /; s/-max 31 /-max 27 /' chip/chip.sdc
+          grep -n "create_clock" chip/chip.sdc
           echo 'STA_EXTRA_CORNER_TCL_FILE: dir::varias.tcl' >> chip/config.yaml
           echo 'if { [llength [sta::scenes]] > 1 } { proc report_power {} {} }' > chip/varias.tcl
           cat > guarda.sh <<'EOS'
@@ -74,8 +72,17 @@ jobs:
         run: $LL --pdk-root $PDK_ROOT --skip Yosys.Synthesis -e nl=chip/red.v --to OpenROAD.STAPrePNR
       - {name: Guarda A, if: always(), run: bash guarda.sh A}
       - {uses: actions/upload-artifact@v4, if: always(), with: {name: 'A-${{ matrix.nombre }}', path: "/tmp/A*.tgz", compression-level: 0}}
-      - name: Colocar, reloj y ajuste
-        run: $LL --pdk-root $PDK_ROOT --from OpenROAD.Floorplan --to OpenROAD.STAMidPNR-2
+      - name: Colocar
+        run: $LL --pdk-root $PDK_ROOT --from OpenROAD.Floorplan --to OpenROAD.DetailedPlacement
+      - {name: Guarda B, if: always(), run: bash guarda.sh B}
+      - {uses: actions/upload-artifact@v4, if: always(), with: {name: 'B-${{ matrix.nombre }}', path: "/tmp/B*.tgz", compression-level: 0}}
+      - name: Reloj
+        run: $LL --pdk-root $PDK_ROOT --from OpenROAD.CTS --to OpenROAD.STAMidPNR-1
+      - {name: Guarda K, if: always(), run: bash guarda.sh K openroad-cts}
+      - {uses: actions/upload-artifact@v4, if: always(), with: {name: 'K-${{ matrix.nombre }}', path: "/tmp/K*.tgz", compression-level: 0}}
+      - name: Ajuste
+        timeout-minutes: 90
+        run: $LL --pdk-root $PDK_ROOT --from OpenROAD.ResizerTimingPostCTS --to OpenROAD.STAMidPNR-2
       - {name: Guarda C, if: always(), run: bash guarda.sh C openroad-resizertimingpostcts}
       - {uses: actions/upload-artifact@v4, if: always(), with: {name: 'C-${{ matrix.nombre }}', path: "/tmp/C*.tgz", compression-level: 0}}
       - name: Cables, a grandes rasgos

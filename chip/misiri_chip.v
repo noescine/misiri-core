@@ -67,8 +67,13 @@ module misiri_chip (
     `ENTRA(p_clk,       clk,       c_2)
     `ENTRA(p_clk_video, clk_video, v)
     `ENTRA(p_rst_n,     rst_n,     r)
-    reg c;                                   // El del núcleo
-    always @(posedge c_2) c <= ~c;
+    // El del núcleo: la mitad del otro y un poco después, 2 ns en el peor caso. La instrucción sale con el otro, así que
+    // tiene ese tiempo de más para decidir, antes de la bajada de este, a qué memoria o aparato le habla
+    reg  mitad;
+    wire c;
+    wire [1:0] tarde;
+    always @(posedge c_2) mitad <= ~mitad;
+    sg13g2_dlygate4sd3_1 u_tarde [2:0] (.A({tarde, mitad}), .X({c, tarde}));
 `ifndef __pnr__                              // LibreLane de aquí solo saca la alimentación, y no acepta este nombre
     assign u_completo.u_soc.u_memory_controller.u_imem.clk_2 = c_2;
 `endif

@@ -25,7 +25,7 @@ armar() {
         -Mdir "$d/$1" "${@:2}" tb_chip.sv memoria_sdram.sv $memorias $modelos $ihp/sg13g2_io/verilog/sg13g2_io.v > "$d/$1.txt" 2>&1 || { tail -n 30 "$d/$1.txt"; exit 1; }
 }
 correr() { "$d/$1/Vtb_chip" +hex=../sw/hex/ +huellas="$d/huellas.txt" "${@:3}" | grep -v "^- " > "$d/$2.txt" || true; }
-armar rtl $rtl
+armar rtl $rtl "$d/celdas.v"             # misiri_chip lleva unas celdas puestas a mano
 armar red --trace-saif --trace-underscore +define+COMPUERTAS --output-split 4000 --output-split-cfuncs 400 "$red" "$d/celdas.v"
 
 correr rtl sobre_rtl +programas=$programas
