@@ -19,11 +19,11 @@ create_generated_clock -name m_clk   -source [get_pins p_clk_video/p2c] -divide_
 create_generated_clock -name clk_rgb -source [get_pins p_clk_video/p2c] -divide_by 1 -invert [get_ports clk_rgb]
 
 # La memoria del programa toma una dirección en cada subida de clk_2: a medio ciclo, la de una constante, y al final, la
-# de la instrucción que sigue, que tiene el ciclo completo
-set sigue [get_nets *u_imem.sigue*]
-if {[llength $sigue] != 13} { error "la dirección que sigue tiene [llength $sigue] cables" }
-set_multicycle_path 2 -setup -end -through $sigue -to [get_clocks clk_2]
-set_multicycle_path 1 -hold  -end -through $sigue -to [get_clocks clk_2]
+# de la instrucción que sigue o la de lo que se escribe, que tienen el ciclo completo
+set al_final [get_nets {*u_imem.sigue* *u_imem.w_en}]
+if {[llength $al_final] != 14} { error "lo que la memoria del programa toma al final son [llength $al_final] cables" }
+set_multicycle_path 2 -setup -end -through $al_final -to [get_clocks clk_2]
+set_multicycle_path 1 -hold  -end -through $al_final -to [get_clocks clk_2]
 
 # Entre clk y clk_video todo pasa por dos registros. Lo que se cuida es que los bits de una cuenta en código Gray no
 # lleguen separados por más de un ciclo

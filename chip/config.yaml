@@ -70,8 +70,8 @@ FP_SIZING: absolute
 FP_PRUNE_THRESHOLD: 76                     # Un renglón más corto puede no tocar una tira de cada alimentación
 PL_TARGET_DENSITY_PCT: 55
 PL_TIMING_DRIVEN: true                     # Sin esto, los cables le quitan 5 ns al ciclo
-DIE_AREA: [0, 0, 4090, 3660]
-CORE_AREA: [365, 365, 3725, 3295]
+DIE_AREA: [0, 0, 4090, 3661]
+CORE_AREA: [365, 365, 3725, 3296]
 KLAYOUT_FILLER_SCRIPT: dir::relleno.py     # El del PDK no cabe en memoria
 MACROS:
   RM_IHPSG13_1P_8192x32_c4:

@@ -6,7 +6,7 @@
 #   40 ns, y a lo demás le quitan velocidad para ahorrar área. Aquí cada grupo se apura por su cuenta: lo que va de
 #   la instrucción a la memoria de datos o a una constante, que tiene medio ciclo; lo del reloj de la imagen, y el
 #   resto. Aparte, lo que junta cada pareja de memorias de datos, para que quede entero y junto a ellas, y lo último
-#   antes de la memoria del programa, que le da la dirección de cada mitad del ciclo: ahí se apoya chip.sdc.
+#   antes de la memoria del programa, que le da lo de cada mitad del ciclo: ahí se apoya chip.sdc.
 # - Sin el abc general de synth, que convierte los sumadores en cadenas de acarreo.
 # - Sin amplificadores: los pone OpenROAD, cuando ya sabe a qué distancia está cada cosa.
 # -----------------------------------------------------------------------------
@@ -31,11 +31,11 @@ dfflibmap -liberty $bib
 opt_clean -purge
 check -assert                                    ;# Antes de setundef, que a lo suelto le pone 0
 select -set parejas w:*.u_dmem.pareja* %cie* {t:$_*} %i
-select -set turno t:RM_IHPSG13_1P_8192x32* {%ci1:+[A_ADDR]} %ci1 {t:$_*} %i
+select -set turno t:RM_IHPSG13_1P_8192x32* {%ci1:+[A_ADDR,A_WEN]} %ci1 {t:$_*} %i
 select -set medio t:RM_IHPSG13_1P_2048x64* t:RM_IHPSG13_1P_8192x32* %u %ci1 %cie* {t:$_*} %i @parejas %d @turno %d
 select -set video w:u_completo.clk_pixel %co1 %ci1 %cie* {t:$_*} %i @medio %d @parejas %d @turno %d
 select -set resto {t:$_*} @medio %d @video %d @parejas %d @turno %d
-foreach {g n} {parejas 500 turno 13 medio 1000 video 1000 resto 1000} { select -assert-min $n @$g; abc -liberty $bib -script $receta @$g }
+foreach {g n} {parejas 500 turno 14 medio 1000 video 1000 resto 1000} { select -assert-min $n @$g; abc -liberty $bib -script $receta @$g }
 
 setundef -zero
 hilomap -hicell sg13g2_tiehi L_HI -locell sg13g2_tielo L_LO
