@@ -7,26 +7,23 @@ on:
   workflow_dispatch:
 permissions:
   contents: read
+  actions: read
 concurrency:
   group: chip-${{ github.sha }}
   cancel-in-progress: true
 jobs:
-  gds:
+  mide:
     runs-on: ubuntu-24.04
-    timeout-minutes: 350
+    timeout-minutes: 60
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - {nombre: v1, plano: n1}          # Sin pedirle al núcleo todo su ciclo en la segunda mitad
-          - {nombre: v2, plano: n2}
-          - {nombre: v3, plano: n1, periodo: 18.084}       # A 27.648 MHz
-          - {nombre: v4, plano: n2, periodo: 18.084}
+        include:                             # Un chip ya cableado: sus cables medidos de verdad (RCX) y los tiempos con ellos
+          - {nombre: m3, corrida: 51861204783, de: f37e8145374dbf28c7634934618f9b5441a55b62, plano: b}
     env:
-      LL: nix develop ./plantilla --command librelane chip/config.yaml --pdk ihp-sg13g2 --manual-pdk --run-tag chip --hide-progress-bar --condensed -c GRT_ALLOW_CONGESTION=true -c GRT_OVERFLOW_ITERS=20 ${{ matrix.opciones }}
+      LL: nix develop ./plantilla --command librelane chip/config.yaml --pdk ihp-sg13g2 --manual-pdk --run-tag mide --hide-progress-bar --condensed
+      GH_TOKEN: ${{ github.token }}
     steps:
-      - uses: AdityaGarg8/remove-unwanted-software@v5
-        with: {remove-dotnet: "true", remove-android: "true", remove-haskell: "true", remove-codeql: "true", remove-docker-images: "true"}
       - uses: actions/checkout@v4
       - uses: DeterminateSystems/nix-installer-action@main
         with:
@@ -40,61 +37,21 @@ jobs:
           git -C plantilla checkout -q a7c0d22970787d7a250992b6cd4cee65a8ad356a
           nix develop ./plantilla --command ciel enable e73adb4045731ddec21634146d536380057f6a26 --pdk-root $PWD/pdk --pdk-family ihp-sg13
           echo "PDK_ROOT=$PWD/pdk" >> $GITHUB_ENV
-          cp chip/variantes/${{ matrix.plano || matrix.nombre }}.yaml chip/config.yaml
+          git fetch -q --depth 1 origin ${{ matrix.de }}; git checkout -q FETCH_HEAD -- chip rtl
+          cp chip/variantes/${{ matrix.plano }}.yaml chip/config.yaml
           [ -z "${{ matrix.periodo }}" ] || sed -i 's/-period 20 /-period ${{ matrix.periodo }} /; s/-max 25 /-max 21 /; s/-max 31 /-max 27 /' chip/chip.sdc
-          grep -n "create_clock" chip/chip.sdc
-          cat > guarda.sh <<'EOS'
-          # guarda.sh letra [paso]: los reportes y, si se da, lo que dejó ese paso
-          cd chip/runs/chip; tail -5 flow.log; ls; df -h . | tail -1
-          find . $(ls -d ../rapida* 2>/dev/null) -type f \( -name '*.log' -o -name '*.rpt' -o -name '*.json' -o -name 'COMMANDS' -o -name '_env.tcl' -o -name '*.lyrdb' -o -name '*.xml' \) -size -80M -print0 | tar czf /tmp/$1.tgz --null -T -
-          if [ -n "$2" ]; then O=$(ls -d *-$2 | tail -1); tar czf /tmp/$1o.tgz $(find $O -type f -size -1500M \( -name '*.odb' -o -name '*.def' -o -name '*.nl.v' -o -name '*.pnl.v' -o -name '*.sdc' -o -name '*.json' \)); fi
-          ls -la /tmp/*.tgz
-          EOS
-          cat > rapida.sh <<'EOS'
-          # rapida.sh n paso: los tiempos de lo que dejó ese paso, en la esquina rápida, que decide la retención
-          $LL --pdk-root $PDK_ROOT --run-tag rapida$1 --with-initial-state $PWD/$(ls chip/runs/chip/*-$2/state_out.json) -c PNR_CORNERS=nom_fast_1p32V_m40C --from OpenROAD.STAMidPNR --to OpenROAD.STAMidPNR
-          head -3 chip/runs/rapida$1/*/w*.rpt
-          EOS
-          cat > mapa.tcl <<'EOS'
-          read_db $::env(ODB)
-          set g [[ord::get_db_block] getGCellGrid]; set f [open mapa.txt w]
-          puts $f "X [$g getGridX]"; puts $f "Y [$g getGridY]"
-          foreach c {Metal2 Metal3 Metal4 Metal5 TopMetal1 TopMetal2} {
-            set l [[ord::get_db_tech] findLayer $c]
-            for {set j 0} {$j < [llength [$g getGridY]]} {incr j} {
-              set r "$c $j"
-              for {set i 0} {$i < [llength [$g getGridX]]} {incr i} { append r " [$g getCapacity $l $i $j]/[$g getUsage $l $i $j]" }
-              puts $f $r
-            }
-          }
-          close $f
-          EOS
-      - name: Síntesis
-        run: nix develop ./plantilla --command yosys -q -c chip/sintesis.tcl
-      - name: Tiempos sin cables
-        run: $LL --pdk-root $PDK_ROOT --skip Yosys.Synthesis -e nl=chip/red.v --to OpenROAD.STAPrePNR
-      - {name: Guarda A, if: always(), run: bash guarda.sh A}
-      - {uses: actions/upload-artifact@v4, if: always(), with: {name: 'A-${{ matrix.nombre }}', path: "/tmp/A*.tgz", compression-level: 0}}
-      - name: Colocar, reloj y ajuste
-        timeout-minutes: 90
+      - name: Lo ya cableado
         run: |
-          $LL --pdk-root $PDK_ROOT --from OpenROAD.Floorplan --to OpenROAD.STAMidPNR-2
-          bash rapida.sh 1 openroad-stamidpnr-2
-      - {name: Guarda C, if: always(), run: bash guarda.sh C openroad-resizertimingpostcts}
-      - {uses: actions/upload-artifact@v4, if: always(), with: {name: 'C-${{ matrix.nombre }}', path: "/tmp/C*.tgz", compression-level: 0}}
-      - name: Cables, a grandes rasgos
-        run: |
-          $LL --pdk-root $PDK_ROOT --from OpenROAD.GlobalRouting --to OpenROAD.STAMidPNR-3
-          bash rapida.sh 2 openroad-stamidpnr-3
-      - name: Guarda G
+          mkdir -p chip/runs/chip; gh run download ${{ matrix.corrida }} -n D-${{ matrix.nombre }} -D /tmp/c
+          for t in /tmp/c/*.tgz; do tar xzf $t -C chip/runs/chip; done
+          E=$PWD/$(ls chip/runs/chip/*-openroad-detailedrouting/state_out.json)
+          python3 -c "import json, sys; p = sys.argv[1]; s = json.load(open(p)); s.pop('sdf'); s.pop('vh'); json.dump(s, open(p, 'w'))" $E
+          echo "ESTADO=$E" >> $GITHUB_ENV
+      - name: Los cables y sus tiempos
+        run: $LL --pdk-root $PDK_ROOT --with-initial-state $ESTADO --from OpenROAD.FillInsertion --to OpenROAD.STAPostPNR
+      - name: Guarda
         if: always()
         run: |
-          bash guarda.sh G
-          ODB=$(ls chip/runs/chip/*-openroad-globalrouting/*.odb) nix develop ./plantilla --command openroad -no_splash -exit mapa.tcl > /dev/null; gzip -9 mapa.txt; mv mapa.txt.gz /tmp/
-      - {uses: actions/upload-artifact@v4, if: always(), with: {name: 'G-${{ matrix.nombre }}', path: "/tmp/G*.tgz\n/tmp/mapa.txt.gz", compression-level: 0}}
-      - name: Cables
-        run: |
-          S=$(awk '/^Total /{s = $NF} END {print s}' chip/runs/chip/*-openroad-globalrouting/openroad-globalrouting.log); echo "Faltan $S lugares"; [ "$S" -le 2500 ]
-          $LL --pdk-root $PDK_ROOT --from OpenROAD.DetailedRouting --to OpenROAD.DetailedRouting
-      - {name: Guarda D, if: always(), run: bash guarda.sh D openroad-detailedrouting}
-      - {uses: actions/upload-artifact@v4, if: always(), with: {name: 'D-${{ matrix.nombre }}', path: "/tmp/D*.tgz", compression-level: 0}}
+          cd chip/runs/mide; ls
+          find . -type f \( -name '*.log' -o -name '*.rpt' -o -name '*.json' -o -name '*.spef' \) -size -200M -print0 | tar czf /tmp/M.tgz --null -T -
+      - {uses: actions/upload-artifact@v4, if: always(), with: {name: 'M-${{ matrix.nombre }}', path: "/tmp/M.tgz", compression-level: 0}}
