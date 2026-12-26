@@ -1,5 +1,5 @@
-// mundo: un juego de plataformas. Las flechas de los lados hacen caminar, la de arriba salta, la de abajo detiene, y q
-// termina. Se aplasta a las babas cayéndoles encima; los picos y los hoyos cuestan una vida, y la bandera guarda el lugar.
+// mundo: un juego de plataformas. Las flechas de los lados hacen caminar, la de arriba salta y la de abajo detiene; m
+// quita la música y q termina. Se aplasta a las babas cayéndoles encima; los picos y los hoyos cuestan una vida, y la bandera guarda el lugar.
 // Es el de plataformas del manual (sección 7), ya crecido: un mundo de 128 cuadros, tres planos, enemigos, animación y final.
 //
 // A 640 x 360 puntos de 2 x 2 pixeles y 60 cuadros por segundo. Los planos se dibujan una sola vez; en cada cuadro gpu
@@ -168,6 +168,19 @@ static void copiar(u32 u, u32 v, s32 x, s32 y, u32 ancho, u32 alto, u32 opciones
         gpu_copiar(GPU_LUGAR(DIBUJOS, u + (opciones & GPU_ESPEJO_X ? 0 : corta), v), GPU_LUGAR(p, x + corta, y), ancho - corta, y + (s32)alto > ALTO ? (u32)(ALTO - y) : alto, GPU_TRANSPARENTE(0) | opciones);
     }
 }
+// Lo que se oye. Voces: 0, la melodía; 1, el bajo; de la 4 a la 6, los efectos
+static u32 sin_musica;
+static void tocar_musica(u32 si) {
+#define RE  "d2a2>d2<a2"
+#define SOL "<g2>d2g2d2"
+#define LA  "<a2>e2a2e2"
+#define MIM "<e2b2>e2<b2>"
+#define SIM "<b2>f+2b2f+2"
+    si = si && !sin_musica;
+    musica(0, si ? "o5d2f+a2f+d2" "b2gb2a2r" "a2f+a2>d2<r" "g2ec+2e2r" "d2f+a2f+d2" "b2>d<b2a2r" "g2f+e2f+g2" "a6r2"
+                   ">d2c+<b2>c+d2<" "a2f+d2f+a2" "g2ab2ag2" "f+2ga4r" "e2f+g2f+e2" "a2b>c+2<ba2" "d2a2f+2a2" "d4r4" : 0, ONDA_PULSO, 50, 130);
+    musica(1, si ? "o3" RE SOL RE LA RE SOL MIM LA SIM RE SOL RE MIM LA RE "d2a2d4" : 0, ONDA_TRIANGULO, 110, 130);
+}
 static u32 jugar(void) {                                     // 0: q
     float x = 64, y = 200, vx = 0, vy = 0, camara = 0, sx = 64, sy = 200;     // En puntos del mundo; (sx, sy), donde se empieza otra vez
     s32 quiere = 0, espejo = 0, vidas = VIDAS, monedas = 0, bandera = -1, cayendo = 0;
@@ -177,11 +190,13 @@ static u32 jugar(void) {                                     // 0: q
         total += q == 'o';
         if (q == 'e' && n < BABAS) { babas[n].x = c * LADO; babas[n].fila = f; babas[n].vx = -1; babas[n++].aplastada = 0; }
     }
+    tocar_musica(1);
     for (u32 cuadro = 0;; cuadro++) {
         // 1. Leer. Una flecha son tres bytes: ESC, [ y una letra
         while (UART_ESTADO & 2) {
             u8 k = UART_DATO;
-            if (k == 'q') return 0;
+            if (k == 'q') { tocar_musica(0); return 0; }
+            if (k == 'm') { sin_musica ^= 1; tocar_musica(1); }
             if (parte == 2) {
                 if (k == 'C') quiere = 1;
                 if (k == 'D') quiere = -1;
@@ -197,7 +212,7 @@ static u32 jugar(void) {                                     // 0: q
             if (quiere) espejo = quiere < 0 ? GPU_ESPEJO_X : 0;
             s32 frente = (s32)(x + vx) + (vx > 0 ? 18 : 0);
             if (!solido(frente, (s32)y + 1) && !solido(frente, (s32)y + 20) && !solido(frente, (s32)y + 37)) x += vx; else vx = 0;
-            if (salto && aire < 6) { vy = -11.4f; aire = 9; salto = 0; }                    // Y se vale saltar un poco después de la orilla
+            if (salto && aire < 6) { vy = -11.4f; aire = 9; salto = 0; sonar(4, ONDA_PULSO, 58, 55, 160, 12); }                    // Y se vale saltar un poco después de la orilla
         }
         vy += 0.56f;
         if (vy > 13) vy = 13;
@@ -209,15 +224,16 @@ static u32 jugar(void) {                                     // 0: q
         for (s32 j = f - 1; j <= f + 1; j++) if (!cayendo && j >= 0 && j < FILAS && c < COLUMNAS) {
             char q = mundo[j][c];
             if (q == 'o' && y < j * LADO + 28 && y + 38 > j * LADO + 4) {                   // Una moneda, con sus chispas
-                mundo[j][c] = '.'; monedas++; cambio = 1;
+                mundo[j][c] = '.'; monedas++; cambio = 1; musica(5, "o6f+a3.", ONDA_CUADRADA, 45, 55);
                 for (u32 k = 0; k < 6; k++) {
                     chispas[chispa].x = (float)(c * LADO + 14); chispas[chispa].y = (float)(j * LADO + 14); chispas[chispa].vida = 22;
                     chispas[chispa].vx = (float)(s32)k - 2.5f; chispas[chispa].vy = -3 - (float)(k * 5 % 3); chispa = (chispa + 1) % CHISPAS;
                 }
             }
             if (q == '^' && y + 38 > j * LADO + 14 && vy > 0) mala = 1;
-            if (q == 'b' && bandera < c) { bandera = c; sx = (float)(c * LADO); sy = (float)(j * LADO - 8); }
+            if (q == 'b' && bandera < c) { bandera = c; sx = (float)(c * LADO); sy = (float)(j * LADO - 8); musica(5, "o5df+a>d4.", ONDA_CUADRADA, 60, 70); }
             if (q == 'M') {
+                tocar_musica(0); musica(4, "o5df+a>d<gb>dg<a>c+ea>d8.", ONDA_CUADRADA, 60, 90);
                 pantalla_cursor(1, 0); imprimir("Llegaste con "); imprimir_num(monedas); imprimir(" de "); imprimir_num(total); imprimir(" monedas en "); imprimir_num(segundos); imprimir(" s. Una tecla para otra vez");
                 return leer_car() != 'q';
             }
@@ -227,12 +243,12 @@ static u32 jugar(void) {                                     // 0: q
             s32 bx = (s32)babas[k].x + babas[k].vx * (cuadro & 1), adelante = bx + (babas[k].vx > 0 ? 30 : 1), by = babas[k].fila * LADO;
             if (solido(adelante, by + 20) || !solido(adelante, by + 40) || mundo[babas[k].fila][adelante / LADO] == '^') babas[k].vx = -babas[k].vx; else babas[k].x = (float)bx;    // Se regresa
             if (!cayendo && x + 18 > bx + 4 && x < bx + 28 && y + 38 > by + 10 && y < by + 30) {
-                if (vy > 1 && y + 38 < by + 28) { babas[k].aplastada = 24; vy = salto ? -11.4f : -7; } else mala = 1;
+                if (vy > 1 && y + 38 < by + 28) { babas[k].aplastada = 24; vy = salto ? -11.4f : -7; sonar(6, ONDA_TRIANGULO, 60, 200, 110, -18); } else mala = 1;
             }
         }
-        if (!cayendo && (mala || y > ALTO)) { vidas--; cambio = 1; cayendo = 50; vy = -9; }
+        if (!cayendo && (mala || y > ALTO)) { vidas--; cambio = 1; cayendo = 50; vy = -9; sonar(6, ONDA_SIERRA, 64, 90, 600, -26); }
         if (cayendo && --cayendo == 0) {
-            if (!vidas) { pantalla_cursor(1, 0); imprimir("Se acabaron las vidas. Una tecla para otra vez"); return leer_car() != 'q'; }
+            if (!vidas) { tocar_musica(0); musica(4, "o5a2f2d2<a6.", ONDA_PULSO, 80, 110); pantalla_cursor(1, 0); imprimir("Se acabaron las vidas. Una tecla para otra vez"); return leer_car() != 'q'; }
             x = sx; y = sy; vx = vy = 0; quiere = 0; espejo = 0;
         }
         if (leer_csr(mcycle) - inicio >= FRECUENCIA) { inicio += FRECUENCIA; segundos++; cambio = 1; }

@@ -123,6 +123,17 @@ void pwm(u32 cual, u32 frecuencia, u32 milesimas);     // El 1 en A0 o el 2 en A
 #define SONIDO (*(volatile u32 *)0x20000070)          // Escribir mete una muestra a la cola de 256; llena, el núcleo espera. Leído, cuántas caben. Interrupción 4 con 128 o menos, desde que se escribe la primera
 #define SONIDO_MUESTRA(izq, der) ((u32)(u16)(izq) | (u32)(der) << 16) // De -32768 a 32767 cada una
 
+// ---- Efectos y música ya resueltos: ocho voces, de la 0 a la 7. Las toca la interrupción 4, y el programa solo dice qué suena
+enum { ONDA_CUADRADA, ONDA_PULSO, ONDA_TRIANGULO, ONDA_SENO, ONDA_SIERRA, ONDA_RUIDO };
+// nota: 60 es el do de en medio y cada semitono suma 1; sirve con fracción. volumen: hasta 255. Se apaga poco a poco en esos ms,
+// y con 0 no se apaga. sube: los semitonos que cambia en ese tiempo, o que baja, si es negativo
+void sonar(u32 voz, u32 forma, float nota, u32 volumen, u32 ms, float sube);
+// Repite las notas en esa voz mientras el programa sigue: c d e f g a b son do re mi fa sol la si, con + o - si llevan sostenido o bemol;
+// r, un silencio. El número de después dice cuántos tiempos dura, de esos ms. o4 escoge la octava, > sube una y < baja una. Con un
+// punto al final no se repite. notas en 0 la calla
+void musica(u32 voz, const char *notas, u32 forma, u32 volumen, u32 ms);
+void sonido_atender(void);                            // Solo si el programa ya puso su manejador en mtvec: que la llame cuando mcause sea 0x80000014
+
 // ---- I2C, en la placa: 0, la EEPROM (0x50 y 0x51, 256 bytes cada una); 1, el sensor de temperatura (0x48); 2, J9: SCL en el pin 35 y SDA en el 36
 #define I2C_ORDEN  (*(volatile u32 *)0x20000078)      // Un byte, con las opciones de abajo. Leído: bit 9, ocupado; bit 8, nadie contestó; 7:0, el que llegó
 #define I2C_MODO   (*(volatile u32 *)0x2000007C)      // Las líneas (0 a 2), a 100 kHz; más I2C_RAPIDO, a 375

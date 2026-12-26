@@ -1,5 +1,5 @@
 // flappy: el pajaro entre tubos, a 1280x720 y 60 cuadros por segundo. Para MISIRI (60 MHz y GPU)
-// Espacio, W o flecha arriba: volar     P: piloto automatico (asi empieza)     R: reiniciar
+// Espacio, W o flecha arriba: volar     P: piloto automatico (asi empieza)     R: reiniciar     M: con o sin musica
 //
 // Todo se pinta en cada cuadro: el cielo con franjas, cinco capas que se mueven a distinta velocidad (nubes, dos cordilleras, la
 // ciudad y los arbustos), copiadas de una tira de 1280 puntos que se calcula al empezar, y los tubos y el piso con texturas. El dia
@@ -258,7 +258,16 @@ static void nuevo_tubo(Tubo *t, s32 x, s32 ref) {
     if (y < ref - 140) y = ref - 140;
     t->x = x; t->gap_y = y; t->base = y; t->contado = 0; t->alto = puntos < 45 ? 176 - (s32)puntos * 2 / 3 : 146;        // El hueco se va cerrando
 }
+// Lo que se oye. Voces: 0, la melodia; 1, los acordes, nota por nota; 2, el bajo; de la 4 a la 6, los efectos
+static u8 sin_musica;
+static void tocar_musica(u32 si) {
+    si = si && !sin_musica;
+    musica(0, si ? "o5c2f2a2g2" "f3df4" "d2f2b-2a2" "g6r2" "a2>c2<a2f2" "g2f2d4" "f2d2c2e2" "f6r2" : 0, ONDA_SENO, 70, 160);
+    musica(1, si ? "fa>c<afa>c<a" "dfafdfaf" "<b->dfd<b->dfd" "cegecege" "fa>c<afa>c<a" "dfafdfaf" "<b->dfdcege" "fa>c<af4" : 0, ONDA_TRIANGULO, 46, 160);
+    musica(2, si ? "o2f8d8<b-8>c8f8d8<b-4>c4f8" : 0, ONDA_TRIANGULO, 120, 160);
+}
 static void reiniciar(void) {
+    tocar_musica(1);
     ave_y = 280; ave_vy = -2.3f; ave_giro = 0; puntos = 0; estado = ST_JUGANDO; pausa_t = 0; vuela = 0; aletea = 0; late = 0;
     for (s32 i = 0, ref = 226; i < MAX_TUBOS; i++) { nuevo_tubo(&tubos[i], 900 + i * SEPARA, ref); ref = tubos[i].gap_y; }
 }
@@ -272,6 +281,7 @@ static void teclas(void) {
         if (c >= 'A' && c <= 'Z') c += 32;
         if (c == 'p') { modo_auto ^= 1; espera = 0; }
         else if (c == 'r') reiniciar();
+        else if (c == 'm') { sin_musica ^= 1; tocar_musica(estado == ST_JUGANDO); }
         else if (c == ' ' || c == 'w' || c == 'f') { modo_auto = 0; vuela = 1; }
     }
 }
@@ -280,7 +290,7 @@ static void piloto(void) {                                 // Aletea cuando baja
     for (u32 i = 0; i < MAX_TUBOS; i++) if (tubos[i].x + TUBO_W > PAJARO_X && (!t || tubos[i].x < t->x)) t = &tubos[i];
     if ((ave_y > t->gap_y + t->alto - 70 && ave_vy > -0.6f && ave_y - 52 > t->gap_y + 4) || ave_y > SUELO_Y - 74) vuela = 1;
 }
-static void chocar(void) { estado = ST_MUERTO; pausa_t = 100; destello = 8; sacude = 14; if (puntos > record) record = puntos; soltar(30, 9); }
+static void chocar(void) { tocar_musica(0); sonar(5, ONDA_RUIDO, 92, 170, 260, -40); sonar(6, ONDA_TRIANGULO, 52, 220, 420, -26); estado = ST_MUERTO; pausa_t = 100; destello = 8; sacude = 14; if (puntos > record) record = puntos; soltar(30, 9); }
 static void mover(void) {
     if (aletea) aletea--;
     if (estado == ST_MUERTO) {
@@ -291,7 +301,7 @@ static void mover(void) {
     }
     avance++;
     if (modo_auto) piloto();
-    if (vuela) { ave_vy = -5.35f; vuela = 0; aletea = 12; espera = 0; soltar(3, 3); }
+    if (vuela) { ave_vy = -5.35f; vuela = 0; aletea = 12; espera = 0; soltar(3, 3); sonar(4, ONDA_SENO, 64, 80, 110, 9); sonar(5, ONDA_RUIDO, 78, 34, 90, 16); }
     if (espera && !modo_auto) return;
     ave_vy = entre(ave_vy + 0.273f, -9, 6.2f); ave_y += ave_vy; if (ave_y < 0) { ave_y = 0; ave_vy = 0; }
     float meta = entre(ave_vy * 0.13f - 0.12f, -0.5f, 0.9f); ave_giro += (meta - ave_giro) * (meta < ave_giro ? 0.35f : 0.10f);
@@ -300,7 +310,7 @@ static void mover(void) {
     for (u32 i = 0; i < MAX_TUBOS; i++) {
         Tubo *t = &tubos[i]; t->x -= VEL;
         if (puntos >= 20) t->gap_y = (s32)(t->base + 26 * seno((float)cuadro * 0.03f + (float)i * 2));         // Desde los 20 puntos, suben y bajan
-        if (!t->contado && t->x + TUBO_W / 2 < PAJARO_X) { t->contado = 1; puntos++; late = 12; }
+        if (!t->contado && t->x + TUBO_W / 2 < PAJARO_X) { t->contado = 1; puntos++; late = 12; musica(6, puntos % 10 ? "o6eb4." : "o6ceg>c6.", ONDA_CUADRADA, 46, 70); }
         if (t->x <= -TUBO_W) nuevo_tubo(t, max_x + SEPARA - VEL, ult);
         if (PAJARO_X + 40 > t->x + 3 && PAJARO_X + 8 < t->x + TUBO_W - 3 && (y + 5 < t->gap_y || y + 31 > t->gap_y + t->alto)) { ave_vy = -3; chocar(); return; }
     }
@@ -311,7 +321,7 @@ int main(void) {
     grafico_esperar(); video_modo(1); rng = AZAR | 1;
     pintar_dibujos(); pintar_capas(); espera = 0;
     pantalla_formato(80, 1, 0, 0); pantalla_lugar(320, ALTO - 20); pantalla_cursor(0, 0);
-    for (const char *s = "           Espacio o W: volar     P: piloto automatico     R: reiniciar"; *s; s++) pantalla_car(*s);
+    for (const char *s = "  Espacio o W: volar     P: piloto automatico     R: reiniciar     M: musica"; *s; s++) pantalla_car(*s);
     reiniciar();
     for (;;) {
         teclas(); mover();

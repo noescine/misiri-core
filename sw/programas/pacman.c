@@ -1,5 +1,5 @@
 // pacman: el laberinto de MISIRI a 1280x720 y 60 cuadros por segundo, con 4 fantasmas y piloto automatico. Para MISIRI (60 MHz y GPU)
-// WASD o flechas: jugar     P: piloto automatico (asi empieza)     R: reiniciar
+// WASD o flechas: jugar     P: piloto automatico (asi empieza)     R: reiniciar     M: con o sin musica
 //
 // El laberinto se calcula una vez, con su luz de neon, y se guarda en la DDR3. En cada cuadro solo se borra y se vuelve a pintar lo que
 // se movio; por eso sobra tiempo para el piloto, que busca por donde ir con dos recorridos del laberinto completo.
@@ -90,6 +90,17 @@ static void chispa(float x, float y, float fuerza, u32 color) {
     chispas[n_chispa].vx = (azar() - 0.5f) * fuerza; chispas[n_chispa].vy = (azar() - 0.5f) * fuerza;
 }
 
+// ---- Lo que se oye. Voces: 0, la melodia; 1, el bajo; de la 4 a la 6, los efectos
+static u8 sin_musica;
+static void ambiente(void) {                               // Al jugar, una tonada; con los fantasmas asustados, otra con prisa; en las pausas, nada
+    static u8 va; u8 toca = sin_musica || estado_texto ? 0 : poder_t ? 2 : 1;
+    if (toca == va) return;
+    va = toca;
+    musica(0, toca == 0 ? 0 : toca == 2 ? "o4cge-gcge-gca-e-a-ca-e-a-" :
+        "o5eg2gage2" "fa2a>c<af2" "g2eg2edc" "df2d<bg3>" "eg2gage2" "a>c2<agea2" "fa>c<agbd2" ">c2<gec2r2", toca == 2 ? ONDA_PULSO : ONDA_TRIANGULO, toca == 2 ? 34 : 80, toca == 2 ? 62 : 125);
+    musica(1, toca == 0 ? 0 : toca == 2 ? "o2c2>c2<c2>c2<<a-2>a-2<a-2>a-2" :
+        "o3c2g2c2g2" "f2>c2<f2>c2<" "c2g2c2g2" "<g2>d2<g2>d2" "c2g2c2g2" "<a2>e2<a2>e2" "f2>c2<<g2>d2" "c2g2c2r2", ONDA_TRIANGULO, 110, toca == 2 ? 62 : 125);
+}
 static void preparar_entidades(void) {
     static const Fantasma F[4] = { { 14 * TILE, 8 * TILE, 0, DIR_IZQ, ST_ACTIVO, 0 }, { 14 * TILE, 10 * TILE, 0, DIR_ARR, ST_CASA, 60 }, { 12 * TILE, 10 * TILE, 0, DIR_DER, ST_CASA, 210 }, { 16 * TILE, 10 * TILE, 0, DIR_IZQ, ST_CASA, 390 } };
     pac = (Pacman){ 14 * TILE, 16 * TILE, 0, DIR_IZQ, DIR_IZQ };
@@ -266,16 +277,18 @@ static u8 paso_pacman(void) {
     if (pac.x % TILE || pac.y % TILE) return 1;
     s32 pr = pac.y / TILE, pc = pac.x / TILE, sx = OX + pac.x, sy = OY + pac.y; u8 t = mapa[pr][pc];
     if (t == '.' || t == 'o') {
+        sonar(4, ONDA_TRIANGULO, comidos_nivel & 1 ? 62 : 69, 110, 75, comidos_nivel & 1 ? 8 : -8);
         mapa[pr][pc] = ' '; puntos_rest--; comidos_nivel++; ganar(t == '.' ? 10 : 50, 0, 0);
         gpu_copiar(GPU_LUGAR(SUELO, sx, sy), GPU_LUGAR(FONDO, sx, sy), TILE, TILE, 0); cambio(sx, sy, TILE, TILE);
         if (comidos_nivel == 50 || comidos_nivel == 130) fruta_t = 540;
     }
     if (t == 'o') {
+        sonar(5, ONDA_PULSO, 55, 80, 420, 26);
         poder_t = poder_total = nivel < 4 ? 420 - nivel * 50 : 240; combo_fant = 200;
         for (u32 k = 0; k < 24; k++) chispa(sx + 16, sy + 16, 9, C_PUNTO + 4 + (k & 3));
         for (u32 i = 0; i < 4; i++) if (fant[i].estado == ST_ACTIVO) { fant[i].estado = ST_ASUSTADO; fant[i].dir = OPUESTA[fant[i].dir]; }
     }
-    if (fruta_t && pr == 12 && pc == 14) { fruta_t = 0; ganar(300 + (nivel - 1) * 200, sx, sy); for (u32 k = 0; k < 24; k++) chispa(sx + 16, sy + 16, 8, C_CEREZA + 3 + (k & 3)); }
+    if (fruta_t && pr == 12 && pc == 14) { fruta_t = 0; musica(5, "o6ceg>c3.", ONDA_CUADRADA, 60, 55); ganar(300 + (nivel - 1) * 200, sx, sy); for (u32 k = 0; k < 24; k++) chispa(sx + 16, sy + 16, 8, C_CEREZA + 3 + (k & 3)); }
     return 1;
 }
 static void paso_fantasma(u32 idx) {
@@ -330,9 +343,9 @@ static void mover(void) {                                  // Velocidades en 1/1
         if (dx + dy > 20) continue;
         if (g->estado == ST_ASUSTADO) {
             ganar(combo_fant, OX + g->x, OY + g->y); if (combo_fant < 1600) combo_fant <<= 1;
-            g->estado = ST_OJOS; pausa_t = 14;
+            g->estado = ST_OJOS; pausa_t = 14; sonar(5, ONDA_CUADRADA, combo_fant < 1600 ? 60 : 67, 80, 330, 30); sonar(6, ONDA_RUIDO, 90, 70, 200, 20);
             for (u32 k = 0; k < 24; k++) chispa(OX + g->x + 16, OY + g->y + 16, 10, C_FANT + 32 + (k & 7));
-        } else { vidas--; estado_texto = vidas ? TX_GOLPE : TX_FIN; pausa_t = vidas ? 110 : 260; if (puntos > record) record = puntos; return; }
+        } else { musica(5, vidas > 1 ? "o5bb-aa-gg-fee-dd-c<b8." : "o5g3f+3f3e6<b2b-2a2a-12.", ONDA_PULSO, 80, 80); vidas--; estado_texto = vidas ? TX_GOLPE : TX_FIN; pausa_t = vidas ? 110 : 260; if (puntos > record) record = puntos; return; }
     }
 }
 
@@ -450,7 +463,7 @@ static void preparar(void) {
     texto(SUELO, 24, 40, "PUNTOS", 2, 2); texto(SUELO, 24, 130, "RECORD", 2, 2); texto(SUELO, 24, 220, "NIVEL", 2, 2); texto(SUELO, 24, 330, "VIDAS", 2, 2); texto(SUELO, 1122, 40, "FANTASMAS", 2, 2); texto(SUELO, 1122, 400, "PODER", 2, 2);
     for (u32 p = 0; p < 3; p++) gpu_copiar(GPU_LUGAR(SUELO, 0, 0), GPU_LUGAR(p < 2 ? p : FONDO, 0, 0), ANCHO, ALTO, 0);
     pantalla_formato(80, 1, 0, 0); pantalla_lugar(320, ALTO - 24); pantalla_cursor(0, 0);
-    for (const char *s = "      WASD o flechas: jugar     P: piloto automatico     R: reiniciar"; *s; s++) pantalla_car(*s);
+    for (const char *s = "WASD o flechas: jugar     P: piloto automatico     R: reiniciar     M: musica"; *s; s++) pantalla_car(*s);
 }
 static void tablero(void) {                                // Los numeros, en el fondo; solo cuando cambian
     static u32 v[4] = { ~0u, ~0u, ~0u, ~0u }; u32 n[4] = { puntos, puntos > record ? puntos : record, nivel, vidas };
@@ -501,7 +514,7 @@ static void dibujar(void) {
     }
 }
 
-static void empezar(void) { puntos = 0; nivel = 1; vidas = 3; extra = 0; cargar_laberinto(); }
+static void empezar(void) { puntos = 0; nivel = 1; vidas = 3; extra = 0; cargar_laberinto(); musica(5, "o5cg>c<gab>dc<b>c4.", ONDA_CUADRADA, 60, 130); }
 static void teclas(void) {
     static u8 escape;
     while (UART_ESTADO & 2) {
@@ -512,6 +525,7 @@ static void teclas(void) {
         if (c >= 'A' && c <= 'Z') c += 32;
         if (c == 'p') modo_auto ^= 1;
         else if (c == 'r') empezar();
+        else if (c == 'm') sin_musica ^= 1;
         else for (u32 d = 0; d < 4; d++) if ("wdsa"[d] == (char)c) { modo_auto = 0; pac.sig_dir = d; }
     }
 }
@@ -533,9 +547,10 @@ int main(void) {
             if (poder_t && !--poder_t) for (u32 i = 0; i < 4; i++) if (fant[i].estado == ST_ASUSTADO) fant[i].estado = ST_ACTIVO;
             if (fruta_t) fruta_t--;
             mover();
-            if (!extra && puntos >= 10000) { extra = 1; vidas++; }
-            if (!pausa_t && !puntos_rest) { puntos += 500; estado_texto = TX_NIVEL; pausa_t = 130; }
+            if (!extra && puntos >= 10000) { extra = 1; vidas++; musica(6, "o6g>ceg4.", ONDA_CUADRADA, 60, 70); }
+            if (!pausa_t && !puntos_rest) { puntos += 500; estado_texto = TX_NIVEL; pausa_t = 130; musica(5, "o5c2e2g2>c2<g2>c8.", ONDA_CUADRADA, 60, 100); }
         }
+        ambiente();
         if (!(cuadro & 3)) colorear_muros();
         tablero(); dibujar();
         DISPLAY = bcd(puntos); LEDS = poder_t ? (cuadro & 8 ? 10 : 5) : vidas > 3 ? 15 : (1u << vidas) - 1;
