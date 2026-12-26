@@ -18,9 +18,15 @@ create_generated_clock -name m_clk   -source [get_pins p_clk_video/p2c] -divide_
 create_generated_clock -name clk_rgb -source [get_pins p_clk_video/p2c] -divide_by 1 -invert [get_ports clk_rgb]
 
 # El latch de la instrucción lo abre primera. Al acomodar y cablear, OpenROAD lo ve siempre abierto: así tarda la quinta
-# parte en sacar los tiempos. OpenSTA, que es quien los revisa al final, sí lo ve como es
+# parte en sacar los tiempos, y la excepción le dice que por ahí no pasa la constante de la segunda mitad, solo la
+# instrucción de la primera. OpenSTA, que es quien los revisa al final, sí lo ve como es
 set adentro {clk_2 clk clk_video}
-if {[namespace exists ord]} { set_case_analysis 1 [get_pins */GATE] } else {
+if {[namespace exists ord]} {
+    set_case_analysis 1 [get_pins */GATE]
+    set latch [get_cells -of_objects [get_pins */GATE]]
+    set_multicycle_path 2 -setup -start -through $latch -rise_to [get_clocks clk]
+    set_multicycle_path 1 -hold  -start -through $latch -rise_to [get_clocks clk]
+} else {
     create_generated_clock -name primera -source [maneja c] -edges {1 2 3} [maneja *u_imem.primera]
     lappend adentro primera
 }

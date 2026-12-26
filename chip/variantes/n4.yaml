@@ -13,7 +13,6 @@ meta:
   flow: Chip
   substituting_steps:
     Checker.IllegalOverlap: null           # Magic avisa de traslapes que no lo son
-    OpenROAD.STAMidPNR*: null              # Con dos esquinas falla su report_power; los tiempos salen al final
 
 DESIGN_NAME: misiri_chip
 VERILOG_DEFINES: [FUNCTIONAL]              # Los modelos de las memorias, sin tiempos
@@ -68,7 +67,7 @@ EXTRA_EXCLUDED_CELLS: ["sg13g2_IOPad*"]   # Las patas también son amplificadore
 PNR_CORNERS: [nom_slow_1p08V_125C]
 RSZ_CORNERS: [nom_slow_1p08V_125C]
 CTS_CORNERS: [nom_slow_1p08V_125C]
-PL_RESIZER_HOLD_SLACK_MARGIN: 0.25
+PL_RESIZER_HOLD_SLACK_MARGIN: 0.35
 PL_RESIZER_SETUP_SLACK_MARGIN: 0.5
 RSZ_DONT_TOUCH_RX: tarde                   # Las celdas que atrasan el reloj del núcleo: para OpenROAD son amplificadores de más
 MAX_FANOUT_CONSTRAINT: 32                  # Con los 10 de siempre se hacen cadenas de amplificadores

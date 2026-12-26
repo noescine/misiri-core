@@ -18,14 +18,10 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - {nombre: u1, plano: n1}          # Los cinco planos, con el reloj del núcleo 2 ns después y una sola esquina
-          - {nombre: u2, plano: n2}
-          - {nombre: u3, plano: n3}
-          - {nombre: u4, plano: n4}
-          - {nombre: u5, plano: n5}
-          - {nombre: u6, plano: n1, opciones: '-c PL_TARGET_DENSITY_PCT=45'}
-          - {nombre: u7, plano: n1, periodo: 18.084}       # A 27.648 MHz
-          - {nombre: u8, plano: n1, opciones: '-c RUN_POST_GRT_DESIGN_REPAIR=true -c RUN_POST_GRT_RESIZER_TIMING=true'}
+          - {nombre: v1, plano: n1}          # Sin pedirle al núcleo todo su ciclo en la segunda mitad
+          - {nombre: v2, plano: n2}
+          - {nombre: v3, plano: n1, periodo: 18.084}       # A 27.648 MHz
+          - {nombre: v4, plano: n2, periodo: 18.084}
     env:
       LL: nix develop ./plantilla --command librelane chip/config.yaml --pdk ihp-sg13g2 --manual-pdk --run-tag chip --hide-progress-bar --condensed -c GRT_ALLOW_CONGESTION=true -c GRT_OVERFLOW_ITERS=20 ${{ matrix.opciones }}
     steps:
@@ -45,7 +41,6 @@ jobs:
           nix develop ./plantilla --command ciel enable e73adb4045731ddec21634146d536380057f6a26 --pdk-root $PWD/pdk --pdk-family ihp-sg13
           echo "PDK_ROOT=$PWD/pdk" >> $GITHUB_ENV
           cp chip/variantes/${{ matrix.plano || matrix.nombre }}.yaml chip/config.yaml
-          sed -i '/OpenROAD.STAMidPNR/d' chip/config.yaml
           [ -z "${{ matrix.periodo }}" ] || sed -i 's/-period 20 /-period ${{ matrix.periodo }} /; s/-max 25 /-max 21 /; s/-max 31 /-max 27 /' chip/chip.sdc
           grep -n "create_clock" chip/chip.sdc
           cat > guarda.sh <<'EOS'
