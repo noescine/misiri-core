@@ -69,7 +69,9 @@ module misiri_chip (
     `ENTRA(p_rst_n,     rst_n,     r)
     reg c;                                   // El del núcleo
     always @(posedge c_2) c <= ~c;
+`ifndef __pnr__                              // LibreLane de aquí solo saca la alimentación, y no acepta este nombre
     assign u_completo.u_soc.u_memory_controller.u_imem.clk_2 = c_2;
+`endif
     reg [1:0] rst_c_v, rst_v_v;
     always @(posedge c) rst_c_v <= {rst_c_v[0], r};
     always @(posedge v) rst_v_v <= {rst_v_v[0], r};
