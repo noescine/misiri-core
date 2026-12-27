@@ -15,8 +15,8 @@ module tb_usb;
     reg  [7:0] dato_tx = 0;
     wire [7:0] dato_rx, ultimo;
     wire       ocupada, recibido, llego;
-    wire [7:0] d;
-    wire       rd_n, wr_n, siwu_n;
+    wire [7:0] d, d_sale;
+    wire       maneja, rd_n, wr_n, siwu_n;
     wire       rxf_n, txe_n;
     int        malos = 0, llegadas = 0;
     always #8.3333 clk = ~clk;                // 60 MHz
@@ -25,15 +25,16 @@ module tb_usb;
     usb #(.ESPERA(ESPERA)) dut (
         .clk(clk), .rst_n(rst_n), .enviar(enviar), .dato_tx(dato_tx), .ocupada(ocupada),
         .leido(leido), .dato_rx(dato_rx), .recibido(recibido), .llego(llego), .ultimo(ultimo),
-        .d(d), .rxf_n(rxf_n), .txe_n(txe_n), .rd_n(rd_n), .wr_n(wr_n), .siwu_n(siwu_n)
+        .d_entra(d), .d_sale(d_sale), .maneja(maneja), .rxf_n(rxf_n), .txe_n(txe_n), .rd_n(rd_n), .wr_n(wr_n), .siwu_n(siwu_n)
     );
+    assign d = maneja ? d_sale : 8'bz;        // Como la placa
 
     task automatic revisar(bit bien, string que);
         if (!bien) begin malos++; $display("FALLA (%0t): %s", $time, que); end
     endtask
 
     ft232h #(.ESPACIO(ESPACIO)) chip (.d(d), .rxf_n(rxf_n), .txe_n(txe_n), .rd_n(rd_n), .wr_n(wr_n), .siwu_n(siwu_n));
-    always @(posedge clk) if (chip.maneja && dut.maneja) revisar(0, "el chip y la FPGA manejan el bus a la vez");
+    always @(posedge clk) if (chip.maneja && maneja) revisar(0, "el chip y la FPGA manejan el bus a la vez");
 
     // ---- Lado del núcleo
     task automatic mandar(byte b);            // Como imprimir_car: espera a que no esté ocupada

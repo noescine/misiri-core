@@ -1,4 +1,4 @@
-// misiri.c: texto, pantalla, imagen, copiar y llenar memoria, PWM, efectos y música, I2C, la red, internet y manejo de la flash.
+// misiri.c: texto, pantalla, imagen, copiar y llenar memoria, PWM, efectos y música, I2C, la red, internet, manejo de la flash y GDB.
 #include "misiri.h"
 
 typedef u32 __attribute__((may_alias)) palabra;          // Cualquier dato, de a 4 bytes, o de a 2
@@ -647,4 +647,175 @@ void flash_grabar(u32 dir, const void *datos, u32 n) {
         terminar();
         dir += tramo; n -= tramo;
     }
+}
+
+// ---- Depurar con GDB por la UART, sin nada en el circuito. Como cada instrucción tarda siempre lo mismo, el temporizador se
+// pone para que avise justo cuando acaba la que sigue, y así se avanza de una en una; si no alcanzó a terminar, otra vez con
+// un ciclo más. Un punto de paro es avanzar así hasta llegar a él: el programa está en una memoria que el núcleo no escribe
+enum { GDB_NADA = 38, GDB_DEMORA = 31, GDB_TEXTO = 400, GDB_PUNTOS = 4, GDB_LIBRE = ~0 };  // GDB_NADA: lo que dice minstret si no terminó ninguna
+static struct {
+    u32 x[32], pc;                                       // Los registros del programa. x[0] no se usa
+    u32 busca, *ojo, visto, punto[GDB_PUNTOS + 1];       // 132: avanza hasta un punto, o hasta que *ojo no diga lo que se vio
+    u32 paso, demora, hechas, pila[160];                 // hechas: las instrucciones que van desde que regresó el programa
+} gdb __attribute__((used, aligned(16)));
+static char gdb_texto[GDB_TEXTO];
+static const char gdb_hex[] = "0123456789abcdef";
+
+static void gdb_car(char c) {                            // En la terminal, siempre en el mismo lugar, y se borra
+    u32 lugar = PANTALLA_CURSOR;
+    imprimir_car(c);
+    while (UART_ESTADO & 1) ;
+    PANTALLA_CURSOR = lugar; pantalla_car(' ');
+    while (PANTALLA & 1) ;
+    PANTALLA_CURSOR = lugar;
+}
+static u32 gdb_lee(void) { while (!(UART_ESTADO & 2)) ; return UART_DATO & 255; }
+
+static u32 gdb_numero(const char **t, u32 cifras) {
+    u32 n = 0;
+    for (; cifras--; ++*t) {
+        u32 c = (u8)**t, d = c <= '9' ? c - '0' : (c | 32) - 'a' + 10;
+        if (d > 15) break;
+        n = n << 4 | d;
+    }
+    return n;
+}
+static void gdb_mandar(const char *t) {
+    u32 suma = 0;
+    gdb_car('$');
+    for (; *t; t++) { gdb_car(*t); suma += (u8)*t; }
+    gdb_car('#'); gdb_car(gdb_hex[suma >> 4 & 15]); gdb_car(gdb_hex[suma & 15]);
+}
+static void gdb_recibir(void) {                          // Un paquete completo, en gdb_texto
+    for (;;) {
+        u32 n = 0, suma = 0, c;
+        while (gdb_lee() != '$') ;
+        while ((c = gdb_lee()) != '#') { suma += c; if (n < GDB_TEXTO - 1) gdb_texto[n++] = c; }
+        gdb_texto[n] = 0;
+        char dos[2]; const char *t = dos;
+        dos[0] = gdb_lee(); dos[1] = gdb_lee();
+        c = gdb_numero(&t, 2) == (suma & 255);
+        gdb_car(c ? '+' : '-');
+        if (c) return;
+    }
+}
+// Los bytes de la memoria como los escribe GDB, del más bajo al más alto. Una palabra completa se lee y se escribe de una vez:
+// así lo piden los aparatos
+static void gdb_a_texto(u32 a, u32 n) {
+    char *t = gdb_texto;
+    for (u32 v = 0, k = 0; k < n; k++) {
+        if ((a | n) % 4) v = *(volatile u8 *)(a + k); else if (k % 4 == 0) v = *(volatile u32 *)(a + k); else v >>= 8;
+        *t++ = gdb_hex[v >> 4 & 15]; *t++ = gdb_hex[v & 15];
+    }
+    *t = 0;
+}
+static void gdb_de_texto(const char *t, u32 a, u32 n) {
+    for (u32 v = 0, k = 0; k < n; k++) {
+        u32 b = gdb_numero(&t, 2);
+        v = v >> 8 | b << 24;
+        if ((a | n) % 4) *(volatile u8 *)(a + k) = b; else if (k % 4 == 3) *(volatile u32 *)(a + k) = v;
+    }
+}
+static u32 gdb_existe(u32 a, u32 n) {
+    return n < GDB_TEXTO / 2 && (a + n <= 0x7FFC || (a >= 0x10000000 && a + n <= 0x10020000) || a >> 28 == 2 || a >> 28 == 3);
+}
+
+static __attribute__((used)) u32 gdb_atender(void) {     // Devuelve en cuántos ciclos debe avisar el temporizador; 0: nunca
+    u32 causa = leer_csr(mcause), pare = 0;
+    const char *dice = "S05";
+    if (gdb.pc - (u32)fin < 24) {                        // El programa terminó: W y su resultado
+        gdb_texto[0] = 'W'; gdb_texto[1] = gdb_hex[gdb.x[10] >> 4 & 15]; gdb_texto[2] = gdb_hex[gdb.x[10] & 15]; gdb_texto[3] = 0;
+        dice = gdb_texto;
+    } else if (causa == 0x80000010) {
+        if (UART_ESTADO & 2) pare = UART_DATO == 3;      // Ctrl-C
+        if (gdb.paso | gdb.busca) {
+            if (gdb.hechas == GDB_NADA) return ++gdb.demora;
+            gdb.demora = GDB_DEMORA;
+            for (u32 k = 0; k < GDB_PUNTOS; k++) pare |= gdb.punto[k] == gdb.pc;
+            if (*gdb.ojo != gdb.visto) {
+                gdb.visto = *gdb.ojo; pare = 1;
+                u32 a = (u32)gdb.ojo;
+                memcpy(gdb_texto, "T05watch:", 9);
+                for (u32 k = 0; k < 8; k++) gdb_texto[9 + k] = gdb_hex[a >> (28 - 4 * k) & 15];
+                memcpy(gdb_texto + 17, ";", 2);
+                dice = gdb_texto;
+            }
+            if (gdb.busca && !pare) return GDB_DEMORA;
+        } else if (!pare) return FRECUENCIA / 100;
+    } else if (causa == 3) gdb.pc += 4;                  // Un ebreak: se sigue después de él
+    else dice = causa == 2 ? "S04" : causa == 5 || causa == 7 || causa == 1 ? "S0b" : "S0a";
+    gdb_mandar(dice);
+    if (*dice == 'W') FIN = gdb.x[10];                    // No alcanzó a escribirlo
+    for (;;) {
+        gdb_recibir();
+        const char *t = gdb_texto;
+        char c = *t++;
+        u32 a = 0, n = 0, k = 0;
+        dice = "";
+        if (c == '?') dice = "S05";
+        else if (!memcmp(gdb_texto, "qSupported", 10)) dice = "PacketSize=180";
+        else if (c == 'g') { gdb_a_texto((u32)&gdb, 132); dice = gdb_texto; }
+        else if (c == 'G') { gdb_de_texto(t, (u32)&gdb, 132); dice = "OK"; }
+        else if (c == 'm' || c == 'M') {
+            a = gdb_numero(&t, 8); t++; n = gdb_numero(&t, 8); t++;
+            if (!gdb_existe(a, n) || (c == 'M' && a < 0x10000000)) dice = "E01";
+            else if (c == 'm') { gdb_a_texto(a, n); dice = gdb_texto; }
+            else { gdb_de_texto(t, a, n); dice = "OK"; }
+        } else if ((c == 'Z' || c == 'z') && *t <= '2') {
+            u32 cual = *t, pone = c == 'Z';
+            t += 2; a = gdb_numero(&t, 8);
+            dice = "OK";
+            if (cual == '2') {                           // Una variable, de una palabra
+                if (pone && (gdb.ojo != &gdb.visto || a % 4 || !gdb_existe(a, 4))) dice = "E01";
+                else { gdb.ojo = pone ? (u32 *)a : &gdb.visto; gdb.visto = *gdb.ojo; }
+            } else {
+                while (k < GDB_PUNTOS && gdb.punto[k] != (pone ? (u32)GDB_LIBRE : a)) k++;
+                if (k < GDB_PUNTOS) gdb.punto[k] = pone ? a : (u32)GDB_LIBRE;
+                else if (pone) dice = "E01";
+            }
+        } else if (c == 's' || c == 'c' || c == 'D' || c == 'k') {
+            gdb.paso = c == 's'; gdb.busca = 0; gdb.demora = GDB_DEMORA;
+            if (c == 'D') gdb_mandar("OK");
+            if (c == 'D' || c == 'k') return 0;          // GDB se va, y el programa sigue solo
+            if (c == 's') return GDB_DEMORA;
+            gdb.busca = gdb.ojo != &gdb.visto;
+            for (; k < GDB_PUNTOS; k++) gdb.busca |= gdb.punto[k] != (u32)GDB_LIBRE;
+            return gdb.busca ? GDB_DEMORA : FRECUENCIA / 100;
+        }
+        gdb_mandar(dice);
+    }
+}
+
+// A donde llegan el temporizador y los errores. Mientras busca, casi siempre basta la primera parte: 38 ciclos por instrucción.
+// Los dos regresos dejan en minstret lo mismo, y con la misma ventaja, para que la cuenta no dependa de por cuál se salió
+#define GDB_TODOS ".irp r, 1,2,3,4,8,9,10,11,12,13,14,15,16,17,18,19,20,21,22,23,24,25,26,27,28,29,30,31\n"
+static void __attribute__((naked, aligned(4))) gdb_entrada(void) {
+    __asm__ volatile (
+        ".option push\n .option norelax\n"
+        "csrw mscratch, t0\n la t0, gdb\n sw t1, 24(t0)\n sw t2, 28(t0)\n"
+        "csrr t1, minstret\n sw t1, 172(t0)\n lw t2, 132(t0)\n beqz t2, 1f\n"
+        "addi t2, t1, %[una]\n bnez t2, 1f\n"            // Terminó justo una
+        "csrr t1, mepc\n"
+        "lw t2, 144(t0)\n beq t1, t2, 1f\n lw t2, 148(t0)\n beq t1, t2, 1f\n lw t2, 152(t0)\n beq t1, t2, 1f\n"
+        "lw t2, 156(t0)\n beq t1, t2, 1f\n lw t2, 160(t0)\n beq t1, t2, 1f\n"
+        "lw t1, 136(t0)\n lw t2, 140(t0)\n lw t1, 0(t1)\n bne t1, t2, 1f\n"
+        "lui t1, 0x20000\n lw t1, 0x18(t1)\n andi t1, t1, 2\n bnez t1, 1f\n"
+        "lui t1, 0x40000\n li t2, %[corta]\n csrwi minstret, 28\n sw t2, 0(t1)\n"
+        "lw t1, 24(t0)\n lw t2, 28(t0)\n csrr t0, mscratch\n mret\n"
+        "1:\n" GDB_TODOS " sw x\\r, 4*\\r(t0)\n .endr\n"
+        "csrr t1, mscratch\n sw t1, 20(t0)\n csrr t1, mepc\n sw t1, 128(t0)\n"
+        "addi sp, t0, 816\n call gdb_atender\n"
+        "la t0, gdb\n lw t1, 128(t0)\n csrw mepc, t1\n li t1, 0x80\n csrs mstatus, t1\n"
+        "lui t1, 0x40000\n csrwi minstret, 0\n sw a0, 0(t1)\n"
+        GDB_TODOS " lw x\\r, 4*\\r(t0)\n .endr\n"
+        "lw t1, 24(t0)\n lw t2, 28(t0)\n lw t0, 20(t0)\n mret\n .option pop"
+        :: [una] "i" (-(GDB_NADA + 1)), [corta] "i" (GDB_DEMORA - 28));
+}
+void depurar_empezar(void) {
+    for (u32 k = 0; k < GDB_PUNTOS; k++) gdb.punto[k] = GDB_LIBRE;
+    gdb.punto[GDB_PUNTOS] = (u32)fin;
+    gdb.ojo = &gdb.visto;
+    SALIDA = 1;                                          // La UART: es el puerto que GDB sabe abrir
+    escribir_csr(mtvec, (u32)gdb_entrada);
+    escribir_csr(mie, 1 << 16);
 }

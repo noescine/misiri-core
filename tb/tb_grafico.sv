@@ -5,11 +5,11 @@
 // tb_grafico: la imagen de la DDR3, con grafico y el modelo de la MIG (ddr3.svh). Mientras se
 // escribe la primera imagen, la MIG a veces se detiene miles de ciclos: la cola se llena y el
 // núcleo espera.
-// - Se escriben palabras con bytes al azar en dos imágenes, se cambia la paleta y, con cada escala,
+// - Se escriben palabras con bytes al azar en dos imágenes, se cambia media paleta y, con cada escala,
 //   se revisa un cuadro completo, punto por punto: el color de la paleta del byte que le toca.
 // - Escala 7 (no divide a 1920 ni a 1080: el último punto se ve cortado), escala 1 con escrituras
-//   regadas por toda la imagen, escala 3 y escala 0, sin imagen. La paleta al configurarse es RGB
-//   3-3-2; escala y página cambian solo entre cuadros, y mostrada lo dice.
+//   regadas por toda la imagen, escala 3 y escala 0, sin imagen. Un reset no
+//   borra la paleta; escala y página cambian solo entre cuadros, y mostrada lo dice.
 // - En el modo 1 (1280×720 en cuadros de 1650×750), escalas 1 y 3. En cada cuadro revisado, cada
 //   renglón lee de la DDR3 solo las palabras de 16 bytes que se ven: 80 con escala 1 en el modo 1, y
 //   120 en el modo 0.
@@ -23,7 +23,7 @@ module tb_grafico;
         end
     endtask
 
-    reg clk = 0, sys_clk = 0, clk_pixel = 0, rst_n = 0, rst_pixel_n = 0, sys_rst = 0;
+    reg clk = 0, sys_clk = 0, clk_pixel = 0, encendido = 0, rst_n = 0, rst_pixel_n = 0, sys_rst = 0;
     always #10    clk = ~clk;
     always #2.5   sys_clk = ~sys_clk;
     always #6.734 clk_pixel = ~clk_pixel;
@@ -77,7 +77,7 @@ module tb_grafico;
     always @(posedge ui_clk) if (u.k_pide > lecturas) lecturas = u.k_pide;
     wire [23:0] color;
     grafico u (
-        .clk(clk), .rst_n(rst_n), .escribir(escribir), .palabra(palabra), .dato(dato), .bytes(bytes),
+        .clk(clk), .encendido(encendido), .rst_n(rst_n), .escribir(escribir), .palabra(palabra), .dato(dato), .bytes(bytes),
         .lleno(lleno), .poner_escala(poner_escala), .poner_pagina(poner_pagina), .poner_color(poner_color),
         .indice(indice), .escala(escala), .mostrada(mostrada), .lista(lista),
         .ui_clk(ui_clk), .ui_rst_n(~ui_clk_sync_rst), .calibrada(calibrada), .app_addr(app_addr),
@@ -147,9 +147,10 @@ module tb_grafico;
     endtask
 
     initial begin
-        for (int i = 0; i < 256; i++) paleta[i] = {8'((i >> 5) * 255 / 7), 8'(((i >> 2) & 7) * 255 / 7), 8'((i & 3) * 85)};
         repeat (4) @(negedge clk);
-        rst_n = 1; rst_pixel_n = 1; sys_rst = 1;
+        encendido = 1; rst_n = 1; rst_pixel_n = 1; sys_rst = 1;
+        for (int i = 0; i < 256; i++) registro(2, $urandom & 24'hFFFFFF, i);
+        rst_n = 0; repeat (4) @(negedge clk); rst_n = 1;
         // Antes de calibrar, se puede escribir: espera en la cola
         escribir_palabra(0, 32'hA1B2C3D4, 4'b1111);
         wait (lista);
@@ -161,7 +162,7 @@ module tb_grafico;
             for (int w = 0; w < 69; w++)
                 escribir_palabra(1048576 + py * 512 + w, $urandom, ($urandom % 15) + 1);
         u_ddr3.largas = 0;
-        for (int i = 0; i < 40; i++) registro(2, $urandom & 24'hFFFFFF, $urandom);
+        for (int i = 0; i < 128; i++) registro(2, $urandom & 24'hFFFFFF, $urandom);
         registro(0, 7); registro(1, 1);
         revisar_cuadro(7, 1);
 

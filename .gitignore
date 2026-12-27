@@ -19,3 +19,5 @@ xsim.dir/
 # Generado por los scripts del repo
 build/
 __pycache__/
+chip/red.v
+chip/runs/

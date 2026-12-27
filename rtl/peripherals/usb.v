@@ -31,7 +31,9 @@ module usb #(
     output reg        llego,
     output reg  [7:0] ultimo,
 
-    inout  wire [7:0] d,                     // Al FT232H
+    input  wire [7:0] d_entra,               // Del FT232H y hacia él: con maneja en 1, el bus lleva d_sale
+    output wire [7:0] d_sale,
+    output reg        maneja,
     input  wire       rxf_n,                 // 0: la PC mandó algo
     input  wire       txe_n,                 // 0: cabe un byte hacia la PC
     output reg        rd_n,
@@ -46,12 +48,12 @@ module usb #(
 
     reg [1:0] accion;
     reg [2:0] paso;
-    reg       maneja, nueva;                 // nueva: lo que sale es un \n
+    reg       nueva;                         // Lo que sale es un \n
     reg [7:0] sale, guardado;
     reg       pendiente, tirando, ignora;    // tirando: lo que se manda se descarta; ignora: lo que llega
     reg [$clog2(ESPERA)-1:0] lleno;          // Ciclos con algo guardado y el chip lleno
     reg [$clog2(ESPERA)-1:0] sin_leer;       // Ciclos con algo en el chip y la cola llena
-    assign d       = maneja ? sale : 8'bz;
+    assign d_sale  = sale;
     assign ocupada = pendiente & ~tirando;
     wire   empieza = accion == REPOSO && pendiente && libre && !tirando;
 
@@ -63,7 +65,7 @@ module usb #(
     wire      toma  = accion == LEE && paso == 3'd2;
     assign recibido = !vacia;
     assign dato_rx  = cola[saca[3:0]];
-    always @(posedge clk) if (rst_n && toma && !llena) cola[pone[3:0]] <= d;
+    always @(posedge clk) if (rst_n && toma && !llena) cola[pone[3:0]] <= d_entra;
 
     always @(posedge clk) begin
         if (!rst_n) begin
@@ -133,7 +135,7 @@ module usb #(
                     if (toma) begin
                         rd_n   <= 1'b1;
                         llego  <= 1'b1;
-                        ultimo <= d;
+                        ultimo <= d_entra;
                         if (!llena) pone <= pone + 5'd1;
                     end
                     if (paso == 3'd5) accion <= REPOSO;

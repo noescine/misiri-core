@@ -189,6 +189,11 @@ void flash_grabar(u32 dir, const void *datos, u32 n); // n bytes, ya borrados, d
 void fin(u32 resultado) __attribute__((noreturn));
 #define COMPROBAR(bien) do { if (!(bien)) fin(__LINE__); } while (0)
 
+// ---- Paso a paso con GDB, por la UART: depurar() detiene ahí el programa hasta que GDB se conecte y diga. El temporizador y
+// mtvec son suyos: un programa con interrupciones, o con musica, se depura sin ellas
+void depurar_empezar(void);
+#define depurar() do { depurar_empezar(); __asm__ volatile ("ebreak"); } while (0)
+
 // ---- Copiar y llenar memoria. GCC también las llama por su cuenta, como al copiar una estructura grande
 void *memcpy(void *destino, const void *origen, u32 n);   // Sin que se encimen
 void *memmove(void *destino, const void *origen, u32 n);  // Aunque se encimen

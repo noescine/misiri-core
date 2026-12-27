@@ -5,18 +5,32 @@
 // subir el texto, copia los renglones.
 // - Cada ciclo, ocupada, el cursor, el formato y el lugar deben ser los del modelo: así se revisa
 //   cuánto dura cada borrado y que lo que llega mientras tanto se pierda.
-// - Primero casos escogidos con 80 × 30: al reiniciar (120 × 33), una línea justa seguida de \n,
-//   subir desde abajo con \n y con una letra, \b, \f y los recuadros de 0x7F en adelante.
+// - Primero casos escogidos con 80 × 25: al reiniciar, una línea justa seguida de \n, subir desde
+//   abajo con \n y con una letra, \b, \f y los recuadros de 0x7F en adelante.
 // - Después, bytes, cursores y formatos al azar (de 1 a 240 columnas y de 1 a 67 renglones, y
 //   fuera de eso). Cada tanto, la terminal completa se lee por el puerto del video, con
 //   clk_pixel a 74.25 MHz, y se compara con la del modelo.
+// - Todo, con la terminal de la placa, de 16,384 letras, y con la del chip, de 2,048, donde los
+//   formatos que no caben no cambian ni las columnas ni los renglones.
 // -----------------------------------------------------------------------------
 module tb_pantalla;
-    int malos = 0;
+    wire [1:0] lista;
+    int        malos_14, malos_11;
+    prueba_pantalla #(14, 120, 33) de_la_placa (lista[0], malos_14);
+    prueba_pantalla #(11, 80, 25)  del_chip    (lista[1], malos_11);
+    initial begin
+        wait (&lista);
+        if (malos_14 + malos_11 == 0) $display("RESULTADO: OK");
+        else                          $display("RESULTADO: FALLA (%0d y %0d)", malos_14, malos_11);
+        $finish;
+    end
+endmodule
+
+module prueba_pantalla #(parameter BITS, C0, R0) (output bit lista, output int malos);
     task automatic revisar(bit bien, string que);
         if (!bien) begin
             malos++;
-            if (malos <= 10) $display("FALLA: %s", que);
+            if (malos <= 10) $display("FALLA con %0d letras: %s", 1 << BITS, que);
         end
     endtask
 
@@ -31,7 +45,7 @@ module tb_pantalla;
     always #10 clk = ~clk;                 // 50 MHz
     always #6.734 clk_pixel = ~clk_pixel;  // 74.25 MHz
 
-    pantalla dut (
+    pantalla #(.BITS(BITS)) dut (
         .clk           (clk),
         .rst_n         (rst_n),
         .escribir      (escribir),
@@ -51,7 +65,7 @@ module tb_pantalla;
 
     // ---- El modelo
     bit [6:0] m[67][240];
-    int       R = 33, C = 120, T = 1, opaca = 0, x0 = 0, y0 = 12;
+    int       R = R0, C = C0, T = 1, opaca = 0, x0 = 0, y0 = 12;
     int       f, c, quedan;                // Fila, columna y ciclos que falta de estar ocupada
     bit       pendiente;                   // Se escribió en la última columna
 
@@ -90,11 +104,13 @@ module tb_pantalla;
     // o 4 (el lugar). Empieza y acaba en la bajada de clk, donde se revisa lo de afuera
     task automatic ciclo(int que, bit [31:0] v = 0);
         bit libre = quedan == 0;
+        int cp, rp;
         escribir = que == 1; poner_cursor = que == 2; poner_formato = que == 3; poner_lugar = que == 4; dato = v;
         if (quedan > 0) quedan--;          // Ocupada: el byte se pierde
         if (que == 3) begin
-            C = v[7:0] == 0 ? 1 : v[7:0] > 240 ? 240 : v[7:0];
-            R = v[14:8] == 0 ? 1 : v[14:8] > 67 ? 67 : v[14:8];
+            cp = v[7:0] == 0 ? 1 : v[7:0] > 240 ? 240 : v[7:0];
+            rp = v[14:8] == 0 ? 1 : v[14:8] > 67 ? 67 : v[14:8];
+            if (cp * rp < 1 << BITS) begin C = cp; R = rp; end
             T = v[17] ? 2 : v[17:16];
             opaca = v[20];
             borrar_todo();
@@ -147,7 +163,7 @@ module tb_pantalla;
     task automatic reiniciar();
         rst_n = 0;
         repeat (3) @(negedge clk);
-        R = 33; C = 120; T = 1; opaca = 0; x0 = 0; y0 = 12;
+        R = R0; C = C0; T = 1; opaca = 0; x0 = 0; y0 = 12;
         borrar_todo();
         rst_n = 1;
     endtask
@@ -156,10 +172,10 @@ module tb_pantalla;
         automatic int lineas = 0, subidas = 0, perdidas = 0;
         @(negedge clk);
         reiniciar();
-        contar(3960, "al reiniciar");
+        contar(C0 * R0, "al reiniciar");
         leer_pantalla("al reiniciar");
-        ciclo(3, 32'h0001_1E50);                  // 80 × 30, letras de 16×32
-        contar(2400, "al poner 80 × 30");
+        ciclo(3, 32'h0001_1950);                  // 80 × 25, letras de 16×32
+        contar(2000, "al poner 80 × 25");
         ciclo(4, {5'd0, 11'd60, 5'd0, 11'd320});
 
         // Una línea justa: el \n que sigue baja un solo renglón
@@ -178,10 +194,10 @@ module tb_pantalla;
         leer_pantalla("casos escogidos");
 
         // Subir desde abajo: con \n, 80 ciclos; con una letra después de la columna 79, 79
-        ciclo(2, {8'd29, 8'd3});
+        ciclo(2, {8'd24, 8'd3});
         letras("abajo"); ciclo(1, LF);
         contar(80, "subir con \\n");
-        ciclo(2, {8'd29, 8'd0});
+        ciclo(2, {8'd24, 8'd0});
         for (int i = 0; i < 80; i++) ciclo(1, "A" + i % 26);
         ciclo(1, "!");
         contar(79, "subir con una letra");
@@ -191,7 +207,7 @@ module tb_pantalla;
         contar(73, "subir con \\n y siete letras perdidas");
         leer_pantalla("lo que llega mientras borra");
         ciclo(1, FF);
-        contar(2400, "borrar con \\f");
+        contar(2000, "borrar con \\f");
         leer_pantalla("después de \\f");
 
         // Con una sola columna, cada letra cae en la última
@@ -232,11 +248,8 @@ module tb_pantalla;
 
         // Al reiniciar se borra todo
         reiniciar();
-        contar(3960, "al reiniciar otra vez");
+        contar(C0 * R0, "al reiniciar otra vez");
         leer_pantalla("al reiniciar otra vez");
-
-        if (malos == 0) $display("RESULTADO: OK");
-        else            $display("RESULTADO: FALLA (%0d)", malos);
-        $finish;
+        lista = 1;
     end
 endmodule
