@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Corre las pruebas de tb/ con Verilator 5, sin Vivado: todas, o solo las que se nombren.
+# Corre las pruebas de tb/, y la de la SDRAM del chip, con Verilator 5, sin Vivado: todas, o solo las que se nombren.
 #
 #   bash scripts/verilator.sh [prueba...]
 #
@@ -8,12 +8,12 @@
 # una queda en build/verilator_<prueba>/sal.txt. Termina con error si alguna falla.
 cd "$(dirname "$0")/.." || exit 1
 mkdir -p build
-[ $# -gt 0 ] || set -- $(basename -s .sv tb/tb_*.sv)
+[ $# -gt 0 ] || set -- $(basename -s .sv tb/tb_*.sv chip/tb_sdram.sv)
 malas=0
 for t; do
     d=build/verilator_$t
-    if ! verilator --binary --timing --relative-includes -j 0 -Wno-fatal -Wno-lint -y tb -y rtl $(printf -- '-y %s ' rtl/*/) \
-        --top-module "$t" -Mdir "$d" "$PWD/tb/$t.sv" tb/xilinx.v > "$d.txt" 2>&1; then
+    if ! verilator --binary --timing --relative-includes -j 0 -Wno-fatal -Wno-lint -y tb -y rtl $(printf -- '-y %s ' rtl/*/) -y chip \
+        --top-module "$t" -Mdir "$d" "$PWD"/*/"$t.sv" tb/xilinx.v > "$d.txt" 2>&1; then
         echo "$t: FALLA, no compila"; tail -n 30 "$d.txt"; malas=$((malas + 1)); continue
     fi
     n=0; fin=$((SECONDS + 20))
