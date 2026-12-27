@@ -247,7 +247,8 @@ while (1) ;
     // Lo que manda GDB: qué pasó, un paso, los registros, un punto de paro en 0, donde no vuelve a pasar, y seguir. Así corre
     // depurar completo de una en una, hasta su W00. GDB espera cada respuesta; aquí, los + de en medio dan ese tiempo
     static readonly string GDB = "+$?#3f+$s#73" + new string('+', 16) + "$g#67" + new string('+', 64) + "$Z0,0,4#46+$c#63";
-    static readonly string HOLA = "hola\n" + new string('\x01', 40000) + "\x1b" + new string('\x01', 1000) + "\x1b";
+    // El ESC se repite más de lo que modelo tarda en pensar: mientras piensa no lee, y en la cola solo caben 16
+    static readonly string HOLA = "hola\n" + new string('\x01', 40000) + new string('\x1b', 30000);
     // Los que no terminan nunca: empiezan jugando solos, salvo tetris, que espera una p
     public static readonly string[] JUEGOS = { "contra", "flappibird", "mario5", "oblea", "pacman", "tetris", "voxel", "vuelo" };
     static Maquina Nueva()

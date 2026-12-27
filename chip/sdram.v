@@ -13,13 +13,15 @@
 // - Ciclos, a 74.25 MHz y con latencia de 2: de abrir a leer, 2; de cerrar a abrir, 2; entre leer y escribir, 3 más
 //   que la ráfaga. Un refresco cada 7.7 us, cuando se vacían las órdenes.
 // - Su reloj es clk volteado: todo lo que sale cambia medio ciclo antes de que suba, y lo que llega, a más tardar
-//   6 ns después de su flanco anterior, se toma en la bajada de clk.
+//   6 ns después de su flanco anterior, se toma en la subida de clk_lee.
+// - clk_lee es el reloj de la SDRAM un poco después: tarda en salir por su pata, y el dato en volver.
 // -----------------------------------------------------------------------------
 module sdram #(
     parameter PAUSA    = 15000,             // Ciclos antes de la primera orden al encender: 200 us
     parameter REFRESCO = 572                // Entre refrescos: son 8,192 cada 64 ms
 )(
     input  wire         clk,
+    input  wire         clk_lee,
     input  wire         rst_n,
     output reg          lista,              // Ya se puede usar
 
@@ -164,10 +166,10 @@ module sdram #(
         end
     end
 
-    // ---- Lo que se lee: cada dato pasa por la bajada y se junta con los otros tres
+    // ---- Lo que se lee: cada dato pasa por la subida de clk_lee y se junta con los otros tres
     reg  [31:0] dq_baja;
     reg  [5:0]  van;                        // Desde que salió cada lectura
-    always @(negedge clk) dq_baja <= dq_entra;
+    always @(posedge clk_lee) dq_baja <= dq_entra;
     always @(posedge clk) begin
         van   <= {van[4:0], dale & leer};
         llego <= van[5];

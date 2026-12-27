@@ -1,0 +1,99 @@
+# El chip: del Verilog al GDS con LibreLane y el proceso abierto SG13G2 de IHP. Tarda horas, así que se pide a mano
+name: chip
+on: workflow_dispatch
+permissions:
+  contents: read
+env:
+  LL: nix develop ./plantilla --command librelane chip/config.yaml --pdk ihp-sg13g2 --manual-pdk --pdk-root ${{ github.workspace }}/pdk --hide-progress-bar --condensed
+jobs:
+  cables:
+    runs-on: ubuntu-24.04
+    steps:
+      - &espacio
+        uses: AdityaGarg8/remove-unwanted-software@v5
+        with: {remove-dotnet: "true", remove-android: "true", remove-haskell: "true", remove-codeql: "true", remove-docker-images: "true"}
+      - &codigo
+        uses: actions/checkout@v4
+      - &nix
+        uses: DeterminateSystems/nix-installer-action@main
+        with:
+          determinate: false
+          extra-conf: |
+            extra-substituters = https://nix-cache.fossi-foundation.org
+            extra-trusted-public-keys = nix-cache.fossi-foundation.org:3+K59iFwXqKsL7BNu6Guy0v+uTlwsxYQxjspXzqLYQs=
+      - &proceso
+        name: Herramientas y proceso
+        run: |
+          git clone -q https://github.com/IHP-GmbH/ihp-sg13-librelane-template plantilla
+          git -C plantilla checkout -q a7c0d22970787d7a250992b6cd4cee65a8ad356a
+          nix develop ./plantilla --command ciel enable e73adb4045731ddec21634146d536380057f6a26 --pdk-root $PWD/pdk --pdk-family ihp-sg13
+          # Al cuadro donde se suelda cada pata le falta decir que es de entrada y salida. Sin eso, OpenROAD cree que el
+          # reloj de la SDRAM termina ahí, 4 ns después, y atrasa todos los demás para que lleguen a la par
+          lef=plantilla/ip/sg13g2_bondpad_70x70_novias/lef/bondpad_70x70_novias.lef
+          sed -i '/^  PIN pad/a\    DIRECTION INOUT ;' $lef; grep -A1 'PIN pad' $lef | grep INOUT
+      - name: Síntesis
+        run: PDK_ROOT=$PWD/pdk nix develop ./plantilla --command yosys -q -c chip/sintesis.tcl
+      # Se acomoda viendo la esquina lenta. Con los cables trazados a grandes rasgos se corrigen los tiempos dos veces: primero
+      # viendo la lenta, y después la rápida, que es donde una señal llega demasiado pronto
+      - name: Colocar, conectar y medir
+        run: |
+          corrige() { $LL --run-tag cables --from OpenROAD.ResizerTimingPostGRT --to OpenROAD.ResizerTimingPostGRT -c RUN_POST_GRT_RESIZER_TIMING=true "$@"; }
+          rapida=nom_fast_1p32V_m40C
+          # Mientras se acomoda, el latch de la instrucción está siempre abierto (chip.sdc), y su celda es un amplificador
+          celdas=$(readlink -f pdk/ihp-sg13g2/libs.ref/sg13g2_stdcell/lib); cp -r $celdas /tmp/celdas
+          sed -i '/cell (sg13g2_dlhq_1)/,/^  }/{s/"IQ"/"D"/;/latch (IQ,IQN)/,/}/d}' $celdas/*.lib
+          $LL --run-tag cables --skip Yosys.Synthesis -e nl=chip/red.v --to OpenROAD.RepairDesignPostGRT
+          corrige -c GRT_RESIZER_HOLD_SLACK_MARGIN=0.1 -c GRT_RESIZER_SETUP_SLACK_MARGIN=1.0
+          corrige -c GRT_RESIZER_HOLD_SLACK_MARGIN=0.3 -c GRT_RESIZER_SETUP_SLACK_MARGIN=0 -c PNR_CORNERS=$rapida -c RSZ_CORNERS=$rapida
+          cp -r /tmp/celdas/. $celdas
+          $LL --run-tag cables --from Odb.DiodesOnPorts --to OpenROAD.IRDropReport
+      - name: Lo que sigue necesita esto
+        run: |
+          jq 'del(.sdf, .lib)' chip/runs/cables/*-openroad-irdropreport/state_out.json > estado.json
+          { echo $PWD/estado.json; grep -o '/home/[^"]*' estado.json; } | tar czPf /tmp/estado.tgz -T -
+      - uses: actions/upload-artifact@v4
+        with: {name: estado, path: /tmp/estado.tgz, compression-level: 0}
+      - &reportes
+        name: Reportes
+        if: always()
+        run: find chip/runs \( -name '*.log' -o -name '*.rpt' -o -name '*.lyrdb' -o -name '*.json' -o -name '*.txt' \) -size -80M -print0 | tar czf /tmp/reportes.tgz --null -T -
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: {name: reportes-cables, path: /tmp/reportes.tgz, compression-level: 0}
+  revisiones:
+    needs: cables
+    runs-on: ubuntu-24.04
+    steps:
+      - *espacio
+      - *codigo
+      - *nix
+      - *proceso
+      - &estado
+        uses: actions/download-artifact@v4
+        with: {name: estado, path: /tmp}
+      - name: Dibujar y revisar
+        run: |
+          sudo fallocate -l 40G /cambio; sudo chmod 600 /cambio; sudo mkswap /cambio; sudo swapon /cambio
+          tar xzPf /tmp/estado.tgz
+          # La revisión de Magic no acaba en las horas que da GitHub; la de KLayout usa las reglas de la fábrica
+          $LL --run-tag revisiones --with-initial-state $PWD/estado.json --from Magic.StreamOut --skip Magic.DRC --skip Checker.MagicDRC
+      - uses: actions/upload-artifact@v4
+        with: {name: misiri_chip, path: chip/runs/revisiones/final}
+      - *reportes
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: {name: reportes-revisiones, path: /tmp/reportes.tgz, compression-level: 0}
+  programas:
+    needs: cables
+    runs-on: ubuntu-24.04
+    steps:
+      - *espacio
+      - *codigo
+      - *nix
+      - *proceso
+      - *estado
+      - name: Programas sobre las compuertas, y lo que gastan
+        run: |
+          export PDK_ROOT=$PWD/pdk; tar xzPf /tmp/estado.tgz; RED=$(jq -r .nl estado.json)
+          nix develop ./plantilla --command bash chip/simular.sh $RED
+          RED=$RED CABLES=$(jq -r '.spef["nom_*"]' estado.json) nix develop ./plantilla --command sta -no_splash -exit chip/consumo.tcl
