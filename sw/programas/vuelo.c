@@ -687,6 +687,16 @@ static void sonido(void) {                                 // El motor, con su o
     sonar(0, ONDA_SIERRA, nota, v * (0.6f + motor * 0.4f), 0, 0); sonar(1, ONDA_PULSO, nota - 11.93f, v, 0, 0);
     sonar(2, ONDA_RUIDO, 92 + vel * 220, callado ? 0 : entre((vel - 0.02f) * (vista ? 500.0f : 900.0f), 4, 70), 0, 0);
 }
+// Encima, una tonada de planear: cada acorde sube despacio y la melodia lo cruza por arriba
+#define FA "f2>c2f2a2<"
+#define DO "c2g2>c2e2<"
+#define REM "d2a2>d2f2<"
+#define SIB "<b-2>f2b-2>d2<"
+#define SOLM "g2>d2g2b-2<"
+static void tocar_musica(u32 si) {
+    musica(4, si ? "o5c4f4" "g6e2" "d4g2a2" "b-6a2" "a4>c4<" "a6f2" "g2f2e4" "f8" ">c6<a2" "g4e4" "f6a2" "d8" "g4b-4" "a2g2e4" "f8" "r8" : 0, ONDA_SENO, 60, 260);
+    musica(5, si ? "o3" FA DO SOLM SIB FA REM "<b-2>f2c2g2" FA FA DO REM SIB SOLM DO FA FA : 0, ONDA_TRIANGULO, 45, 260);
+}
 static float cam_r, cam_c, cam_l;
 static void camara(void) {
     float d = rumbo - cam_r; if (d > 3.14159f) d -= 6.2831853f; if (d < -3.14159f) d += 6.2831853f;
@@ -734,7 +744,7 @@ static void teclas(void) {
         else if (c == 'c') vista ^= 1;
         else if (c == 'm') mapa ^= 1;
         else if (c == 'i') invertido ^= 1;
-        else if (c == 'k') callado ^= 1;
+        else if (c == 'k') { callado ^= 1; tocar_musica(!callado); }
         else if (c == 'n') nivel = LISTO;
         else for (u32 k = 0; k < 6; k++) if ("adwsqz"[k] == (char)c) {
             automatico = 0; tecla[k ^ 1] = 0;
@@ -763,7 +773,7 @@ int main(void) {
     grafico_esperar(); video_modo(1);
     escribir_csr(mtvec, (u32)pasar); escribir_csr(mie, 1 << 16); poner_csr(mstatus, 8); TIMER_PERIODO = 1200;
     pantalla_formato(80, 1, 1, 0); pantalla_lugar(0, ALTO - 44);
-    u32 cual = 0; preparar(cual);
+    u32 cual = 0; preparar(cual); tocar_musica(1);
     u32 pasos = 1, pedidos = 0, pagados = 0; pag = 1;
     for (;;) {
         teclas();

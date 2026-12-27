@@ -1,7 +1,8 @@
 // maqueta: el chip de MISIRI a escala, en 3D: sus 23 memorias, sus compuertas donde quedaron, sus 152 patas, los hilos
 // que lo unen con la placa y, capa por capa, qué tan lleno va cada metal. Da vueltas y va señalando cada parte y luego
-// cada capa. Con teclas: c separa o junta las capas; 1 a 9 prenden y apagan cada una, y 0, todas; n señala lo que
-// sigue; a y d lo giran, w y s lo inclinan, + y - lo acercan, el espacio lo detiene; r vuelve a empezar y q termina.
+// cada capa: quita las que la tapan, se le acerca y abre un recuadro donde se ven sus cables o sus transistores, copiados del
+// plano. Con teclas: c separa o junta las capas; n pasa a la que sigue; 1 a 9 las prenden y apagan, para verlas juntas, y 0,
+// todas; a y d lo giran, w y s lo inclinan, + y - lo acercan, el espacio lo detiene ahí; r vuelve a empezar y q termina.
 // El núcleo gira y proyecta; gpu pinta con textura y luz.
 #include "misiri.h"
 
@@ -234,11 +235,107 @@ static const u8 cables[5107] = {
 #define RIELES_1 "0.85"
 #define RIELES_T "0.57"
 
-enum { ANCHO = 1280, ALTO = 720, DIBUJOS = 2, PARTES = 8, TURNO = 420, CAPAS = 9, METALES = 5 };
+// Un cuadrito del chip en cada capa, copiado del plano: 240 x 240 lugares. De cada una, grupos: cuantas figuras (0, ya no hay), su tinta y sus orillas x, y, X, Y; con el bit 7, cuadros iguales: su lado y luego x, y
+static const u8 figuras[3591] = {
+    30,0,0,44,240,53,0,66,37,96,0,130,37,142,0,157,240,166,0,181,8,194,0,227,8,240,17,166,22,193,33,185,49,201,33,232,75,240,45,66,
+    95,96,45,130,95,143,49,179,75,201,52,224,75,232,53,5,120,30,88,181,138,194,88,227,138,240,105,131,121,157,120,0,146,30,134,66,205,100,135,130,
+    205,144,137,122,205,130,149,176,181,193,149,236,205,240,161,0,238,34,181,176,205,198,181,227,205,236,219,181,240,194,219,227,240,240,221,63,240,88,221,131,
+    240,147,51,1,0,61,17,102,0,108,5,148,4,0,21,18,5,124,27,148,17,61,27,117,17,199,22,240,31,0,36,18,38,220,43,229,43,179,47,240,
+    54,207,59,217,55,61,67,118,55,125,73,148,59,174,63,240,63,0,67,36,67,61,85,102,73,108,85,148,79,0,83,36,94,0,98,36,98,176,116,199,
+    98,206,110,240,105,79,121,125,110,222,128,240,111,0,115,36,116,176,128,216,127,0,131,36,144,109,153,118,145,61,149,109,145,118,149,150,159,168,163,240,
+    161,61,165,150,163,225,169,234,165,109,171,118,171,0,175,39,171,210,180,219,175,168,178,210,175,219,178,240,176,61,180,150,180,109,185,118,186,201,196,210,
+    190,0,194,39,191,61,195,150,191,168,195,201,191,210,195,240,195,109,203,118,205,0,209,39,224,0,228,39,229,176,240,199,229,206,239,222,229,222,240,240,
+    231,56,235,155,235,90,240,99,254,2,5,0,110,1,185,1,230,3,46,3,159,17,46,17,159,19,110,30,68,30,79,30,89,30,134,31,46,31,159,35,
+    194,40,222,46,46,46,159,47,69,47,79,47,89,47,135,51,187,55,13,55,24,56,209,59,110,60,46,60,159,68,181,68,194,68,230,71,13,71,24,75,
+    46,75,159,76,110,86,13,86,24,88,69,88,79,88,89,88,135,89,46,89,159,90,183,90,230,102,13,102,24,103,46,103,159,103,209,118,46,118,159,119,
+    13,119,24,119,209,131,183,131,230,132,46,132,159,136,69,136,79,136,89,137,137,139,3,139,13,139,24,147,46,147,111,147,159,151,178,153,127,153,137,161,
+    46,161,159,162,227,163,6,163,17,163,27,164,111,166,178,168,137,173,212,175,46,175,159,178,111,182,17,182,27,183,127,183,137,183,178,183,234,189,203,190,
+    46,190,159,196,111,197,6,197,16,198,178,198,189,198,234,199,69,199,79,199,89,199,127,199,137,204,46,204,159,212,17,212,27,219,46,219,159,221,185,221,
+    230,223,65,223,75,223,141,231,6,231,17,231,27,232,209,233,46,233,159,234,92,238,141,0,21,0,3,0,21,240,53,0,71,240,103,25,115,43,103,43,
+    112,110,103,110,115,128,103,153,115,171,103,171,112,238,103,238,115,240,112,67,115,85,112,196,115,214,128,3,131,21,128,45,140,63,128,89,140,107,128,131,
+    131,149,128,174,140,192,128,218,131,236,131,0,140,45,131,107,140,174,131,218,140,240,172,0,190,240,221,0,239,240,44,1,0,25,81,33,0,56,32,63,
+    0,89,32,97,0,120,81,128,0,153,81,161,0,184,32,192,0,218,32,225,28,33,46,43,28,110,46,120,28,161,46,171,28,238,46,240,42,56,79,63,
+    42,89,79,97,42,184,79,192,42,218,79,225,79,45,97,63,79,89,97,107,79,174,97,192,79,218,97,236,97,54,120,62,97,91,120,99,97,182,120,190,
+    97,219,120,227,123,27,146,34,123,118,146,126,123,155,146,163,146,25,164,43,146,110,164,128,146,153,164,171,146,238,164,240,161,56,240,63,161,89,240,97,
+    161,184,240,192,161,218,240,225,164,25,200,33,164,120,200,128,164,153,200,161,197,45,215,56,197,97,215,107,197,174,215,184,197,225,215,236,211,25,240,33,
+    211,120,240,128,211,153,240,161,185,2,10,8,7,8,39,8,71,8,104,8,136,8,168,8,200,8,232,32,29,32,114,32,158,57,7,57,39,57,71,57,
+    104,57,136,57,168,57,200,57,232,83,50,83,93,83,178,83,222,104,29,104,71,104,114,104,158,104,200,129,7,129,50,129,93,129,136,129,178,129,222,150,
+    29,150,114,150,158,176,7,176,39,176,71,176,104,176,136,176,168,176,200,176,232,201,50,201,93,201,178,201,222,225,7,225,39,225,71,225,104,225,136,225,
+    168,225,200,225,232,54,3,0,6,20,18,0,29,17,39,0,114,17,123,0,134,20,147,0,158,17,167,3,70,72,82,3,198,72,211,8,39,17,53,8,
+    99,17,114,8,167,17,182,8,228,17,240,29,29,45,53,29,100,45,124,29,157,45,181,29,228,45,240,54,6,100,18,54,134,100,147,57,29,66,53,57,
+    99,66,123,57,158,66,182,57,228,66,240,66,29,162,39,66,114,162,123,66,158,162,167,80,50,176,59,80,93,176,103,80,178,176,188,80,222,176,231,101,
+    70,130,82,101,198,130,211,113,6,141,18,113,134,141,147,143,70,189,82,143,198,189,211,171,6,240,18,171,134,240,147,176,35,186,59,176,93,186,117,176,
+    164,186,188,176,222,186,240,198,35,213,59,198,93,213,117,198,164,213,188,198,221,213,240,222,70,240,82,222,198,240,211,225,35,235,50,225,50,240,59,225,
+    93,240,103,225,103,235,117,225,164,235,178,225,178,240,188,225,222,240,231,225,231,235,240,0,127,3,0,58,240,68,0,148,240,159,0,189,5,239,0,239,
+    240,240,4,0,10,16,5,68,28,118,12,25,19,58,13,129,20,148,15,159,21,197,21,159,30,177,24,207,30,239,38,110,44,148,44,130,53,148,47,68,
+    53,100,50,178,58,184,50,184,67,189,51,212,67,216,51,216,58,230,52,200,62,208,60,68,66,100,60,131,70,148,64,159,70,179,64,223,70,239,65,0,
+    73,1,65,1,69,25,65,25,125,29,67,34,73,58,67,184,71,216,70,110,77,148,71,190,75,197,74,7,83,20,77,167,84,184,77,202,84,230,79,29,
+    86,47,79,184,84,202,82,68,91,118,88,7,94,20,91,68,100,100,92,34,98,58,93,131,100,148,95,159,104,176,95,207,101,239,100,7,106,20,104,29,
+    111,47,104,159,112,197,112,7,121,20,112,9,113,16,117,189,125,239,118,0,124,1,118,34,124,58,125,9,134,17,125,17,129,29,125,207,134,239,128,159,
+    134,176,130,78,140,100,130,100,135,128,133,133,139,148,134,0,145,1,134,22,141,48,135,124,169,128,139,108,149,119,141,1,145,48,144,159,150,172,144,176,
+    172,180,144,180,148,218,144,218,150,232,145,128,151,139,146,88,152,97,146,97,149,108,152,205,163,210,153,4,164,22,153,27,160,58,154,112,157,119,156,166,
+    162,176,157,97,164,108,157,108,161,119,157,133,163,148,158,189,163,199,158,210,163,217,158,217,163,218,163,193,168,199,166,112,169,119,168,0,172,10,168,15,
+    175,31,168,36,174,46,168,46,193,51,169,108,175,119,169,124,176,139,169,159,175,172,169,210,175,239,172,4,175,10,172,176,177,185,172,185,180,191,180,0,
+    184,27,180,27,187,42,180,108,187,119,181,166,189,180,181,210,189,232,182,68,188,100,182,124,188,148,184,180,189,210,188,15,198,22,191,22,198,26,193,36,
+    199,51,199,0,203,4,199,4,208,8,199,159,208,177,200,206,206,239,201,75,208,89,201,89,206,127,201,127,230,131,201,135,208,148,203,8,208,22,207,27,
+    214,58,208,10,214,22,208,159,215,197,210,97,221,102,214,131,220,142,215,90,221,97,215,108,221,118,221,108,225,114,223,25,229,58,224,189,240,239,226,68,
+    233,97,227,135,233,148,230,116,238,122,230,122,234,131,4,3,231,0,238,16,232,159,239,178,238,75,240,97,239,127,240,142,161,2,5,39,61,49,61,55,
+    202,58,61,68,61,78,10,78,61,78,171,89,10,101,10,112,10,135,40,147,91,158,10,158,101,158,192,158,212,170,20,170,111,170,131,181,30,181,111,181,
+    222,188,151,193,20,197,151,204,10,207,151,216,94,216,112,217,151,227,151,239,91,0,122,4,0,5,3,240,7,0,11,12,7,12,11,17,7,33,11,38,
+    7,38,11,127,7,127,11,132,24,12,27,17,24,17,27,127,24,127,27,132,32,0,35,33,32,33,36,38,40,228,44,240,48,0,52,48,48,48,52,53,
+    48,178,73,182,48,182,52,240,62,77,93,82,62,206,93,211,65,235,68,240,73,91,77,96,73,96,77,182,73,221,77,226,73,226,77,240,81,0,85,62,
+    81,62,85,67,90,33,93,41,90,41,93,46,90,46,93,55,90,55,93,60,90,149,93,154,90,154,93,161,98,40,101,48,98,48,101,53,98,221,101,228,
+    98,228,101,233,106,0,110,2,106,2,110,46,106,221,110,226,106,226,110,240,114,33,118,38,114,38,118,55,114,55,118,60,114,149,118,154,114,154,118,240,
+    123,0,134,2,123,2,126,229,123,229,131,232,131,62,134,77,131,77,134,82,131,99,139,102,131,102,134,185,131,185,147,189,131,229,134,240,139,0,142,19,
+    139,19,143,24,139,84,143,89,139,89,142,103,139,112,147,113,139,113,147,116,139,116,143,118,139,221,143,226,139,226,142,240,147,0,159,2,147,2,151,3,
+    147,41,151,48,147,48,151,53,147,53,151,91,147,91,151,96,147,105,151,110,147,106,148,124,147,110,151,121,147,121,151,175,147,185,151,190,155,2,159,34,
+    155,34,172,38,155,48,159,55,155,55,159,60,155,77,159,82,155,82,159,118,155,127,159,128,155,128,164,131,155,131,159,132,164,0,167,2,164,55,167,113,
+    164,113,167,118,164,127,167,132,164,185,167,192,164,192,167,197,168,12,200,17,168,141,200,146,172,34,175,53,180,33,184,41,180,41,184,46,188,77,192,82,
+    188,82,192,105,188,112,192,120,188,120,192,125,197,21,205,25,197,25,200,121,197,121,208,124,205,0,208,25,205,98,208,103,205,103,208,111,205,124,208,240,
+    213,0,216,142,213,142,221,146,213,156,217,161,213,161,216,240,221,105,225,113,221,113,225,118,221,142,225,221,221,221,225,226,221,226,225,240,229,77,233,82,
+    229,228,233,233,230,82,233,113,230,113,238,117,230,221,233,228,238,91,240,98,238,98,240,103,238,113,240,118,238,229,240,240,192,2,3,7,13,7,34,7,
+    128,24,13,24,128,32,34,49,49,62,78,62,207,69,78,69,207,73,92,73,222,76,78,76,207,81,63,83,78,83,207,90,42,90,56,90,78,90,150,90,
+    207,98,49,98,229,106,0,106,222,114,34,114,56,114,150,131,78,139,20,139,85,139,114,139,222,147,0,147,49,147,92,156,56,156,78,164,0,164,114,164,
+    128,164,193,168,13,168,142,175,13,175,142,180,42,182,13,182,142,188,78,188,121,189,13,189,142,196,13,196,142,205,99,213,157,221,114,221,222,230,78,230,
+    229,238,99,0,83,5,0,5,240,7,0,20,41,22,0,25,56,27,0,30,38,32,0,40,240,42,0,45,44,47,0,50,136,52,0,55,240,57,0,70,
+    73,72,0,75,102,77,0,80,240,83,0,85,21,88,0,90,33,93,0,95,136,98,0,105,4,108,0,110,145,113,0,146,240,148,0,151,240,153,0,166,
+    240,168,0,176,240,178,0,181,4,183,0,186,240,188,0,196,107,198,0,201,240,203,0,226,67,229,6,35,142,37,18,10,21,12,18,12,21,20,18,131,
+    110,133,23,15,90,17,29,0,56,2,29,115,136,118,35,211,148,214,36,60,41,62,36,125,41,128,41,20,44,22,41,60,44,62,41,125,44,128,52,45,
+    58,47,52,125,56,128,56,125,61,128,58,45,61,47,58,60,119,62,69,100,73,103,73,100,90,103,79,0,102,2,79,90,102,93,79,181,102,183,81,206,
+    125,209,87,191,194,193,98,65,165,67,98,141,211,143,99,25,104,27,104,25,107,27,104,70,142,72,110,130,113,133,115,75,148,77,121,25,148,27,127,90,
+    200,93,133,0,182,2,133,30,217,32,139,100,147,103,145,103,147,131,145,131,185,133,150,35,240,37,150,115,194,118,150,125,240,128,150,171,223,173,153,45,
+    176,47,153,136,176,138,153,226,176,229,167,120,173,123,168,118,170,120,179,105,182,108,179,108,182,113,182,110,240,113,185,130,188,133,185,206,237,209,196,196,
+    240,198,202,105,240,108,236,10,240,12,236,216,240,219,237,206,239,216,167,2,2,41,20,41,60,41,126,53,126,58,45,70,100,79,0,79,90,79,181,84,
+    0,84,90,84,181,89,0,89,90,89,181,94,0,94,90,94,181,99,0,99,90,99,181,105,25,110,131,154,45,154,136,154,226,159,45,159,136,159,226,164,
+    45,164,136,164,226,169,45,169,136,169,226,173,45,173,136,173,226,185,131,0,34,6,20,236,21,240,34,180,36,240,43,0,44,122,49,125,50,240,52,0,
+    53,104,55,150,56,240,81,70,82,91,81,122,82,195,86,122,88,240,89,4,90,84,95,0,96,112,100,14,111,16,100,59,111,61,100,105,111,107,100,150,
+    111,152,100,196,111,197,112,72,113,235,115,0,116,33,115,125,116,240,118,223,119,240,121,0,122,240,124,183,125,240,132,0,134,240,137,37,148,39,137,82,
+    148,84,137,128,148,129,137,173,148,175,137,218,148,220,150,208,151,222,153,125,154,240,155,0,157,36,202,0,203,190,204,9,206,240,230,0,232,240,178,2,
+    1,100,14,100,60,100,105,100,150,100,196,102,14,102,60,102,105,102,150,102,196,105,14,105,60,105,105,105,150,105,196,107,14,107,60,107,105,107,150,107,
+    196,110,14,110,60,110,105,110,150,110,196,137,37,137,82,137,128,137,173,137,219,139,37,139,82,139,128,139,173,139,219,142,37,142,82,142,128,142,173,142,
+    219,144,37,144,82,144,128,144,173,144,219,147,37,147,82,147,128,147,173,147,219,0,38,7,0,1,7,2,0,18,240,19,0,34,240,35,0,39,240,40,
+    0,98,240,99,0,127,240,128,41,138,240,139,44,10,240,11,59,121,240,122,112,5,116,6,112,23,116,24,112,41,116,42,112,59,116,61,112,77,116,79,
+    112,95,116,97,112,114,116,115,112,132,116,133,112,150,116,151,112,168,116,169,112,186,116,188,112,204,116,206,112,222,116,224,127,14,131,15,127,32,131,33,
+    127,50,131,52,127,68,131,70,127,86,131,88,127,104,131,106,127,123,131,124,127,141,131,142,127,159,131,160,127,177,131,179,127,195,131,197,127,213,131,215,
+    127,231,131,233,180,0,240,1,184,27,240,28,216,26,240,27,180,2,1,113,5,113,23,113,41,113,59,113,77,113,96,113,114,113,132,113,150,113,168,113,
+    186,113,204,113,223,115,5,115,23,115,41,115,59,115,77,115,96,115,114,115,132,115,150,115,168,115,186,115,204,115,223,127,14,127,32,127,50,127,68,127,
+    87,127,105,127,123,127,141,127,159,127,177,127,195,127,214,127,232,129,14,129,32,129,50,129,68,129,87,129,105,129,123,129,141,129,159,129,177,129,195,129,
+    214,129,232,0,6,8,25,0,28,240,32,0,35,240,116,0,118,240,123,0,126,240,206,0,209,240,214,0,217,240,182,2,1,26,0,26,2,26,4,26,
+    90,26,93,26,95,26,181,26,183,26,186,33,9,33,11,33,14,33,100,33,102,33,105,33,191,33,193,33,195,116,0,116,2,116,4,116,90,116,93,116,
+    95,116,181,116,183,116,186,124,9,124,11,124,14,124,100,124,102,124,105,124,191,124,193,124,195,207,0,207,2,207,4,207,90,207,93,207,95,207,181,207,
+    183,207,186,215,9,215,11,215,14,215,100,215,102,215,105,215,191,215,193,215,195,6,9,0,0,240,6,0,8,240,16,0,90,240,97,0,99,240,106,0,
+    180,240,187,0,190,240,197,0,14,8,0,30,56,35,0,109,52,118,0,122,240,153,0,155,240,186,0,193,240,224,0,226,240,240,52,35,56,118,78,30,
+    157,35,78,35,83,109,78,109,162,118,157,30,162,109,184,30,240,35,184,35,188,109,184,109,240,118,7,9,0,30,56,118,0,124,240,151,0,157,240,184,
+    0,195,240,222,0,228,240,240,78,30,162,118,184,30,240,118,3,10,0,33,54,111,81,33,159,111,186,33,240,111,0,
+};
+static const struct { u16 x, y; } donde[3] = {{1289, 1310}, {1695, 687}, {1253, 145}};      // En micras: el punto de los cables, el de los bits y el de la pata
+
+enum { ANCHO = 1280, ALTO = 720, DIBUJOS = 2, PARTES = 8, TURNO = 420, SIGUE = 660, CAPAS = 9, METALES = 5, LUPA = 384 };
 enum { FONDO, SILICIO, PLACA, ORO, HILO, GRIS, CELDA = 6, CLARA = 14, CUERPO = 22, LINEA = 27 };       // Los tintes; cada uno, con 8 niveles de luz
 enum { COMPUERTAS, RAMS, METAL, ALIMENTACION = METAL + METALES, PATAS };        // Las capas, de abajo hacia arriba
 #define TONO(t, l) ((t) << 3 | (l))
 #define CABLE(k, l) TONO(CLARA + (k), l)                            // De CLARA solo se usa el nivel 7: del 1 al 4 van los metales
+#define TINTA(k) TONO(CLARA + (k) % 8, 5 + (k) / 8)                 // Y del 5 al 6, los del recuadro, que nunca se apagan
 #define FOCO 900.0f
 
 static const char *const dice[PARTES + 1] = {
@@ -250,7 +347,7 @@ static const char *const dice[PARTES + 1] = {
     "\fLa SDRAM\n\nHabla con los dos chips de\nafuera, donde vive la\nimagen: aqui no cabe.",
     "\fLos perifericos\n\nPines, PWM, sonido e I2C.\nSu memoria es la cola del\nsonido.",
     "\fLa consola\n\nUART, USB y la carga de\nprogramas: por ahi entro\neste.",
-    "\fMISIRI, un chip\n\n4.09 x 3.66 mm\n23 memorias\n90,675 compuertas" };
+    "\fMISIRI, un chip\n\n4.09 x 3.66 mm\n23 memorias\n90,675 compuertas\n\nReglas de la fabrica:\n0 fallas.\nPlano y circuito:\niguales.\nSus compuertas corren\n12 programas, simuladas.\nFalta fabricarlo." };
 static const char *const capa[CAPAS] = {
     "Compuertas\n\n90,675, cada una del color\nde su parte.",
     "Memorias\n\n23: 160 KiB del programa y\nsus datos, y las colas.",
@@ -261,6 +358,18 @@ static const char *const capa[CAPAS] = {
     "Metal 5\n\n" METROS_5 " m, y la corriente de\nlas memorias.",
     "Alimentacion\n\nLos dos metales gruesos,\n" RIELES_T " m en cuadricula.",
     "Patas e hilos\n\n152 patas: 123 llevan algo\ny 29 lo alimentan." };
+// Lo que se ve en el recuadro de cada capa, y de cuál de los tres puntos salió
+static const char *const cerca_de[CAPAS] = {
+    "8 micras. Rojo sobre\nverde: un transistor.\nPuntos: sus contactos.",
+    "4 micras: los bits. Cada\nuno, seis transistores\nen un cuadrito.",
+    "10 micras. El dibujo de\ncada compuerta; puntos,\nlo que sube al metal 2.",
+    "14 micras. Cada cable,\n0.2 de ancho; un cabello\nmide unas 70.",
+    "20 micras. Donde hay un\npunto, el cable cambia\nde piso.",
+    "40 micras. Pocos cables,\ny llegan lejos.",
+    "100 micras. Las filas de\npuntos llevan corriente\na las compuertas.",
+    "200 micras. Los cables\nmas gruesos del chip.",
+    "200 micras: una pata. Al\ncuadro claro se suelda\nel hilo de oro." };
+static const u8 punto[CAPAS] = {0, 1, 0, 0, 0, 0, 0, 0, 2};
 static const u32 metal[METALES + 1] = {0x6C8CFF, 0xFF5FA2, 0x4FE08A, 0xFFC247, 0xB07CFF, 0xFF8A4C};
 static const u32 color[PARTES] = {0x468CFF, 0xC85AE1, 0xFF821E, 0x28C8B4, 0xE6BE3C, 0x82D750, 0xFF5A8C, 0x96B4C3};
 static const s8 lugar[PARTES] = {0, -1, 1, 2, 3, -1, 4, -1};         // Qué tinte llevan las memorias de cada parte
@@ -268,7 +377,10 @@ static const u8 patas[4] = {41, 36, 39, 36};                       // Arriba, a 
 static float cx = 1, sx = 0, cy, sy, lejos;                        // La cámara: su giro, su inclinación y a qué distancia está
 static float brillo[PARTES], brilla[CAPAS];                        // Qué tanto se señala cada parte y cada capa, de 0 a 1
 static float abre;                                                 // Qué tan separadas van las capas, de 0 a 1
-static u32 prendidas = 1 << COMPUERTAS | 1 << RAMS | 1 << PATAS;
+static float foco;                                                 // Qué tan sola se ve la capa que se señala, de 0 a 1
+static float lupa;                                                 // Y qué tan abierto va su recuadro
+static float mx, my, mira;                                         // Dónde queda en la pantalla lo que mira la cámara, y a qué altura está
+static u32 encendidas = 1 << COMPUERTAS | 1 << RAMS | 1 << PATAS;
 static u32 p;
 static u8 t[256] __attribute__((aligned(4)));
 static u8 parte_de[128][128], se_ve[8];
@@ -280,6 +392,8 @@ static float seno(float x) { float q = x * x; return x * (1 - q * (1.0f / 6 - q 
 static void preparar(void) {
     static const u32 fijo[] = {0x2C3448, 0x123C30, 0xE8B048, 0xFFE090, 0xA0A8B8};
     static const u16 nivel[8] = {40, 70, 104, 140, 176, 212, 240, 256};
+    static const u32 tinta[11] = {0x6BB142, 0xEE5483, 0xE8B048, 0x6C8CFF, 0xFF5FA2, 0x4FE08A, 0xFFC247, 0xB07CFF, 0x96512D, 0xFF8A4C, 0xA0A8B8};
+    for (u32 k = 0; k < 11; k++) GRAFICO_PALETA[TINTA(k)] = tinta[k];
     for (u32 l = 0; l < 8; l++) {
         GRAFICO_PALETA[l] = (4 + l) | (6 + 2 * l) << 8 | (3 + l) << 16 | (5 + 3 * l);
         for (u32 k = 0; k < 5; k++) GRAFICO_PALETA[TONO(SILICIO + k, l)] = escala(fijo[k], nivel[l]);
@@ -331,28 +445,33 @@ static void preparar(void) {
     }
 }
 
+static float altura(u32 k) { return k == RAMS ? 0.42f * abre + 0.09f : k == COMPUERTAS || k == PATAS ? 0 : 0.11f + 0.01f * (k - METAL) + (0.75f + 0.36f * (k - METAL)) * abre; }
+static float sombra(u32 k) { return 1 - 0.8f * foco * (1 - brilla[k]); }      // Lo que le queda de luz a una capa cuando se señala otra
+
 static void colores(void) {                                        // Lo señalado, con todo su color; lo demás, apagado
     static const u16 nivel[8] = {36, 66, 100, 136, 174, 210, 238, 256};
     for (u32 q = 0; q < PARTES; q++) {
-        u32 k = 70 + (u32)(186 * brillo[q]);
+        float b = 70 + 186 * brillo[q];
+        u32 k = (u32)(b * sombra(COMPUERTAS)), r = (u32)(b * sombra(RAMS));
         GRAFICO_PALETA[TONO(CLARA + q, 7)] = escala((color[q] >> 1 & 0x7F7F7F) + 0x7F7F7F, k);
         for (u32 l = 0; l < 8; l++) {
-            u32 n = nivel[l] * k >> 8;
-            GRAFICO_PALETA[TONO(CELDA + q, l)] = escala(color[q], n);
+            u32 n = nivel[l] * r >> 8;
+            GRAFICO_PALETA[TONO(CELDA + q, l)] = escala(color[q], nivel[l] * k >> 8);
             if (lugar[q] >= 0) { GRAFICO_PALETA[TONO(CUERPO + lugar[q], l)] = escala(color[q], n * 5 >> 3); GRAFICO_PALETA[TONO(LINEA + lugar[q], l)] = escala(color[q], n); }
         }
     }
 }
 
 static void metales(void) {
-    static const u16 nivel[4] = {80, 150, 256, 110};
-    for (u32 q = 0; q <= METALES; q++) for (u32 l = 0; l < 4; l++) GRAFICO_PALETA[CABLE(q, l + 1)] = escala(metal[q], nivel[l] * (120 + (u32)(136 * brilla[METAL + q])) >> 8);
+    static const u16 nivel[4] = {130, 195, 256, 130};
+    for (u32 q = 0; q <= METALES; q++) for (u32 l = 0; l < 4; l++) GRAFICO_PALETA[CABLE(q, l + 1)] = escala(metal[q], nivel[l] * (u32)((120 + 136 * brilla[METAL + q]) * sombra(METAL + q)) >> 8);
 }
 
 static void ver(gpu_vertice *v, float x, float y, float z) {       // De milímetros desde el centro del chip a la pantalla
+    y -= mira;
     float a = x * cx - z * sx, b = x * sx + z * cx, f = FOCO / (lejos + b * cy - y * sy);
-    v->x = ANCHO / 2 + 170 * abre + a * f;
-    v->y = 385 + 90 * abre - (y * cy + b * sy) * f;
+    v->x = mx + a * f;
+    v->y = my - (y * cy + b * sy) * f;
 }
 static void cuadro(gpu_vertice *a, gpu_vertice *b, gpu_vertice *c, gpu_vertice *d, u32 orden) { gpu_triangulo(p, a, b, c, orden); gpu_triangulo(p, a, c, d, orden); }
 #define PINTA(a, U, V, L) ((a).u = (U), (a).v = (V), (a).luz = (L))
@@ -387,15 +506,16 @@ static void de_lado(gpu_vertice *v, u32 lado, float s, float y, float q) {
 // Una franja con las patas de un lado, de -S a S, y lisa hasta -E y E
 static void franja(u32 lado, float S, float E, float q0, float q1, float y, u32 orden) {
     gpu_vertice a[11], b[11];
+    float luz = 6 * sombra(PATAS);
     for (u32 k = 0; k < 11; k++) {
         float s = k == 0 ? -E : k == 10 ? E : ((float)k - 5) * 0.25f * S, u = k == 0 || k == 10 ? 1 : (float)((k - 1) * patas[lado] * 4);
         de_lado(&a[k], lado, s, y, q1); de_lado(&b[k], lado, s, y, q0);
-        PINTA(a[k], u, 31.9f, 6); PINTA(b[k], u, 0, 6);
+        PINTA(a[k], u, 31.9f, luz); PINTA(b[k], u, 0, luz);
     }
     for (u32 k = 0; k < 10; k++) {
         if ((k == 0 || k == 9) && E <= S) continue;
         gpu_vertice c = a[k], d = b[k], e = a[k + 1], f = b[k + 1];
-        if (k == 0 || k == 9) { PINTA(c, 1, 2, 6); PINTA(d, 1, 1, 6); PINTA(e, 2, 2, 6); PINTA(f, 2, 1, 6); }
+        if (k == 0 || k == 9) { PINTA(c, 1, 2, luz); PINTA(d, 1, 1, luz); PINTA(e, 2, 2, luz); PINTA(f, 2, 1, luz); }
         cuadro(&c, &e, &f, &d, orden);
     }
 }
@@ -434,7 +554,7 @@ static void hilos(u32 lado) {
         gpu_vertice v[4];
         float s = ((float)k + 0.5f) * (largo / patas[lado]) - largo * 0.5f;
         for (u32 j = 0; j < 4; j++) de_lado(&v[j], lado, s * (1 + 0.16f * (fuera[j] + 0.07f) / 0.63f), alto[j], borde + fuera[j]);
-        for (u32 j = 0; j < 3; j++) hilo(&v[j], &v[j + 1], 7 - (float)j);
+        for (u32 j = 0; j < 3; j++) hilo(&v[j], &v[j + 1], (7 - (float)j) * sombra(PATAS));
     }
 }
 
@@ -453,7 +573,10 @@ static void plano(float y, u32 origen, u32 n) {
     }
 }
 
-static void dibujar(void) {
+static void dibujar(u32 capa) {                                    // La capa que se señala, o 9: ninguna
+    // Las que la tapan se quitan, de arriba hacia abajo; las compuertas, las memorias y las patas se quedan, a oscuras
+    u32 prendidas = 0;
+    for (u32 k = 0; k < CAPAS; k++) if (k == capa || k == COMPUERTAS || k == PATAS || (k == RAMS && capa != COMPUERTAS) || foco < 0.8f - 0.1f * k) prendidas |= encendidas & 1 << k;
     const float dx = DADO_X * 0.0005f, dz = DADO_Y * 0.0005f, nx = dx - 0.365f, nz = dz - 0.365f;
     float ox = -lejos * cy * sx, oz = -lejos * cy * cx;            // Dónde está la cámara, vista desde arriba
     for (u32 k = 0; k < 8; k++) gpu_llenar(GPU_LUGAR(p, 0, k * 90), ANCHO, 90, k);
@@ -464,7 +587,7 @@ static void dibujar(void) {
     u32 atras = (oz < 0 ? 1u : 4u) | (ox < 0 ? 2u : 8u);           // Los lados de atrás van antes que las memorias; los de enfrente, después
     u32 con_hilos = prendidas >> PATAS & 1;
     for (u32 k = 0; k < 4; k++) if (con_hilos && atras >> k & 1) hilos(k);
-    if (!(prendidas >> COMPUERTAS & 1)) acostado(-nx, -nz, nx, nz, 0, 5, 2, 2, GPU_TEXTURA(20, 32));        // Sin ellas, el silicio
+    if (!(prendidas >> COMPUERTAS & 1)) acostado(-nx, -nz, nx, nz, 0, 5 * sombra(PATAS), 2, 2, GPU_TEXTURA(20, 32));        // Sin ellas, el silicio
     else
     for (u32 j = 0; j < 4; j++) for (u32 i = 0; i < 4; i++) {      // El piso, en 16 texturas de 64 x 64 que no caben juntas en gpu: se cargan de una en una
         u32 ve = abre > 0 || !(prendidas >> RAMS & 1) ? 15 : (se_ve[2 * j] >> 2 * i & 3) | (se_ve[2 * j + 1] >> 2 * i & 3) << 2;
@@ -473,7 +596,7 @@ static void dibujar(void) {
         gpu_vertice v[3][3];
         for (u32 b = 0; b < 3; b++) for (u32 a = 0; a < 3; a++) {
             ver(&v[b][a], (i * 2 + a) * nx * 0.25f - nx, 0, (j * 2 + b) * nz * 0.25f - nz);
-            PINTA(v[b][a], a * 32.0f - (a == 2) * 0.01f, b * 32.0f - (b == 2) * 0.01f, 7);
+            PINTA(v[b][a], a * 32.0f - (a == 2) * 0.01f, b * 32.0f - (b == 2) * 0.01f, 7 * (capa ? sombra(PATAS) : 1));
         }
         for (u32 b = 0; b < 2; b++) for (u32 a = 0; a < 2; a++) if (ve >> (2 * b + a) & 1) cuadro(&v[b + 1][a], &v[b + 1][a + 1], &v[b][a + 1], &v[b][a], GPU_TEXTURA(0, 64));
     }
@@ -505,12 +628,37 @@ static void dibujar(void) {
         acostado(x0[va], z0[va], x1[va], z1[va], alto, 7, v0, v1, o);
     }
     for (u32 k = 0; k < 4; k++) if (con_hilos && !(atras >> k & 1)) hilos(k);
-    for (u32 k = 0; k <= METALES; k++) if (prendidas >> (METAL + k) & 1) plano(0.11f + 0.01f * k + (0.75f + 0.36f * k) * abre, GPU_LUGAR(DIBUJOS, 0, 1024 + 128 * k), k == METALES ? 6 : 0);
+    for (u32 k = 0; k <= METALES; k++) if (prendidas >> (METAL + k) & 1) plano(altura(METAL + k), GPU_LUGAR(DIBUJOS, 0, 1024 + 128 * k), k == METALES ? 6 : 0);
     if (abre > 0.5f) for (u32 k = 0; k < CAPAS; k++) {             // El color de cada una, junto a su nombre
         u32 y = 12 + 32 * (5 + CAPAS - 1 - k) + 6;
-        u32 c = k == COMPUERTAS ? TONO(CELDA + 2, 7) : k == RAMS ? TONO(CUERPO, 7) : k == PATAS ? TONO(ORO, 7) : CABLE(k - METAL, 3);
+        u32 c = k == COMPUERTAS ? TONO(CELDA + 2, 7) : k == RAMS ? TONO(CUERPO, 7) : k == PATAS ? TONO(ORO, (u32)(7 * sombra(PATAS))) : CABLE(k - METAL, 3);
         gpu_llenar(GPU_LUGAR(p, 18, y), 20, 20, c);
-        if (!(prendidas >> k & 1)) gpu_llenar(GPU_LUGAR(p, 20, y + 2), 16, 16, 1);
+        if (!(encendidas >> k & 1)) gpu_llenar(GPU_LUGAR(p, 20, y + 2), 16, 16, 1);
+    }
+}
+
+// El recuadro de la capa k: sale de su lugar en el chip y crece hasta que se ven sus figuras, que miden lo que en el plano
+static void recuadro(u32 k) {
+    const u8 *q = figuras;
+    for (u32 n = k; n; n--) { for (; *q; q += *q & 128 ? 3 + 2 * (*q & 127) : 2 + 4 * *q) ; q++; }
+    gpu_vertice de, a, b;
+    ver(&de, (donde[punto[k]].x - DADO_X * 0.5f) * 0.001f, altura(k), (donde[punto[k]].y - DADO_Y * 0.5f) * 0.001f);
+    float lado = 8 + (LUPA - 8) * lupa, e = lado / 240;
+    u32 x = (u32)(de.x - 4 + (ANCHO - 16 - LUPA - de.x + 4) * lupa), y = (u32)(de.y - 4 + (20 - de.y + 4) * lupa), m = (u32)lado;
+    GPU_U = 16 << 16; GPU_V = 22 << 16; GPU_DU = GPU_DV = GPU_DUY = GPU_DVY = GPU_DL = GPU_DLY = 0;
+    a.x = de.x - 4; b.x = (float)x;
+    for (u32 j = 0; j < 2; j++) { a.y = de.y + (j ? 4 : -4); b.y = (float)(j ? y + m : y); hilo(&a, &b, 6); }
+    gpu_llenar(GPU_LUGAR(p, (u32)de.x - 5, (u32)de.y - 5), 10, 10, TONO(ORO, 7));
+    gpu_llenar(GPU_LUGAR(p, x - 2, y - 2), m + 4, m + 4, TONO(ORO, 6));
+    gpu_llenar(GPU_LUGAR(p, x, y), m, m, TONO(SILICIO, 0));
+    while (*q) {
+        u32 n = *q & 127, chica = *q >> 7, c = TINTA(q[1]), l = chica ? q[2] : 0;
+        for (q += 2 + chica; n--; q += chica ? 2 : 4) {
+            u32 x0 = (u32)(q[0] * e), y0 = (u32)(q[1] * e), x1 = (u32)((chica ? q[0] + l : q[2]) * e), y1 = (u32)((chica ? q[1] + l : q[3]) * e);
+            if (x1 > m) x1 = m;
+            if (y1 > m) y1 = m;
+            if (x1 > x0 && y1 > y0) gpu_llenar(GPU_LUGAR(p, x + x0, y + m - y1), x1 - x0, y1 - y0, c);
+        }
     }
 }
 
@@ -533,18 +681,18 @@ static void rotulo(u32 cual) {                                     // Lo que se 
 }
 
 int main(void) {
-    u32 peor = 0, suma = 0, n = 0, cual = PARTES, va = 0, solo = 1, gira = 1;      // solo: nadie ha tocado nada, y sigue su recorrido
+    u32 peor = 0, suma = 0, n = 0, cual = PARTES, va = 0, solo = 1, gira = 1, juntas = 0;   // solo: nadie ha tocado nada, y sigue su recorrido; juntas: se escogen con 1 a 9
     float bc = 1, bs = 0, vuelta = 0, sube = 0, cerca = 0;
     grafico_esperar();
     video_modo(1);
     preparar();
-    pantalla_formato(30, 14, 1, 0);
+    pantalla_formato(78, 17, 1, 0);
     pantalla_lugar(16, 12);
 #ifdef CAPA
-    cual = PARTES + 1 + CAPA; abre = 1; prendidas = 0x1FF; solo = 0;
+    cual = PARTES + 1 + CAPA; abre = 1; encendidas = 0x1FF; solo = 0;
 #endif
     rotulo(cual);
-    for (u32 cuadro = 0;; cuadro++, va++) {
+    for (u32 cuadro = 0;; cuadro++, va += gira) {
         u32 fin = 0, antes = cual;
         while (UART_ESTADO & 2) {
             u8 c = (u8)UART_DATO;
@@ -556,13 +704,13 @@ int main(void) {
             else if (c == '+') cerca -= cerca > -3 ? 0.3f : 0;
             else if (c == '-') cerca += cerca < 4 ? 0.3f : 0;
             else if (c == ' ') gira ^= 1;
-            else if (c == 'n') va = TURNO;
-            else if (c == 'r') { solo = gira = 1; sube = cerca = 0; cual = PARTES; va = 0; }
-            else if (c == 'c') { solo = 0; cual = cual > PARTES ? PARTES : PARTES + 1 + COMPUERTAS; }
+            else if (c == 'n') { va = SIGUE; juntas = 0; }
+            else if (c == 'r') { solo = gira = 1; juntas = 0; sube = cerca = 0; cual = PARTES; va = 0; }
+            else if (c == 'c') { solo = juntas = 0; cual = cual > PARTES ? PARTES : PARTES + 1 + COMPUERTAS; }
             else if (c >= '0' && c <= '9') {
-                solo = 0;
-                if (c == '0') prendidas = 0x1FF;
-                else { prendidas ^= 1 << (c - '1'); if (cual > PARTES) cual = PARTES + 1 + c - '1'; }
+                solo = 0; juntas = 1;
+                if (c == '0') encendidas = 0x1FF;
+                else { encendidas ^= 1 << (c - '1'); if (cual > PARTES) cual = PARTES + 1 + c - '1'; }
             }
         }
 #ifdef HASTA
@@ -572,14 +720,22 @@ int main(void) {
             imprimir("\fUn cuadro: "); imprimir_tiempo(suma / n << 8); imprimir("; el peor, "); imprimir_tiempo(peor); imprimir_car('\n');
             return 0;
         }
-        if (va >= TURNO) {                                         // Lo que sigue: las ocho partes, todo el chip, las nueve capas y otra vez
+        if (va >= (cual > PARTES ? SIGUE : TURNO)) {                                         // Lo que sigue: las ocho partes, todo el chip, las nueve capas y otra vez
             va = 0;
             if (solo || cual > PARTES) cual = cual == PARTES + CAPAS ? PARTES : cual + 1;
             else cual = cual == PARTES ? 0 : cual + 1;
         }
         if (cual != antes) {
-            if ((cual > PARTES) != (antes > PARTES)) prendidas = cual > PARTES ? 0x1FF : 1 << COMPUERTAS | 1 << RAMS | 1 << PATAS;
+            if ((cual > PARTES) != (antes > PARTES)) encendidas = cual > PARTES ? 0x1FF : 1 << COMPUERTAS | 1 << RAMS | 1 << PATAS;
             rotulo(cual);
+            foco = lupa = 0;
+        }
+        u32 abierta = lupa > 0.9f;
+        foco += ((cual > PARTES && !juntas && va > 70 && va < SIGUE - 50 ? 1.0f : 0.0f) - foco) * 0.06f;
+        lupa += ((cual > PARTES && va > 130 && va < SIGUE - 90 ? 1.0f : 0.0f) - lupa) * 0.07f;
+        if (!abierta && lupa > 0.9f) {                             // Ya se abrió: qué es lo que se ve, debajo
+            const char *d = cerca_de[cual - PARTES - 1];
+            for (u32 f = 13; *d; f++) { pantalla_cursor(f, 54); while (*d && *d != '\n') pantalla_car(*d++); if (*d) d++; }
         }
         for (u32 q = 0; q < PARTES; q++) brillo[q] += ((cual == q || cual >= PARTES ? 1.0f : 0.0f) - brillo[q]) * 0.05f;
         for (u32 q = 0; q < CAPAS; q++) brilla[q] += ((cual == PARTES + 1 + q || cual <= PARTES ? 1.0f : 0.0f) - brilla[q]) * 0.08f;
@@ -588,12 +744,14 @@ int main(void) {
         girar(&cx, &sx, (gira ? 0.0052f : 0) + vuelta);             // Una vuelta en 20 s, y sube y baja en 13
         vuelta *= 0.92f;
         girar(&bc, &bs, 0.0080f);
-        float alza = 0.86f + 0.20f * bs * (1 - 0.6f * abre) - 0.26f * abre + sube;
-        sy = seno(alza); cy = seno(1.5707963f - alza); lejos = 7.7f + 4.5f * abre + cerca;
+        float alza = 0.86f + 0.20f * bs * (1 - 0.6f * abre) - 0.26f * abre + 0.3f * foco + sube;
+        sy = seno(alza); cy = seno(1.5707963f - alza); lejos = 7.7f + 4.5f * abre - 3 * foco + cerca;
+        mx = 830 - 190 * abre - 40 * foco; my = 385 + 90 * abre + 5 * foco; mira = cual > PARTES ? altura(cual - PARTES - 1) * foco : 0;
         u32 inicio = leer_csr(mcycle);
         colores();
         metales();
-        dibujar();
+        dibujar(cual > PARTES ? cual - PARTES - 1 : CAPAS);
+        if (lupa > 0.01f) recuadro(cual - PARTES - 1);
         gpu_esperar();
         u32 tardo = leer_csr(mcycle) - inicio;
         if (cuadro > 2) { suma += tardo >> 8; n++; if (tardo > peor) peor = tardo; }

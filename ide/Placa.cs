@@ -41,7 +41,7 @@ static class Placa
 
     // Manda el programa por un canal abierto. null si quedó corriendo en la placa; si no, qué pasó. Lo que
     // el programa imprime después se queda en el canal, para quien lo lea. `avance` recibe de 0 a 100.
-    public static string Cargar(Canal p, uint[] programa, Action<int> avance)
+    public static string Cargar(Canal p, uint[] programa, Action<int> avance, byte[] entra = null)
     {
         if (programa.Length == 0 || programa.Length > PALABRAS)
             return "El programa tiene " + programa.Length + " palabras; caben de 1 a " + PALABRAS + ".";
@@ -61,7 +61,11 @@ static class Placa
             p.ReadTimeout = 2000 + p.BytesToWrite / 92;  // 921600 baudios: unos 92,600 bytes por segundo
             switch (Esperar(p))
             {
-                case "RDY": return null;
+                case "RDY":
+                    if (entra == null) return null;
+                    System.Threading.Thread.Sleep(100);                   // Por la UART, lo que llega antes de que el programa empiece a leer se pierde
+                    p.Write(entra, 0, entra.Length);
+                    return null;
                 case "ERR": return "La placa recibió el programa con errores (ERR) y no lo arrancó. Vuelve a intentarlo.";
                 default: return "La placa dejó de contestar a la mitad de la carga.";
             }
