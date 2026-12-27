@@ -18,7 +18,7 @@ from pathlib import Path
 
 RAIZ = Path(__file__).resolve().parents[2]
 SW, OBJ, HEX = RAIZ / "sw", RAIZ / "build" / "sw", RAIZ / "sw" / "hex"
-OPCIONES = ["-march=rv32im_zicsr_zfinx", "-mabi=ilp32", "-O2", "-ffreestanding", "-fno-math-errno",
+OPCIONES = ["-march=rv32im_zicsr_zfinx", "-mabi=ilp32", "-O2", "-g", "-ffreestanding", "-fno-math-errno",
             "-fno-tree-loop-distribute-patterns", "-nostdlib", "-Wall", "-Wextra", "-Werror",
             "-ffunction-sections", "-fdata-sections", "-Wl,--gc-sections,--no-warn-rwx-segments",
             f"-I{SW}", f"-T{SW / 'enlace.ld'}"]

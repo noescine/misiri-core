@@ -123,11 +123,11 @@ class Ventana : Form
         // Los ejemplos, por lo que muestran; el que no está aquí queda suelto en el menú. Las pruebas revisan el núcleo con COMPROBAR
         string[][] grupos = {
             new[] { "&Juegos" }.Concat(Inicio.JUEGOS).ToArray(),
-            new[] { "&2D", "arbolito", "atrapa", "fractal", "giro", "gpu", "jacaranda", "luciernagas", "mundo", "pintar", "vida", "video" },
-            new[] { "&3D", "anillos", "laberinto", "plaza", "raytracer" },
+            new[] { "&2D", "arbolito", "atrapa", "faro", "fractal", "giro", "gpu", "jacaranda", "luciernagas", "mundo", "pintar", "vida", "video" },
+            new[] { "&3D", "anillos", "laberinto", "maqueta", "plaza", "raytracer" },
             new[] { "Pe&riféricos", "grabador", "pines", "red", "sonido", "temperatura" },
             new[] { "&Cálculo", "flops", "matrices", "modelo", "pi", "sha256" },
-            new[] { "&Núcleo, paso a paso", "avisos", "ciclos", "ensamblador", "raros" },
+            new[] { "&Núcleo, paso a paso", "avisos", "ciclos", "depurar", "ensamblador", "raros" },
             new[] { "&GPU, paso a paso", "cola", "costos", "cuadro", "estirar", "rombo" },
             new[] { "&Pruebas del núcleo", "enteros", "flash", "flotantes", "funciones", "interrupciones", "mandelbrot", "memoria", "tiempos", "trampas" } };
         var submenus = grupos.Select(g => new ToolStripMenuItem(g[0])).ToArray();

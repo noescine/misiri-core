@@ -244,6 +244,9 @@ while (1) ;
 ";
     // Lo que guarda grabador: el programa de tb/tb_arranque.sv. Antes van renglones vacíos, por lo que tarda en empezar
     static readonly uint[] GUARDADO = { 0x200002B7, 0x00123337, 0x45630313, 0x0062AA23, 0x0000006F };
+    // Lo que manda GDB: qué pasó, un paso, los registros, un punto de paro en 0, donde no vuelve a pasar, y seguir. Así corre
+    // depurar completo de una en una, hasta su W00. GDB espera cada respuesta; aquí, los + de en medio dan ese tiempo
+    static readonly string GDB = "+$?#3f+$s#73" + new string('+', 16) + "$g#67" + new string('+', 64) + "$Z0,0,4#46+$c#63";
     static readonly string HOLA = "hola\n" + new string('\x01', 40000) + "\x1b" + new string('\x01', 1000) + "\x1b";
     // Los que no terminan nunca: empiezan jugando solos, salvo tetris, que espera una p
     public static readonly string[] JUEGOS = { "contra", "flappibird", "mario5", "oblea", "pacman", "tetris", "voxel", "vuelo" };
@@ -269,7 +272,7 @@ while (1) ;
         string nombre = Path.GetFileNameWithoutExtension(hex);
         bool juego = JUEGOS.Contains(nombre), bien;
         Maquina m = Cargar(hex, Nueva());
-        m.Mandar(Encoding.GetEncoding(28591).GetBytes(nombre == "placa" ? PLATICA : nombre == "modelo" ? HOLA : nombre == "grabador" ? new string('\n', 100) + Placa.Texto(GUARDADO) : nombre == "tetris" ? "p" : juego ? "" : "arbolito atrapa giro jacaranda luciernagas mundo pintar plaza".Split().Contains(nombre) ? "q" : "\r\n"));
+        m.Mandar(Encoding.GetEncoding(28591).GetBytes(nombre == "placa" ? PLATICA : nombre == "modelo" ? HOLA : nombre == "depurar" ? GDB : nombre == "grabador" ? new string('\n', 100) + Placa.Texto(GUARDADO) : nombre == "tetris" ? "p" : juego ? "" : "arbolito atrapa faro giro jacaranda luciernagas maqueta mundo pintar plaza".Split().Contains(nombre) ? "q" : "\r\n"));
         if (juego) bien = Jugar(m);
         else
         {
@@ -279,6 +282,7 @@ while (1) ;
             m.Correr(2000000000);
             bien = m.Termino && m.Resultado == 0 && (medido == null || Rendimiento.Resumen(medido, m.Consola.ToString()) != null)
                    && (nombre != "placa" || m.Consola.ToString().Replace("\r", "").EndsWith(CONTESTA.Replace("\r", "")))
+                   && (nombre != "depurar" || m.Consola.ToString().EndsWith("$W00#b7"))
                    && (nombre != "grabador" || Placa.Trama(GUARDADO).Select((w, k) => m.Chip.Palabra((uint)(4 * k)) == w).All(x => x));
         }
         return string.Format("{0,9}  {1,9}  {2,7}  {3,7}  {4}  {5}", m.Ciclos, m.Instrucciones, m.Trampas, m.Esperas,
