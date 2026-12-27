@@ -3,7 +3,7 @@
 //   MISIRI.exe --correr   programa.hex [imagen.png] [sonido.wav]   lo simula e imprime lo que escribe; lo que
 //                                        entre con < archivo le llega por la UART. Con imagen.png deja
 //                                        ahí lo que se ve al final en HDMI1, y con sonido.wav, lo que tocó
-//   MISIRI.exe --probar   carpeta        corre sw/hex y build/oficiales de una copia del repo
+//   MISIRI.exe --probar   carpeta        corre sw/hex y build/oficiales de una copia del repo, y compila sus ejemplos
 //   MISIRI.exe --rendimiento [COM3]      mide en la placa los programas de rendimiento (cálculo, 2D y 3D), por ese puerto
 //                                             o por el primero que encuentre
 //   MISIRI.exe --cargar   COM3 programa.hex [< archivo]   lo manda a la placa por ese puerto serie (o por
@@ -272,7 +272,7 @@ while (1) ;
         string nombre = Path.GetFileNameWithoutExtension(hex);
         bool juego = JUEGOS.Contains(nombre), bien;
         Maquina m = Cargar(hex, Nueva());
-        m.Mandar(Encoding.GetEncoding(28591).GetBytes(nombre == "placa" ? PLATICA : nombre == "modelo" ? HOLA : nombre == "depurar" ? GDB : nombre == "grabador" ? new string('\n', 100) + Placa.Texto(GUARDADO) : nombre == "tetris" ? "p" : juego ? "" : "arbolito atrapa faro giro jacaranda luciernagas maqueta mundo pintar plaza".Split().Contains(nombre) ? "q" : "\r\n"));
+        m.Mandar(Encoding.GetEncoding(28591).GetBytes(nombre == "placa" ? PLATICA : nombre == "modelo" ? HOLA : nombre == "depurar" ? GDB : nombre == "grabador" ? new string('\n', 100) + Placa.Texto(GUARDADO) : nombre == "tetris" ? "p" : juego ? "" : "arbolito atrapa faro giro jacaranda luciernagas maqueta mundo pintar plaza tonadas".Split().Contains(nombre) ? "q" : "\r\n"));
         if (juego) bien = Jugar(m);
         else
         {
@@ -292,6 +292,7 @@ while (1) ;
     {
         int malos = 0;
         Maquina m = Nueva();
+        var ejemplos = System.Threading.Tasks.Task.Run(() => ProbarEjemplos(repo));
         // Cuatro a la vez: cada máquina aparta hasta 150 MB, casi todos de sus imágenes
         foreach (string r in Directory.GetFiles(Path.Combine(repo, @"sw\hex"), "*.hex").OrderBy(x => x).AsParallel().AsOrdered()
                              .WithDegreeOfParallelism(4).WithMergeOptions(ParallelMergeOptions.NotBuffered).Select(x => Revisar(x)))
@@ -317,7 +318,25 @@ while (1) ;
             }
             Console.WriteLine("riscv-tests: pasan {0} de {1}", pasan, total);
         }
-        malos += ProbarPantalla() + ProbarEditor() + ProbarBocinas();
+        malos += ProbarPantalla() + ProbarEditor() + ProbarBocinas() + ejemplos.Result;
+        return malos;
+    }
+
+    // Cada ejemplo compila con la biblioteca de ahora y da el .hex que está en el repo
+    static int ProbarEjemplos(string repo)
+    {
+        if (Compilador.Buscar() == null) { Console.WriteLine("ejemplos: esta PC no tiene compilador"); return 0; }
+        string[] todos = Directory.GetFiles(Path.GetFullPath(Path.Combine(repo, @"sw\programas")));
+        int malos = 0;
+        foreach (string f in todos)
+        {
+            string hex = Path.Combine(repo, @"sw\hex", Path.GetFileNameWithoutExtension(f) + ".hex");
+            Compilacion c = Compilador.Compilar(f);
+            if (c.Bien && File.Exists(hex) && c.Palabras.SequenceEqual(Compilador.LeerHex(hex))) continue;
+            malos++;
+            Console.WriteLine("FALLA {0}: {1}", Path.GetFileName(f), c.Bien ? "no da el .hex del repo" : c.Mensajes);
+        }
+        Console.WriteLine("ejemplos: {0} de {1} compilan y dan su .hex", todos.Length - malos, todos.Length);
         return malos;
     }
 
