@@ -41,6 +41,8 @@ task automatic comparar_estado();
     igual("mepc",    {`NUCLEO.u_csr_file.mepc, 2'b00}, m.mepc);
     igual("mcause",  {`NUCLEO.u_csr_file.cause_irq, 26'd0, `NUCLEO.u_csr_file.cause_code}, m.mcause);
     igual("mtval",    `NUCLEO.u_csr_file.mtval,    m.mtval);
+    igual("tdata1",   `NUCLEO.u_csr_file.para,     m.para);
+    if (m.para) igual("tdata2", {`NUCLEO.u_csr_file.punto, 2'b00}, m.punto);
     igual("mcycle",   `NUCLEO.u_csr_file.mcycle,   m.mcycle);
     igual("minstret", `NUCLEO.u_csr_file.minstret, m.minstret);
     igual("fcsr",    {`NUCLEO.u_csr_file.frm, `NUCLEO.u_csr_file.fflags}, {m.frm, m.fflags});
@@ -54,6 +56,7 @@ task automatic comparar_estado();
         m.mepc = {`NUCLEO.u_csr_file.mepc, 2'b00};
         m.mscratch = `NUCLEO.u_csr_file.mscratch; m.mtval = `NUCLEO.u_csr_file.mtval;
         m.mcause = {`NUCLEO.u_csr_file.cause_irq, 26'd0, `NUCLEO.u_csr_file.cause_code};
+        m.para = `NUCLEO.u_csr_file.para;         m.punto = {`NUCLEO.u_csr_file.punto, 2'b00};
         m.mcycle = `NUCLEO.u_csr_file.mcycle;     m.minstret = `NUCLEO.u_csr_file.minstret;
         m.frm = `NUCLEO.u_csr_file.frm;           m.fflags = `NUCLEO.u_csr_file.fflags;
     end

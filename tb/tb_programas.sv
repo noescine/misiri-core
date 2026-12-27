@@ -109,7 +109,7 @@ module tb_programas;
             case (dir[31:28])
                 0: begin dato = rom[dir[14:2]]; dato_mal = dir[27:15] != 0 || instr[6:0] == 7'h23; end
                 1: begin dato = ram[dir[16:2]]; dato_mal = dir[27:17] != 0; end
-                2: begin dato = x_rdata;        dato_mal = 0; d_listo = x_ready; end
+                2: begin dato = x_rdata;        dato_mal = dir[27] ? instr[6:0] != 7'h23 : dir[26:13] != 0; d_listo = x_ready | dato_mal; end
                 3: begin
                     dato = en_chip(dir); dato_mal = dir[27:24] != 0 || instr[6:0] == 7'h23 || elegido;
                     d_listo = dato_mal || d_lleva >= ESPERA_D + (libre > ciclos - d_lleva ? libre - ciclos + d_lleva : 0);

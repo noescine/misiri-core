@@ -6,6 +6,10 @@
 //
 // Los que el estándar obliga a tener pero aquí no aplican (identificación, contadores
 // de eventos) se leen como 0. Usar cualquier otra dirección es una instrucción ilegal.
+//
+// Hay un punto de paro, como lo pide el estándar de depuración (tdata1 de tipo 2, solo para ejecutar): cuando el PC llega a
+// tdata2, la instrucción no se ejecuta y causa la misma trampa que ebreak. Con mstatus.MIE en 0 no actúa, para que el
+// programa que atiende la trampa no caiga en otra.
 // -----------------------------------------------------------------------------
 module csr_file #(
     parameter FPU = 1
@@ -40,6 +44,8 @@ module csr_file #(
     output wire        irq_take,       // Además, mstatus.MIE las permite
     output reg  [2:0]  irq_num,
 
+    output wire        paro,           // El PC llegó al punto de paro
+
     // FPU
     input  wire        fp_valid,
     input  wire [4:0]  fp_flags,
@@ -52,6 +58,8 @@ module csr_file #(
     reg  [4:0] cause_code;
     reg [63:0] mcycle, minstret;
     reg  [4:0] fflags;
+    reg        para;                   // El punto de paro está puesto
+    reg [31:2] punto;
 
     // Dos registros en serie, porque irq_vect puede ser asíncrona
     (* ASYNC_REG = "TRUE" *) reg [7:0] irq_meta, mip;
@@ -74,6 +82,9 @@ module csr_file #(
             `CSR_MCAUSE:    rdata = {cause_irq, 26'd0, cause_code};
             `CSR_MTVAL:     rdata = mtval;
             `CSR_MIP:       rdata = {8'd0, mip, 16'd0};
+            `CSR_TSELECT:   ;                                     // Hay uno solo
+            `CSR_TDATA1:    rdata = {4'd2, 21'd0, para, 3'd0, para, 2'd0};
+            `CSR_TDATA2:    rdata = {punto, 2'b00};
             `CSR_MCYCLE:    rdata = mcycle[31:0];
             `CSR_MCYCLEH:   rdata = mcycle[63:32];
             `CSR_MINSTRET:  rdata = minstret[31:0];
@@ -110,6 +121,7 @@ module csr_file #(
             mip        <= 8'd0;
             frm        <= `RM_RNE;
             fflags     <= 5'd0;
+            para       <= 1'b0;
         end else begin
             irq_meta <= irq_vect;
             mip      <= irq_meta;
@@ -138,6 +150,7 @@ module csr_file #(
                     mtvec_base <= next[0] ? {next[31:7], 5'd0} : next[31:2];
                     mtvec_mode <= next[0];
                 end
+                `CSR_TDATA1:    para <= next[6] & next[2];        // En modo máquina, al ejecutar
                 `CSR_MCYCLE:    mcycle   <= {mcycle[63:32], next};
                 `CSR_MCYCLEH:   mcycle   <= {next, mcycle[31:0]};
                 `CSR_MINSTRET:  minstret <= {minstret[63:32], next};
@@ -159,9 +172,12 @@ module csr_file #(
             `CSR_MEPC:     mepc     <= next[31:2];
             `CSR_MCAUSE:   {cause_irq, cause_code} <= {next[31], next[4:0]};
             `CSR_MTVAL:    mtval    <= next;
+            `CSR_TDATA2:   punto    <= next[31:2];
             default: ;
         endcase
     end
+
+    assign paro = para & mie_bit & (pc == punto);
 
     // ---- Interrupciones: gana la de número más bajo
     wire [7:0] pending = mip & mie;

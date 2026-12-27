@@ -196,6 +196,9 @@ module misiri_completo #(
         modo_visto   <= modo_visto_1;
     end
 
+    reg hay_byte;                            // Interrupción 5: llegó un byte para el programa
+    always @(posedge clk) hay_byte <= rst_programa_n & (llego | u_llego | (hay_byte & ~irq_ack[4]));
+
     reg [1:0] salida;                        // SALIDA: bit 0 la UART, bit 1 el USB
     always @(posedge clk) begin
         if (!rst_programa_n) salida <= {c_usb, ~c_usb};   // Por donde se cargó el programa
@@ -452,7 +455,7 @@ module misiri_completo #(
         .carga_we     (carga_we),
         .carga_indice (carga_indice),
         .carga_dato   (carga_dato),
-        .irq_vect    ({3'd0, p_irq, gpu_irq}),
+        .irq_vect    ({2'd0, hay_byte, p_irq, gpu_irq}),
         .irq_ack     (irq_ack),
         .x_addr      (x_addr),
         .x_wdata     (x_wdata),

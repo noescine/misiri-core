@@ -191,6 +191,21 @@ module tb_placa;
                           32'h200002B7,           // lui  t0, 0x20000
                           32'h0062AA23,           // sw   t1, 0x14(t0)
                           32'h0000006F};          // j    .
+    // Otro: duerme, y la interrupción 5 pone en el display mcause y el byte que llegó
+    bit [31:0] teclas[] = '{32'h200002B7,          // lui  t0, 0x20000
+                           32'h02000313,          // li   t1, 0x20
+                           32'h30531073,          // csrw mtvec, t1
+                           32'h00200337,          // lui  t1, 0x200
+                           32'h30431073,          // csrw mie, t1          Solo la línea 5
+                           32'h30046073,          // csrsi mstatus, 8
+                           32'h10500073,          // 1: wfi
+                           32'hFFDFF06F,          // j    1b
+                           32'h34202373,          // csrr t1, mcause       La trampa, en 0x20
+                           32'h01031313,          // slli t1, t1, 16
+                           32'h01C2A383,          // lw   t2, 0x1C(t0)     UART_DATO
+                           32'h00736333,          // or   t1, t1, t2
+                           32'h0062AA23,          // sw   t1, 0x14(t0)
+                           32'h30200073};         // mret
     // Otro, para los pines, el PWM, el sonido y el I2C; la interrupción 2 pone mcause en el display
     bit [31:0] aparatos[] = '{32'h200002B7,           // lui   t0,0x20000
                              32'h06000313,           // li    t1,96
@@ -275,18 +290,18 @@ module tb_placa;
                                  '{32'h20001001, 32'h00000000, 32'h00004000}};    // GPU_ESTADO: caben 64 y está libre
     bit [31:0] programa[];
 
-    // Con la DDR3 detenida: leer 600 veces la ventana de la imagen da 0, no espera ni ocupa lugar en la cola
+    // Al final lee la imagen, que solo se escribe: es una trampa, y deja su causa
     function automatic void leer_registros();
         int n = 0;
-        bit [31:0] inicio [0:6] = '{32'h28000337,  // lui  t1, 0x28000
-                                    32'h25800E13,  // li   t3, 600
-                                    32'h00032383,  // 1: lw t2, 0(t1)
-                                    32'hFFFE0E13,  // addi t3, t3, -1
-                                    32'hFE0E1CE3,  // bnez t3, 1b
-                                    32'h10000537,  // lui  a0, 0x10000
+        bit [31:0] imagen [0:6] = '{32'h00000297,  // auipc t0, 0
+                                    32'h01428293,  // addi t0, t0, 20
+                                    32'h30529073,  // csrw mtvec, t0: el csrr de abajo
+                                    32'h28000337,  // lui  t1, 0x28000
+                                    32'h00032383,  // lw   t2, 0(t1)
+                                    32'h342023F3,  // csrr t2, mcause
                                     32'h00752023}; // sw   t2, 0(a0)
-        programa = new[8 + 6 * registros.size()];
-        foreach (inicio[i]) programa[n++] = inicio[i];
+        programa = new[9 + 6 * registros.size()];
+        programa[n++] = 32'h10000537;              // lui  a0, 0x10000
         foreach (registros[k]) begin
             bit [31:0] d = registros[k][0] & ~32'd1, v = registros[k][1], arriba = v + 32'h800;
             bit [11:0] a = 4 * (k + 1);
@@ -299,6 +314,7 @@ module tb_placa;
             programa[n++] = {d[11:0], 20'h2A303};                                    // lw   t1, registro(t0)
             programa[n++] = {a[11:5], 5'd6, 5'd10, 3'd2, a[4:0], 7'h23};             // sw   t1, 4(k+1)(a0)
         end
+        foreach (imagen[i]) programa[n++] = imagen[i];
         while (n < programa.size()) programa[n++] = 32'h0000006F;                    // j    .
     endfunction
 
@@ -432,6 +448,21 @@ module tb_placa;
             for (int i = 0; i < h.len(); i += aviso.len()) bien &= h.substr(i, i + aviso.len() - 1) == aviso;
             revisar(bien, $sformatf("por el USB salió \"%s\", no solo avisos", h));
         end
+        // El aviso de que llegó un byte, por la UART y por el USB. Los de la carga no cuentan
+        texto = "";
+        programa = teclas;
+        cargar(0);
+        esperar_final("STRT\015\nRDY\015\n", 80 * BIT);
+        repeat (100) @(negedge clk);
+        revisar(dut.display == 0, $sformatf("los bytes de la carga avisaron al programa: %h", dut.display));
+        mandar_uart("m");
+        repeat (100) @(negedge clk);
+        revisar(dut.display == 30'h15006D, $sformatf("con un byte por la UART, mcause y el byte fueron %h", dut.display));
+        ft.de_pc.push_back("x");
+        repeat (200) @(negedge clk);
+        revisar(dut.display == 30'h150078, $sformatf("con un byte por el USB, mcause y el byte fueron %h", dut.display));
+        programa = nuevo;
+
         // Una carga que se corta a la mitad (se desconectó el cable): el cargador no se queda esperando
         texto = "";
         mandar_palabra(32'h3CC35AA5);
@@ -515,7 +546,7 @@ module tb_placa;
         cargar_usb();
         esperar_usb("STRT\015\nRDY\015\n", 20000);
         repeat (4000) @(negedge clk);
-        revisar(dut.u_completo.u_soc.u_memory_controller.u_dmem.mem[0] === 0, "la ventana de la imagen no se leyó en 0");
+        revisar(dut.u_completo.u_soc.u_memory_controller.u_dmem.mem[0] === 5, "leer la imagen no fue una trampa");
         foreach (registros[k])
             if (registros[k][0] != 32'h20001001 || dut.CON_GPU != 0)
                 revisar(dut.u_completo.u_soc.u_memory_controller.u_dmem.mem[k + 1] === registros[k][2],

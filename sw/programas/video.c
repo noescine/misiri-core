@@ -83,7 +83,7 @@ static void toro(u32 pag, u32 t) {
         float r = 1.0f + 0.42f * tubo[j][0], x = r * vuelta[i][0], y = r * vuelta[i][1], z = 0.42f * tubo[j][1];
         float y1 = y * c1 - z * s1, z1 = y * s1 + z * c1;   // Gira en x
         float x2 = x * c2 - z1 * s2, z2 = x * s2 + z1 * c2; // Gira en y
-        float f = 880.0f / (z2 + 3.8f);
+        float f = 840.0f / (z2 + 3.8f);           // Con más, se sale por arriba
         s32 *p = punto[i][j];
         p[0] = ANCHO / 2 + (s32)(x2 * f); p[1] = ALTO / 2 + (s32)(y1 * f); p[2] = 32 - (s32)(z2 * 21.0f);
     }
