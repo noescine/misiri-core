@@ -1,6 +1,6 @@
 # El chip: del Verilog al GDS con LibreLane y el proceso abierto SG13G2 de IHP. Tarda horas, así que se pide a mano
 name: chip
-on: {workflow_dispatch: , push: {branches: [feature/chip-gds]}}
+on: workflow_dispatch
 permissions:
   contents: read
 env:
