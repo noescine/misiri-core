@@ -38,6 +38,10 @@ Todo esto lo dibujan programas de MISIRI: el núcleo decide, la GPU pinta y sale
 
 **`maqueta`** es el chip de 130 nanómetros que se está diseñando con este mismo circuito, a escala: sus 23 memorias, sus compuertas donde van quedando y cuánto cable lleva cada metal. Gira sola y va señalando cada parte; con `c` se abre en nueve capas y con `1` a `9` se prende y se apaga cada una. Sigue en diseño: no se ha fabricado.
 
+![Arriba, 160 neuronas de colores; en medio, una barra por letra; abajo, el texto que va escribiendo y cuatro palabras, con la escogida marcada](docs/img/modelo.png)
+
+**`modelo`** es una red de 96,000 pesos que escribe texto, toda dentro del chip. Arriba están sus 160 neuronas; abajo, las cuatro palabras que pensó, con la que escogió. No entiende lo que escribe: aprendió qué letra suele ir después, leyendo los documentos de MISIRI.
+
 Para ver cómo se pinta una de las pinturas, trazo por trazo, en tu monitor:
 
 ```
@@ -101,11 +105,12 @@ La aplicación cuenta los mismos ciclos que el circuito. ¿Hiciste algo con MISI
 | Gráficos 3D, en la placa | También a 1280 × 720 y 60 cuadros por segundo: un laberinto en primera persona con paredes, piso y techo con seis texturas de 64 × 64 y luz, en 12.4 ms por cuadro, y dos anillos enlazados de 3,072 triángulos con textura, luz y brillo, en 13.0 ms, de los 16.7 que hay. Son `laberinto` y `anillos` |
 | Cálculo, a 60 MHz, medido en la placa | 1,000 dígitos de π en 45 ms y 5,000 en 1.03 s; una matriz de 64 × 64 por otra en 12.4 ms, a 2.8 ciclos por multiplicación con su suma (42 MFLOPS); un hash SHA-256 cada 3,869 ciclos; una generación del juego de la vida de 640 × 352 células en 22.1 ms, con su dibujo; un plasma de 640 × 344 en 7.3 ms; un Mandelbrot de 1920 × 1080 en 2.2 s, y un raytracer de cinco esferas con sombras y reflejos, también de 1920 × 1080, en 7.0 s. Son `pi`, `matrices`, `sha256`, `vida`, `video`, `fractal` y `raytracer`; *Rendimiento › Medir todo* (o `MISIRI.exe --rendimiento`) los mide de una vez en la placa, con los de la GPU |
 | CoreMark, medido en la placa | 3.69 por MHz: 221 a 60 MHz, con GCC 15.2 y `-O2 -funroll-all-loops -mbranch-cost=1`. Tres corridas dieron los mismos 678,041,603 ciclos. Lo repite `scripts/sw/coremark.py`; la sección 11 del documento de arquitectura lo compara con otros núcleos |
+| Redes de neuronas, en la placa | `producto` multiplica 16 pesos de 2 bits y los suma en lo que tardan un `lw` y un `sw`. Con él, el ejemplo `modelo`, una red de 96,000 pesos que escribe texto, lee una letra en 0.5 ms: 12.9 veces más rápido que con el núcleo solo |
 | Sonido | Estéreo de 16 bits a 48 kHz, por HDMI1 junto con la imagen; también por dos pines de J9, con una resistencia y un condensador en cada uno. Es el ejemplo `sonido` |
 | Para conectarle cosas, en la placa | En el conector J9: 32 pines de 3.3 V, dos de ellos con PWM, e I2C, que también lee el sensor de temperatura y la EEPROM de la placa. Son `pines` y `temperatura`, y el manual dice qué va en cada pin. En el conector de red, Ethernet a 100 Mb/s: con el cable en un módem, `red` pide su dirección y contesta `ping`, y cualquier programa puede pedir una página o un archivo con `red_web` |
 | Comprobado | En simulación, también con las pruebas que publica la organización de RISC-V, y en la placa AX7035B: arranca desde su flash, cuenta en los LEDs, escribe en el display, habla por la UART y por el USB 2.0 y recibe programas por los dos, el botón de reset reinicia el programa y la GPU dibuja; un programa leyó 1 MiB seguido por el USB sin perder un byte; los 32 pines de J9 suben y bajan cada uno por su lado, el PWM da sus frecuencias, el sensor de temperatura y la EEPROM contestan y el sonido se oye en el monitor, por HDMI1, sin que la cola se vacíe (falta oírlo en una bocina conectada a J9); por la red, un módem le dio su dirección, trajo páginas de internet y contestó 5,000 pings seguidos, de 0 a 1472 bytes, sin perder ninguno, que mandó ella misma con otra dirección a través del módem (falta hacerlo desde una computadora); los programas del menú *Rendimiento* dan ahí los mismos ciclos que en el simulador de `MISIRI.exe`, salvo lo que esperan a la UART y a la GPU, y `atrapa` se juega con las teclas que manda su pestaña *Placa*. En 1280 × 720, un cuadro mide en la placa 1,000,421 ciclos: 59.97 por segundo. En el monitor, por HDMI1, se vieron la terminal, las imágenes que calcula el núcleo y las que dibuja la GPU. El arranque desde la flash de J10, por ahora solo en simulación |
 
-El reloj máximo y el tamaño son los que da Vivado, después del ruteo, para la FPGA de la placa Alinx AX7035B: una Artix-7 35T. En la placa, a 60 MHz, sobran 0.30 ns por ciclo.
+El reloj máximo y el tamaño son los que da Vivado, después del ruteo, para la FPGA de la placa Alinx AX7035B: una Artix-7 35T. En la placa, a 60 MHz, sobran 0.25 ns por ciclo.
 
 ---
 
@@ -187,7 +192,7 @@ Parámetros: `IMEM_FILE` es el programa, en hexadecimal; `IMEM_WORDS` y `DMEM_WO
 |---|---|
 | `0x00000000` a `0x00007FFF` | `imem`: el programa y sus constantes, de solo lectura |
 | `0x10000000` a `0x1001FFFF` | `dmem`: los datos |
-| `0x20000000` a `0x2FFFFFFF` | El bus externo; en la placa, de `0x28000000` en adelante, la imagen de HDMI1 en la DDR3, y de `0x20000040` a `0x2000008C`, los pines, el PWM, el sonido, el I2C y la red |
+| `0x20000000` a `0x2FFFFFFF` | El bus externo; en la placa, de `0x28000000` en adelante, la imagen de HDMI1 en la DDR3, y de `0x20000040` a `0x2000009C`, los pines, el PWM, el sonido, el I2C, la red y los productos de `modelo` |
 | `0x30000000` a `0x30FFFFFF` | La flash, de solo lectura: programas y datos |
 | `0x40000000` a `0x4000000F` | El temporizador, y el SPI para borrar y grabar la flash |
 | Cualquier otra | Una trampa: ahí no hay nada |
@@ -254,6 +259,7 @@ Cada prueba compara el RTL con un modelo de referencia escrito aparte, salvo `tb
 | `tb_grafico` | La imagen en la DDR3, con un modelo de la MIG que a ratos no acepta órdenes ni datos: escrituras de bytes sueltos y de palabras, la paleta, y cuadros completos con escalas 7, 1, 3 y 0 en 1920 × 1080 y 1 y 3 en 1280 × 720, punto por punto contra un modelo, con las lecturas que pide cada renglón | 13,696 escrituras, 271,300 lecturas, 4 cuadros de 1920 × 1080 y 2 de 1280 × 720 |
 | `tb_gpu` | La GPU contra un modelo que dibuja punto por punto, con la DDR3 que a ratos no acepta nada, y HDMI1 y el núcleo usándola a la vez: rectángulos llenos en todas las orillas; copias con transparente, espejos y escalas; tramos con textura, luz y perspectiva; triángulos con Z; lo que se sale por una orilla; que cada orden vea lo que se escribió antes; que un programa no herede los registros del anterior; el aviso, y la cola llena | 169 copias, 300 tramos y 120 triángulos; 44,907 escrituras y 23,633 lecturas; 11,481 puntos pasaron por la Z y 11,380 se taparon |
 | `tb_perifericos` | Los pines, el PWM contra una cuenta hecha aparte, el sonido a su paso y en orden, por los pines y hacia HDMI1, y el I2C contra un modelo de una EEPROM y de un sensor que revisa sus tiempos, estira el reloj y a veces no contesta | 400 cambios al azar de los temporizadores y 322 muestras |
+| `tb_producto` | La unidad que multiplica pesos por un vector contra la misma cuenta hecha con enteros: vectores de todos los largos, valores al azar y los de las orillas, con y sin huecos entre palabras |
 | `tb_red` | La red contra un chip que le regresa lo que manda, con el reloj a la par del dato y 2 ns atrás: los bytes, el largo y el CRC contra uno calculado aparte; que ningún dato cambie cerca de los flancos del reloj; que una trama dañada no llegue, y que una que llega sin recoger la anterior se pierda sin tocarla | Tramas de 60 a 1514 bytes |
 | `tb_oficiales` | [`riscv-tests`](https://github.com/riscv-software-src/riscv-tests), de la organización de RISC-V | 73 pruebas: todas las que aplican |
 

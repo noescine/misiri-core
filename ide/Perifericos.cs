@@ -176,3 +176,28 @@ class Perifericos
         ocupado = c + 20 + cuarto * (((d & 0x100) != 0 ? 42 : 36) + (final ? 6 : 0));
     }
 }
+
+// Lo de producto.v: 16 pesos de 2 bits por 16 valores de 8, cada uno que se escribe. La suma se ve dos ciclos después
+class Producto
+{
+    readonly sbyte[] vector = new sbyte[256];
+    int grupos = 16, pone, grupo, suma, antes;
+    bool primero = true;
+    long cuando = -2;
+    public void Reiniciar() { grupos = 16; pone = grupo = suma = antes = 0; primero = true; cuando = -2; }
+    public int Leer(long c) { return c < cuando + 2 ? antes : suma; }
+    public void Escribir(uint cual, uint dato, long c)
+    {
+        if (cual == 0) { for (int i = 0; i < 4; i++) vector[4 * pone + i] = (sbyte)(dato >> 8 * i); pone = (pone + 1) & 63; }
+        else if (cual == 1)
+        {
+            int s = 0;
+            for (int i = 0; i < 16; i++) s += (2 * (int)(dato >> 2 * i & 3) - 3) * vector[16 * grupo + i];
+            antes = suma; cuando = c;
+            suma = primero ? s : suma + s;
+            primero = ++grupo == grupos;
+            if (primero) grupo = 0;
+        }
+        else if (cual == 3) { grupos = (int)(dato - 1 & 15) + 1; pone = grupo = 0; primero = true; }
+    }
+}
