@@ -17,8 +17,9 @@ create_generated_clock -name clk     -source [get_pins p_clk/p2c] -divide_by 2 [
 create_generated_clock -name m_clk   -source [get_pins p_clk_video/p2c] -divide_by 1 -invert [get_ports m_clk]
 create_generated_clock -name clk_rgb -source [get_pins p_clk_video/p2c] -divide_by 1 -invert [get_ports clk_rgb]
 
-# Al latch de la instrucción lo abre la red abre. Al acomodar y cablear, OpenROAD lo ve siempre abierto: así tarda la quinta
-# parte en sacar los tiempos, y la excepción le dice que por ahí no pasa la constante de la segunda mitad, solo la
+# Al latch de la instrucción lo abre la red abre. Al acomodar y cablear, OpenROAD lo ve siempre abierto, como un
+# amplificador (chip.yml le quita lo de latch a la celda: si no, cuenta en 0 las compuertas que le siguen): así tarda la
+# quinta parte en sacar los tiempos. La excepción le dice que por ahí no pasa la constante de la segunda mitad, solo la
 # instrucción de la primera. OpenSTA, que es quien los revisa al final, sí lo ve como es
 set adentro {clk_2 clk clk_video}
 if {[namespace exists ord]} {
@@ -75,3 +76,10 @@ set_timing_derate -late  [expr 1 + $::env(TIME_DERATING_CONSTRAINT) / 100.0]
 # Mientras no hay árbol, los relojes de adentro son ideales: quien acomoda las celdas no tiene cables que medir
 set_propagated_clock [get_clocks {m_clk clk_rgb}]
 if { [llength [get_cells -quiet clkbuf_*]] } { set_propagated_clock [get_clocks $adentro] }
+
+# La corrección que mira la esquina rápida (chip.yml) no ve la lenta, donde los datos tardan 2.4 veces más. Aquí cuentan
+# eso, y el ciclo pierde lo que en la lenta tardan los relojes: así no pone un retardo donde a la lenta le falta tiempo
+if {[namespace exists ord] && [info exists ::env(PNR_CORNERS)] && [string match *fast* $::env(PNR_CORNERS)]} {
+    set_timing_derate -late -data 2.5
+    set_clock_uncertainty -setup 1.5 [get_clocks $adentro]
+}

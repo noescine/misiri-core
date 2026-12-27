@@ -1,7 +1,7 @@
 # -----------------------------------------------------------------------------
 # config.yaml: el chip en LibreLane, con el flujo para chips completos (patas, anillo, sello y relleno) y el proceso
-# SG13G2 de IHP. Lo corre LibreLane; bondpad_70x70_novias viene de la plantilla de IHP, que
-# va en plantilla/.
+# SG13G2 de IHP. Lo corre .github/workflows/chip.yml; bondpad_70x70_novias viene de la plantilla de IHP, que
+# ese archivo pone en plantilla/.
 #
 # - El plano: a los lados, los ocho bancos de la memoria de datos, cada pareja frente a frente, con un canal entre las
 #   dos; en medio, de abajo hacia arriba, la memoria del programa, el núcleo y la gpu, con las memorias de la imagen a la
@@ -63,12 +63,21 @@ SIGNOFF_SDC_FILE: dir::chip.sdc
 FALLBACK_SDC: dir::chip.sdc
 EXTRA_EXCLUDED_CELLS: ["sg13g2_IOPad*"]   # Las patas también son amplificadores en su biblioteca
 # Se acomoda viendo solo la esquina lenta: con dos, OpenROAD le pone a los relojes que salen de otro los retardos de la
-# otra esquina. La retención, que se decide en la rápida, lleva margen de más; al final se revisan las tres
+# otra esquina. La retención, que se decide en la rápida, lleva margen de más; lo que aun así le falta se corrige con los
+# cables ya trazados, viendo esa esquina (chip.yml). Al final se revisan las tres
 PNR_CORNERS: [nom_slow_1p08V_125C]
 RSZ_CORNERS: [nom_slow_1p08V_125C]
 CTS_CORNERS: [nom_slow_1p08V_125C]
-PL_RESIZER_HOLD_SLACK_MARGIN: 0.6
-PL_RESIZER_SETUP_SLACK_MARGIN: 0.8
+PL_RESIZER_HOLD_SLACK_MARGIN: 0.45
+PL_RESIZER_SETUP_SLACK_MARGIN: 1.2
+# Los cables. En los primeros trazos faltan lugares, y el trazo fino los encuentra; las señales lentas se refuerzan con su
+# cable ya medido; y cada antena que quede se corrige hasta en seis vueltas
+GRT_ALLOW_CONGESTION: true
+GRT_OVERFLOW_ITERS: 20
+RUN_POST_GRT_DESIGN_REPAIR: true
+GRT_DESIGN_REPAIR_MAX_SLEW_PCT: 50
+GRT_DESIGN_REPAIR_MAX_CAP_PCT: 30
+DRT_ANTENNA_REPAIR_ITERS: 6
 RSZ_DONT_TOUCH_RX: "tarde|abre"            # Las celdas puestas a mano en los relojes: para OpenROAD son amplificadores de más
 MAX_FANOUT_CONSTRAINT: 32                  # Con los 10 de siempre se hacen cadenas de amplificadores
 # Lo que pesa una micra de cada capa (kohm y pF) y una vía, medido con RCX sobre un chip nuestro ya cableado. Las cifras
