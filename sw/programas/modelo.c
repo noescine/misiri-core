@@ -40,7 +40,7 @@ static inline float puerta(float a) { return 0.5f + 0.5f * curva(0.5f * a); }
 // Lee la letra k y con ella cambia la memoria
 static __attribute__((noinline)) void leer(u32 k) {
     const float *a = empuja[k], *e = escala;
-    for (u32 j = 0; j < G; j++) suma[j] = producto(U + j * (H / 16), H / 16);
+    for (u32 j = 0; j < G; j++) suma[j] = producto_renglon(U + j * (H / 16), H / 16);
     for (u32 j = 0; j < H; j++, a++, e++) {
         float cambia = puerta(a[0] + (float)suma[j] * e[0]);
         float recuerda = puerta(a[H] + (float)suma[H + j] * e[H]);
@@ -55,7 +55,7 @@ static __attribute__((noinline)) void leer(u32 k) {
 static __attribute__((noinline)) u32 escoger(float u) {
     float mayor = -1e9f, total = 0.0f, acum = 0.0f;
     for (u32 k = 0; k < V; k++) {
-        p[k] = ((float)(producto(O + k * (H / 16), H / 16) * ESCALA[V * 3 + G + k]) * EO + B[k]);
+        p[k] = ((float)(producto_renglon(O + k * (H / 16), H / 16) * ESCALA[V * 3 + G + k]) * EO + B[k]);
         mayor = __builtin_fmaxf(mayor, p[k]);
     }
     for (u32 k = 0; k < V; k++) {                        // e a la x, como (1 + x/256) 256 veces por sí mismo

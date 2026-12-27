@@ -44,7 +44,7 @@ What it does **not** promise is a fast clock: most instructions do their whole t
 | Interrupts | Eight lines with fixed priority. The handler starts two cycles after the line goes up, always |
 | 2D graphics, on the board | 1280 × 720 at 60 frames per second, drawn by a GPU while the core does something else: 1,800 sprites with a transparent colour, or 512 balls of 32 × 32 that cost the core 0.21 ms per frame |
 | 3D graphics, on the board | Also 1280 × 720 at 60: a textured first-person maze in 12.4 ms per frame, and 3,072 textured and lit triangles in 13.0 ms |
-| Neural networks, on the board | A small unit multiplies 16 two-bit weights and adds them up in the time of one `lw` and one `sw`. With it the `modelo` example, a 96,000-weight network that writes text, takes 0.5 ms per letter: 12.9 times faster than the core alone |
+| Neural networks, on the board | A small unit multiplies 16 two-bit weights and adds them up in the time of one `lw` and one `sw`. With it the `modelo` example, a 96,000-weight network that writes text, takes 0.5 ms per letter: 12.9 times faster than the core alone. `tonadas` uses the same unit to compose folk tunes, and plays them as it writes them |
 | Sound | 16-bit stereo at 48 kHz, inside the HDMI signal and on two pins of the J9 header |
 | Connections | 32 pins at 3.3 V with two PWM timers, I2C, UART, USB 2.0 and 100 Mb/s Ethernet |
 
