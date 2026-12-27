@@ -31,6 +31,7 @@ module misiri_top #(
     input  wire [31:0] d_rdata,
     input  wire        d_err,              // 0 mientras d_req vale 0
     input  wire        d_ready,            // Solo cuenta mientras d_req vale 1
+    input  wire        d_firme,            // 1: a la petición en curso ya no la puede cortar una interrupción
 
     // Interrupciones
     input  wire [7:0]  irq_vect,
@@ -284,7 +285,7 @@ module misiri_top #(
         .misaligned  (misaligned),
         .mem_write   (mem_write),
         .d_err       (d_err),
-        .irq_take    (irq_take),
+        .irq_take    (irq_take & ~d_firme),
         .irq_num     (irq_num),
         .pc          (pc),
         .instr       (i_rdata),

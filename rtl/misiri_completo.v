@@ -460,6 +460,7 @@ module misiri_completo #(
         .x_req       (x_req),
         .x_rdata     (x_rdata),
         .x_ready     (~((a_imagen & g_lleno) | (en_gpu & (x_we != 4'd0) & gpu_llena) | p_espera)),
+        .x_firme     (1'b0),
         .flash_sck   (s_sck),
         .flash_cs_n  (s_cs_n),
         .flash_mosi  (s_mosi),

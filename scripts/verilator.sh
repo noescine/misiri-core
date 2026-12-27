@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Corre las pruebas de tb/, y la de la SDRAM del chip, con Verilator 5, sin Vivado: todas, o solo las que se nombren.
+# Corre las pruebas de tb/, y las de la SDRAM y el puente del chip, con Verilator 5, sin Vivado: todas, o solo las que se nombren.
 #
 #   bash scripts/verilator.sh [prueba...]
 #
@@ -8,7 +8,7 @@
 # una queda en build/verilator_<prueba>/sal.txt. Termina con error si alguna falla.
 cd "$(dirname "$0")/.." || exit 1
 mkdir -p build
-[ $# -gt 0 ] || set -- $(basename -s .sv tb/tb_*.sv chip/tb_sdram.sv)
+[ $# -gt 0 ] || set -- $(basename -s .sv tb/tb_*.sv chip/tb_{sdram,puente}.sv)
 malas=0
 for t; do
     d=build/verilator_$t

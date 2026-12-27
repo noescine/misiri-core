@@ -38,7 +38,7 @@ module tb_programas;
         .clk(clk), .rst_n(rst_n), .core_enable(1'b1), .carga_we(1'b0), .carga_indice('0), .carga_dato(32'd0),
         .irq_vect(lineas), .irq_ack(irq_ack),
         .x_addr(x_addr), .x_wdata(x_wdata), .x_we(x_we), .x_req(x_req), .x_rdata(x_rdata),
-        .x_ready(x_ready), .flash_sck(sck), .flash_cs_n(cs_n), .flash_mosi(mosi), .flash_miso(miso)
+        .x_ready(x_ready), .x_firme(1'b0), .flash_sck(sck), .flash_cs_n(cs_n), .flash_mosi(mosi), .flash_miso(miso)
     );
     pullup (miso);                                       // Nadie contesta: se lee 1
     w25q chip (.sck(sck), .cs_n(cs_n), .mosi(mosi), .miso(miso));

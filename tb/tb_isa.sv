@@ -41,7 +41,7 @@ module tb_isa #(parameter FPU = 1);
         .i_addr(i_addr), .i_req(i_req), .i_rdata(i_ready ? instr : basura), .i_err(i_ready ? i_err : basura_err),
         .i_ready(i_ready),
         .d_addr(d_addr), .d_wdata(d_wdata), .d_we(d_we), .d_req(d_req), .d_rdata(d_rdata), .d_err(d_err),
-        .d_ready(d_ready),
+        .d_ready(d_ready), .d_firme(1'b0),
         .irq_vect(irq), .irq_ack(irq_ack)
     );
 
