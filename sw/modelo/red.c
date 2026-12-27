@@ -1,7 +1,8 @@
 // red aprende.txt escoge.txt prueba.txt pesos.h segundos hilos: entrena la red de modelo.c, una GRU. En vez de mirar una ventana de letras,
 // carga 160 números que cambia un poco con cada una. "escoge" dice cuándo parar; "prueba" se mira una sola vez, al final.
 // Cada peso acaba en uno de cuatro valores (-3, -1, 1 o 3 veces la escala de su renglón): 2 bits, para que 96,000 quepan en 24 KB.
-// Desde el 30 % del tiempo aprende ya con esos cuatro valores, no con los finos: así compensa lo que pierde al redondear.
+// Desde el 30 % del tiempo aprende ya con esos cuatro valores, no con los finos: así compensa lo que pierde al redondear. Con 2 bits por
+// peso ya no alcanza a memorizar, y las neuronas que se apagan al azar mientras aprende, que lo evitan al principio, ahí estorban.
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -110,7 +111,7 @@ int main(int argc, char **a) {
     double t0 = omp_get_wtime(), med = 3.4, bien = 9; long paso = 0; float b1 = 1, b2 = 1;
     for (;; paso++) {
         double u = (omp_get_wtime() - t0) / seg; if (u >= 1) break;
-        if (!dos && u > 0.3) { dos = 1; bien = 9; } if (dos) cuatro(fino, w); else memcpy(w, fino, sizeof w);
+        if (!dos && u > 0.3) { dos = 1; tira = 0.05f; if (bien < 9) { memcpy(fino, mejor, sizeof w); memcpy(ema, mejor, sizeof w); } bien = 9; } if (dos) cuatro(fino, w); else memcpy(w, fino, sizeof w);
         float lr = 0.004f * (u < 0.02 ? u / 0.02 : 0.5f * (1 + cosf(3.14159f * u))) + 2e-5f; double e = 0;
         #pragma omp parallel reduction(+:e)
         { float *mi = gh[omp_get_thread_num()]; memset(mi, 0, sizeof gh[0]);
