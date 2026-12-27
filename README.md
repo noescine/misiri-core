@@ -4,15 +4,97 @@
 
 ![Un ajolote dormido sobre un chip que dice MISIRI, en el fondo de un canal con flores, burbujas y la luna reflejada en el agua](docs/img/ajolote.png)
 
-**Un procesador diseñado en México, que ya funciona en una placa y ya tiene el plano para fabricarse como chip.** Es un RISC-V de 32 bits, en Verilog, en el que **cada instrucción tarda siempre lo mismo, sin importar los datos**: el tiempo de un programa se cuenta, no se estima.
+**México sabe diseñar procesadores, y aquí hay uno que se puede encender, medir y revisar.**
 
-Ejecuta 78 instrucciones: enteros, multiplicación y división, punto flotante de 32 bits, registros de control e interrupciones. Corre programas en C compilados con GCC. En los términos del estándar es un RV32IM con Zicsr y Zfinx, en modo máquina. En la placa, que lleva una FPGA, lo acompañan su propia GPU, video y sonido por HDMI, USB y red. El [chip](#el-chip) es de 130 nanómetros y no se ha fabricado. Entre lo que corre está [`modelo`](#modelo-un-modelo-de-lenguaje-dentro-de-misiri), un modelo de lenguaje que escribe texto sin salir de los 32 KiB del programa.
+Un procesador es la pieza que obedece a los programas: hay uno en cada teléfono, en cada coche y en cada cajero. MISIRI es uno completo, diseñado en México: calcula, dibuja en un monitor, suena y se conecta a la red. Funciona hoy en una placa de desarrollo, sobre un chip reprogramable, y ya tiene el plano para que una fábrica lo haga como chip propio. **Ese chip todavía no se fabrica.**
+
+**Lo que lo distingue: cada instrucción tarda siempre lo mismo.** Un procesador común es como un coche en la ciudad: casi siempre llega rápido, pero depende del tráfico. MISIRI es como un tren con horario: va más lento, y se sabe a qué hora llega. Eso se busca donde llegar tarde es fallar, como en un robot o en un instrumento de medición.
+
+> **¿Vienes a usarlo, a cambiarlo o a fabricarlo?** Pasa directo al [software](sw/README.md), al [circuito](rtl/README.md) o al [chip](chip/README.md); qué hay en cada uno está en [¿A qué vienes?](#a-qué-vienes)
+
+![Un chip abierto en capas que flotan una sobre otra: abajo la placa con sus hilos dorados, encima las compuertas y las memorias, y arriba cinco metales y una cuadrícula naranja; a la izquierda, la lista de las nueve capas](docs/img/maqueta.png)
+
+*El chip de MISIRI abierto en capas, dibujado por el propio MISIRI.*
+
+## El chip ya tiene plano: recórrelo capa por capa
+
+Un chip se fabrica por capas, una encima de otra, y el plano dice qué lleva cada una. Estas son las nueve de MISIRI. En cada imagen, a la izquierda está la capa completa y a la derecha, un pedacito ampliado, tal como va en el plano: en las seis primeras mide menos que el grueso de un cabello.
+
+| | | |
+|---|---|---|
+| ![Las compuertas del chip, agrupadas por color, y un recuadro con transistores en rojo y verde](docs/img/capa1.png) | ![Las 23 memorias del chip en azul y de otros colores, y un recuadro con las celdas de sus bits](docs/img/capa2.png) | ![Los rieles del primer metal, en azul, y un recuadro con el dibujo de las compuertas](docs/img/capa3.png) |
+| **1 · Compuertas.** 90,675, cada una del color de su parte. En el recuadro, 8 milésimas de milímetro: donde el rojo cruza el verde hay un transistor | **2 · Memorias.** 23, con los 160 KiB del programa y sus datos, y las colas. En el recuadro, los bits: cada uno son seis transistores | **3 · Metal 1.** 0.85 metros de rieles, que le llevan corriente a cada fila, y el dibujo interior de cada compuerta |
+| ![Los cables del segundo metal, en rosa, y un recuadro donde se ven uno por uno](docs/img/capa4.png) | ![Los cables del tercer metal, en verde, y un recuadro donde se ven uno por uno](docs/img/capa5.png) | ![Los cables del cuarto metal, en amarillo, y un recuadro con los que cruzan de arriba a abajo](docs/img/capa6.png) |
+| **4 · Metal 2.** 1.80 metros de cable, de arriba a abajo. Cada uno mide 0.2 milésimas de milímetro de ancho; un cabello, unas 70 | **5 · Metal 3.** 2.47 metros, de lado a lado: es el que más cable lleva. Donde hay un punto, la señal cambia de piso | **6 · Metal 4.** 0.67 metros, para los viajes largos |
+| ![El quinto metal, en morado, sobre las memorias, y un recuadro con sus cables](docs/img/capa7.png) | ![Una cuadrícula naranja que cubre el chip, y un recuadro con sus barras](docs/img/capa8.png) | ![Las patas del borde del chip con sus hilos dorados, y un recuadro con una pata](docs/img/capa9.png) |
+| **7 · Metal 5.** 0.71 metros, y la corriente de las memorias | **8 · Alimentación.** Los dos metales más gruesos, en cuadrícula: reparten la corriente a todo el chip | **9 · Patas e hilos.** 152: 123 llevan una señal y 29 lo alimentan. En el recuadro claro se suelda el hilo de oro |
+
+| Es | Por qué se puede decir |
+|---|---|
+| **Fabricable** | Está hecho con las celdas, las memorias y las reglas de un proceso real de 130 nanómetros, el SG13G2 de IHP, y pasa sus revisiones con 0 fallas: anchos y separaciones (DRC), que el dibujo sea el mismo circuito (LVS), antenas y densidad de metal |
+| **Explorable** | El ejemplo `maqueta` hace este recorrido en 3D, en una PC con [`MISIRI.exe`](https://github.com/noescine/misiri-core/releases) o en la placa. [`chip/`](chip/README.md) explica cada paso, y GitHub puede volver a hacer el plano desde el principio |
+| **Viable** | El mismo circuito ya trabaja en la placa. Las compuertas del plano corren doce programas, en simulación, en los mismos ciclos; se calcula que irán a 27.6 MHz y gastarán de 89 a 261 miliwatts |
+
+**Lo que falta es fabricarlo.** Hasta entonces, la velocidad y el consumo son cálculos, y la última palabra es la revisión de la propia fábrica. [Cuánto costaría](#qué-falta-y-qué-se-lograría-con-apoyo) está más abajo.
+
+## Pasar de la placa a 130 nanómetros lo sube de liga
+
+Hoy MISIRI vive prestado: ocupa un chip reprogramable, una FPGA, que diseñó y fabricó alguien más. Ahí compite con otros diseños para FPGA. Hecho en su propio chip compite en otra liga, la de los **microcontroladores**: los procesadores chicos que van dentro de un coche, un medidor o una máquina.
+
+| | En la placa, hoy | En un chip de 130 nanómetros, según el plano |
+|---|---|---|
+| Qué es | Un diseño dentro de un chip ajeno | Una pieza propia, que se puede soldar en cualquier tarjeta |
+| Con quién se compara | Otros procesadores para FPGA | Microcontroladores de 32 bits |
+| Consumo, dibujando | 1.40 watts | 0.26 watts, cinco veces menos |
+| Reloj | 60 MHz | 27.6 MHz |
+| Trabajo con la misma energía | El de hoy | 2.5 veces el de hoy |
+| Cada instrucción tarda siempre lo mismo | Sí | Sí: es el mismo circuito, en los mismos ciclos |
+
+- **Es una liga con mercado.** No es la de los teléfonos, que usan transistores mucho más chicos, y sigue viva: en septiembre de 2026, un fabricante alemán de chips para coches [contrató obleas de 130 nanómetros hasta 2037](https://biz.heraldcorp.com/article/10867167), y hay [microcontroladores comerciales](https://www.electronicdesign.com/technologies/embedded/digital-ics/processors/microcontrollers/article/21789164/8-bit-mcus-give-first-glimpse-of-ultra-low-power-technology) hechos en un proceso de ese tamaño.
+- **Tiene con qué entrar.** Por cada MHz, MISIRI da 3.69 puntos de CoreMark, y Arm publica [3.42 para su Cortex-M4](https://www.arm.com/-/media/Arm%20Developer%20Community/PDF/Processor%20Datasheets/Arm%20Cortex-M4%20Processor%20Datasheet.pdf). En velocidad total no lo alcanza, porque ese corre a más megahertz. Lo que MISIRI ofrece a cambio es saber de antemano cuánto tarda todo.
+- **No todo mejora.** El reloj baja a menos de la mitad: la FPGA de la placa es de 28 nanómetros, y este primer plano se hizo para que saliera bien, no para que fuera rápido. El consumo de los dos lados es calculado; el del chip se sabrá al medirlo.
+
+## Por qué le importa a México
+
+- **Compramos mucho más de lo que vendemos.** En 2024 el país importó circuitos integrados por 25,778 millones de dólares y exportó 3,388 millones ([DataMéxico](https://www.economia.gob.mx/datamexico/es/profile/product/electronic-integrated-circuits), código 8542).
+- **Diseñar no tiene que esperar a la fábrica.** Una fábrica de chips cuesta miles de millones de dólares. Un diseño pide gente preparada: para estudiar MISIRI, cambiarlo y volver a armarlo bastan una PC común, una placa de desarrollo y herramientas que se consiguen gratis. Y quien diseña decide qué hace el chip.
+- **Ya es una meta pública.** Kutsari, de la Secretaría de Ciencia, Humanidades, Tecnología e Innovación (antes Conacyt), prepara un Centro Nacional de Diseño de Semiconductores con sedes en Puebla, Jalisco y Sonora ([comunicado 52/2025](https://secihti.mx/wp-content/uploads/2025/12/Comunicado52_28122025.pdf)). Los semiconductores son también una línea de su convocatoria 2026 para madurar tecnologías ([términos de referencia](https://secihti.mx/wp-content/uploads/2026/03/TDR_Capitulo_A-20260325T144954.pdf)).
+- **No se empieza de cero.** El Instituto Politécnico Nacional presentó en 2015 su procesador [Lagarto I](https://www.repositoriodigital.ipn.mx/bitstream/123456789/21978/2/COM-244-2015.pdf), y de la familia Lagarto vienen chips del [Centro de Supercomputación de Barcelona](https://www.imb-cnm.csic.es/en/node/597). MISIRI se suma a ese camino.
+- **Sirve para enseñar, y en español.** El [manual](docs/MANUAL_DEL_PROGRAMADOR.pdf), la [hoja de datos](docs/datasheet.pdf) y el [documento de arquitectura](docs/arquitectura/arquitectura.pdf) explican el procesador entero, y una [guía](chip/README.md#cómo-estudiarlo) enseña cómo un texto se vuelve el plano de un chip.
+
+## Qué está demostrado, y cómo lo comprueba alguien más
+
+No hace falta creerle a esta página: cada renglón se puede repetir sin pedir permiso.
+
+| Qué | Cómo se comprueba |
+|---|---|
+| Es un procesador de verdad y cumple el estándar | Entiende RISC-V, un estándar abierto por el que nadie paga licencia, y pasa las 73 pruebas que le aplican de las que publica su organización. GitHub las repite con cada cambio que se propone |
+| Corre en un circuito real, no solo en una simulación | La placa es comercial, una Alinx AX7035B, y el archivo que la vuelve MISIRI está en la [página de versiones](https://github.com/noescine/misiri-core/releases) |
+| Su rendimiento se puede comparar | En CoreMark, una prueba común en la industria, da 3.69 puntos por MHz, medidos en la placa. Tres corridas dieron exactamente los mismos ciclos |
+| Hace cosas que se ven y se oyen | [Juegos, gráficos en 3D a 60 cuadros por segundo y música](#hecho-en-misiri), y un [modelo de lenguaje](#modelo-un-modelo-de-lenguaje-dentro-de-misiri) pequeño que escribe en español. Con `MISIRI.exe` se prueban en una PC con Windows, [sin la placa](#pruébalo) |
+| El plano del chip cumple las reglas de la fábrica | Se hizo con herramientas abiertas y con las reglas que la fábrica publica. El procedimiento completo está en [`chip/`](chip/README.md) |
+
+## Qué falta, y qué se lograría con apoyo
+
+| Paso | Qué hace falta | Qué queda |
+|---|---|---|
+| Fabricarlo | Un lugar en una corrida compartida de IHP, el instituto alemán para cuyo proceso está hecho el plano. Sus [precios de 2026](https://europractice-ic.com/schedules-prices-2026/) para esas corridas son de 2,800 euros por milímetro cuadrado si el diseño es abierto y de 5,840 si no: por los 15 de MISIRI, unos 42 mil u 88 mil euros, antes de impuestos, envío y empaquetado | Un procesador diseñado en México, en silicio |
+| Ponerlo a trabajar | Empaquetarlo y hacerle una tarjeta con sus memorias, relojes y conectores | Una pieza que se enciende en un salón o en un laboratorio |
+| Medirlo | Un laboratorio con equipo de medición | Su velocidad y su consumo reales, que hoy son cálculos |
+| Enseñar con él | Una escuela que lo use en sus clases | Personas que ya vieron por dentro un procesador completo y saben cambiarlo |
+
+**Para apoyarlo, llevarlo a una escuela o preguntar**, abre un [*issue*](https://github.com/noescine/misiri-core/issues): es público y le llega directo al autor.
+
+**Qué no es.** No compite con el procesador de un teléfono: corre a 60 MHz, decenas de veces más lento, y lo suyo es la exactitud. No todo lo de alrededor es propio: el procesador, la GPU, el video, el sonido y la red son diseño de MISIRI, pero en la placa el controlador de la memoria DDR3 es de Xilinx, y en el plano del chip las memorias son de IHP. No está certificado para coches, hospitales ni nada donde una falla lastime a alguien. Y no es un proyecto de gobierno ni tiene apoyo oficial: que aquí se nombre a una institución no quiere decir que lo respalde.
+
+---
 
 ## ¿A qué vienes?
 
+En términos técnicos, MISIRI es un RISC-V de 32 bits en Verilog, RV32IM con Zicsr y Zfinx, en modo máquina: 78 instrucciones de enteros, multiplicación y división, punto flotante de 32 bits, registros de control e interrupciones. El tiempo de un programa se cuenta, no se estima. Corre programas en C compilados con GCC. En la placa, que lleva una FPGA, lo acompañan su propia GPU, video y sonido por HDMI, USB y red; el [chip](#el-chip) es de 130 nanómetros.
+
 | Vienes por | Empieza en | Ahí está |
 |---|---|---|
-| **El panorama**: qué significa para México, sin saber de circuitos | **[`docs/MEXICO.md`](docs/MEXICO.md)** | Qué es, en palabras de todos los días; qué está demostrado y cómo comprobarlo; por qué le importa al país, y qué falta para fabricarlo |
 | **El software**: hacer un juego o un programa, o nada más probarlo | **[`sw/`](sw/README.md)** | Cómo escribir, simular y mandar un programa con `MISIRI.exe`, los ejemplos y qué leer del manual. No pide saber de circuitos, y sin placa también se puede |
 | **El RTL**: entender el circuito, cambiarlo o usarlo en otro diseño | **[`rtl/`](rtl/README.md)** | En qué orden leer el Verilog, el camino de los datos, los puertos, las instrucciones, las pruebas y cómo se sintetiza |
 | **La fabricación del chip**: ver cómo un Verilog se vuelve silicio | **[`chip/`](chip/README.md)** | El diseño para una fábrica, sus cifras, y una guía para estudiarlo paso a paso |
@@ -38,19 +120,13 @@ Todo esto lo dibujan programas de MISIRI: el núcleo decide, la GPU pinta y sale
 
 **`faro`** lo usa todo a la vez: cada `ping` que le llega a la placa por la red es un barco que entra a la bahía con su campana, mientras suena una barcarola, el faro gira a 60 cuadros por segundo, los LEDs dicen hacia dónde apunta, un LED en J9 se enciende cuando te da en la cara y el display cuenta los barcos.
 
-![Un chip abierto en capas que flotan una sobre otra: abajo la placa con sus hilos dorados, encima las compuertas y las memorias, y arriba cinco metales y una cuadrícula naranja; a la izquierda, la lista de las nueve capas](docs/img/maqueta.png)
-
-**`maqueta`** es el [chip de 130 nanómetros](chip/README.md) hecho con este mismo circuito, a escala: sus 23 memorias, sus compuertas donde quedaron y cuánto cable lleva cada metal. Gira sola y va señalando cada parte; con `c` se abre en nueve capas y con `1` a `9` se prende y se apaga cada una. No se ha fabricado.
+**`maqueta`**, la imagen con que empieza esta página, es el [chip de 130 nanómetros](chip/README.md) hecho con este mismo circuito, a escala: sus 23 memorias, sus compuertas donde quedaron y cuánto cable lleva cada metal. Gira sola, señala cada parte y luego recorre las nueve capas: quita las que tapan a la que sigue, se le acerca y abre un recuadro con sus transistores o sus cables, copiados del plano. Con `n` pasa a la siguiente, con el espacio se detiene ahí y con `1` a `9` se prenden y se apagan, para verlas juntas.
 
 ![Una tira de papel perforado pasa por un peine de metal; el diente que suena está levantado. Abajo, 128 neuronas de colores y 48 barras, con la escogida en naranja](docs/img/tonadas.png)
 
 **`tonadas`** es una caja de música que compone mientras toca: una red de neuronas de 64,512 pesos que aprendió de 912 melodías populares de la [Nottingham Music Database](http://abc.sourceforge.net/NMD/). Escoge compás, acordes y notas, piensa 48 versiones de cada frase y toca la que más le convence. Cada hoyo de la tira suena por el monitor cuando llega al peine.
 
-Para ver cómo se pinta una de las pinturas, trazo por trazo, en tu monitor:
-
-```
-MISIRI.exe --cargar USB sw\hex\pintar.hex < sw\dibujos\taller.txt
-```
+Para ver cómo se pinta una de las tres pinturas, trazo por trazo, escógela en *Ejemplos › Pinturas* de `MISIRI.exe`, compílala y simúlala o mándala a la placa.
 
 ### Juegos
 
@@ -86,7 +162,7 @@ Los otros cuatro son `mario5` (*Super MISIRI Bros*, ocho mundos), `pacman`, `tet
 
 **Qué no puede.** No entiende lo que escribe, no contesta preguntas y no sabe nada del mundo: aprendió qué letra suele ir después leyendo 440 mil letras de los documentos y el código de MISIRI, así que solo suena a ellos. Sus frases llevan palabras buenas que muchas veces no dicen nada. Conoce 30 signos: de la `a` a la `z`, sin acentos ni `ñ`, el espacio, el punto, la coma y el cambio de renglón.
 
-Está en *Ejemplos › Cálculo*. `tonadas`, la caja de música de arriba, es su pariente: la misma clase de red, que en lugar de letras escoge notas.
+Está en *Ejemplos › Redes de neuronas*. Ahí mismo está `tonadas`, la caja de música de arriba, que es su pariente: la misma clase de red, que en lugar de letras escoge notas.
 
 ---
 
@@ -199,6 +275,8 @@ Un salto tarda lo mismo si se toma o no, y una división, lo mismo con cualquier
 - Uso no comercial.  
 - No se permiten obras derivadas sin autorización explícita.  
 - Atribución obligatoria al autor.
+
+Se puede leer, estudiar y compartir sin fines de lucro y con crédito. Para venderlo o publicar una versión cambiada hace falta permiso del autor, y se pide en un [*issue*](https://github.com/noescine/misiri-core/issues).
 
 © 2025 David Alexander Ramírez Díaz  
 Todos los derechos reservados.

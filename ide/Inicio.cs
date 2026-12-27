@@ -333,6 +333,7 @@ while (1) ;
         {
             string hex = Path.Combine(repo, @"sw\hex", Path.GetFileNameWithoutExtension(f) + ".hex");
             Compilacion c = Compilador.Compilar(f);
+            if (Compilador.Que(File.ReadAllText(f)) == "") { malos++; Console.WriteLine("FALLA {0}: su primer comentario no dice qué es", Path.GetFileName(f)); }
             if (c.Bien && File.Exists(hex) && c.Palabras.SequenceEqual(Compilador.LeerHex(hex))) continue;
             malos++;
             Console.WriteLine("FALLA {0}: {1}", Path.GetFileName(f), c.Bien ? "no da el .hex del repo" : c.Mensajes);

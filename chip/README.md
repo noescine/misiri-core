@@ -33,7 +33,7 @@ Va de lo que se ve a lo que se calcula. Los cuatro primeros pasos se hacen leyen
 
 ![El chip en seis vistas, una por capa de metal: las tres primeras llenas de cables finos; las otras, con los viajes largos y la cuadrícula de la corriente](../docs/img/chip_capas.png)
 
-Abre el ejemplo `maqueta` en `MISIRI.exe` (*Ejemplos › 3D*), compílalo con F7 y simúlalo con F5: es este mismo chip, a escala, y gira solo. Con `c` se abre en nueve capas y con `1` a `9` se prende y se apaga cada una. Busca tres cosas:
+Abre el ejemplo `maqueta` en `MISIRI.exe` (*Ejemplos › 3D*), compílalo con F7 y simúlalo con F5: es este mismo chip, a escala, y gira solo. Señala cada parte y después recorre las nueve capas: quita las que tapan a la que sigue, se le acerca y abre un recuadro con un pedazo del plano, donde se ven los transistores, los bits de una memoria o los cables. Con `c` empieza por las capas, con `n` pasa a la siguiente, con el espacio se detiene ahí y con `1` a `9` se prenden y se apagan, para verlas juntas. Las nueve están también en la [portada](../README.md#el-chip-ya-tiene-plano-recórrelo-capa-por-capa). Busca tres cosas:
 
 - **Las memorias ocupan casi todo.** Son 6.14 mm² contra 1.24 de compuertas. En un chip, guardar cuesta más lugar que calcular.
 - **Las compuertas se juntan solas** en la franja de en medio, cada una cerca de con quien habla. Las memorias y las patas se pusieron a mano.

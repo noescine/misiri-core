@@ -4,17 +4,53 @@
 
 ![An axolotl asleep on a chip labelled MISIRI, at the bottom of a canal with flowers, bubbles and the moon reflected on the water](docs/img/ajolote.png)
 
-**A processor designed in Mexico, already running on a board and with its layout ready for a foundry to review.** It is a 32-bit RISC-V core in Verilog in which **every instruction always takes the same time, whatever the data**: you count how long a program takes; you never estimate it.
+**Mexico can design processors, and here is one you can switch on, measure and inspect.** It is a 32-bit RISC-V core in Verilog in which **every instruction always takes the same time, whatever the data**: you count how long a program takes; you never estimate it. It runs today on a development board, and its layout for a foundry is complete. **The chip has not been fabricated yet.**
 
-It runs 78 instructions: integers, multiply and divide, 32-bit floating point, control registers and interrupts (RV32IM with Zicsr and Zfinx, machine mode only). It runs C programs built with GCC, and it is tested on an Alinx AX7035B board (Artix-7 35T) together with its own GPU, HDMI video and sound, USB, Ethernet and a GPIO header. It also has **[a complete 130 nm chip design](#the-chip)**, not fabricated yet, and it runs [`modelo`](#modelo-a-language-model-inside-misiri), a language model that fits in its 32 KiB of program memory.
+It runs 78 instructions: integers, multiply and divide, 32-bit floating point, control registers and interrupts (RV32IM with Zicsr and Zfinx, machine mode only). It runs C programs built with GCC, and it is tested on an Alinx AX7035B board (Artix-7 35T) together with its own GPU, HDMI video and sound, USB, Ethernet and a GPIO header. It also runs [`modelo`](#modelo-a-language-model-inside-misiri), a language model that fits in its 32 KiB of program memory.
+
+![A chip opened into floating layers: the board with its gold wires at the bottom, then gates and memories, and five metals and an orange grid on top; the nine layers are listed on the left](docs/img/maqueta.png)
+
+*The MISIRI chip opened into its layers, drawn by MISIRI itself.*
 
 This page is a summary. The full documentation is in Spanish; code, register names and tables read the same in any language.
+
+## The layout, layer by layer
+
+On the left of each picture, the whole layer; on the right, a tiny piece of it, exactly as it is in the layout.
+
+| | | |
+|---|---|---|
+| ![The gates of the chip, grouped by colour, and an inset with transistors in red and green](docs/img/capa1.png) | ![The 23 memories of the chip and an inset with their bit cells](docs/img/capa2.png) | ![The rails of the first metal, in blue, and an inset with the drawing of the gates](docs/img/capa3.png) |
+| **1 · Gates.** 90,675, each in the colour of its part. In the inset, 8 thousandths of a millimetre: wherever red crosses green there is a transistor | **2 · Memories.** 23, with the 160 KiB of program and data, and the queues. In the inset, the bits: six transistors each | **3 · Metal 1.** 0.85 metres of rails that feed every row, and the inner drawing of each gate |
+| ![The wires of the second metal, in pink, and an inset where they can be told apart](docs/img/capa4.png) | ![The wires of the third metal, in green, and an inset where they can be told apart](docs/img/capa5.png) | ![The wires of the fourth metal, in yellow, and an inset with a few of them](docs/img/capa6.png) |
+| **4 · Metal 2.** 1.80 metres of wire, top to bottom. Each is 0.2 thousandths of a millimetre wide; a hair is about 70 | **5 · Metal 3.** 2.47 metres, side to side: the busiest one. A dot is where a signal changes floor | **6 · Metal 4.** 0.67 metres, for the long trips |
+| ![The fifth metal, in purple, over the memories, and an inset with its wires](docs/img/capa7.png) | ![An orange grid over the chip, and an inset with its bars](docs/img/capa8.png) | ![The pads around the chip with their gold wires, and an inset with one pad](docs/img/capa9.png) |
+| **7 · Metal 5.** 0.71 metres, and the supply of the memories | **8 · Power.** The two thickest metals, in a grid that feeds the whole chip | **9 · Pads and bond wires.** 152: 123 carry a signal and 29 feed the chip. The gold wire is bonded to the light square |
+
+| It is | Why we can say so |
+|---|---|
+| **Manufacturable** | It uses the cells, memories and rules of a real 130 nm process, IHP's SG13G2, and passes its checks with 0 errors: design rules (DRC), layout against netlist (LVS), antennas and metal density |
+| **Open to inspection** | The `maqueta` example makes this same tour in 3D, on a PC with [`MISIRI.exe`](https://github.com/noescine/misiri-core/releases) or on the board. [`chip/`](chip/README.md) explains every step, and GitHub can redo the layout from scratch |
+| **Viable** | The same circuit already works on the board. The gates of the layout run twelve programs, in simulation, in the same cycles; they are calculated to reach 27.6 MHz and use 89 to 261 mW |
+
+Until it is fabricated, speed and power are calculations, and the foundry's own review has the last word.
+
+## From the board to 130 nm: a different league
+
+On the board MISIRI borrows someone else's reprogrammable chip, and competes with other FPGA designs. As its own 130 nm chip it would be a part you can solder on any board, and it would compete with 32-bit **microcontrollers**. By the layout's figures it draws 0.26 W instead of 1.40 W, runs at 27.6 MHz instead of 60, and does 2.5 times the work with the same energy, in exactly the same cycles. Both power figures are calculated.
+
+It is not the league of phone processors, and it is a live one: in September 2026 a German maker of car chips [contracted 130 nm wafers until 2037](https://biz.heraldcorp.com/article/10867167). Per MHz, MISIRI scores 3.69 in CoreMark, and Arm publishes [3.42 for its Cortex-M4](https://www.arm.com/-/media/Arm%20Developer%20Community/PDF/Processor%20Datasheets/Arm%20Cortex-M4%20Processor%20Datasheet.pdf), which runs at a higher clock. What MISIRI offers in return is knowing beforehand how long everything takes.
+
+## Why it matters
+
+In 2024 Mexico imported 25,778 million dollars of integrated circuits and exported 3,388 million ([DataMéxico](https://www.economia.gob.mx/datamexico/es/profile/product/electronic-integrated-circuits), code 8542). A chip factory costs billions; a design takes trained people, a PC, a development board and tools that can be had for free. MISIRI is documented in Spanish from the first instruction to the last layer of metal, so that it can be taught, and it follows the path opened by [Lagarto I](https://www.repositoriodigital.ipn.mx/bitstream/123456789/21978/2/COM-244-2015.pdf), presented by the Instituto Politécnico Nacional in 2015.
+
+What is missing is to fabricate it: at the [2026 prices](https://europractice-ic.com/schedules-prices-2026/) of IHP's shared runs, its 15 mm² come to about 42 thousand euros as an open design or 88 thousand otherwise, before taxes, shipping and packaging; then a board for it, and a laboratory to measure it. To support it, take it to a school or ask, open an [*issue*](https://github.com/noescine/misiri-core/issues). It has no government or institutional backing, and it is not certified for anything where a failure could hurt someone.
 
 ## What brings you here?
 
 | You come for | Start at | What is there |
 |---|---|---|
-| **The big picture**: what it means for Mexico, with no knowledge of circuits | **[`docs/MEXICO.md`](docs/MEXICO.md)** | What it is in everyday words, what is proven and how to check it, why it matters to the country, and what is missing to fabricate it |
 | **The software**: make a game or a program, or just try it | **[`sw/`](sw/README.md)** | How to write, simulate and send a program with `MISIRI.exe`, the examples, and what to read in the manual. No board needed |
 | **The RTL**: understand the circuit, change it or use it in your own design | **[`rtl/`](rtl/README.md)** | The order to read the Verilog in, the data path, the ports, the instructions, the tests and how to synthesize it |
 | **The chip**: see how Verilog becomes silicon | **[`chip/`](chip/README.md)** | The design for a foundry, its figures, and a step-by-step guide to study it |
@@ -116,7 +152,7 @@ The same circuit as the board, laid out for a 130 nm chip with open tools and IH
 | Needs outside | Two SDRAMs for the images, a flash with the program, two oscillators and a DVI transmitter |
 | Checked | The layout meets the foundry's rules (DRC) and is the same circuit as the netlist (LVS), and its gates run twelve programs in the same cycles as the RTL |
 
-The `maqueta` example is this chip in 3D: press `c` to pull its nine layers apart and `1` to `9` to switch each one on or off. How it was made, how to study it and what is missing to fabricate it is in [`chip/`](chip/README.md).
+The `maqueta` example is this chip in 3D: it visits its nine layers one at a time, with an inset that magnifies each; `n` goes to the next, the space bar holds it there and `1` to `9` switch layers on or off to see them together. How it was made, how to study it and what is missing to fabricate it is in [`chip/`](chip/README.md).
 
 ---
 
