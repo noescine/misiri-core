@@ -189,16 +189,17 @@ module ax7035b_top #(
     // ---- En el bus externo, lo de la placa. Como dmem con su dirección, en la bajada del reloj se guarda a quién le
     // toca y cuál de sus registros: la segunda mitad del ciclo es toda para escoger el dato
     wire [27:2] x_addr;
-    wire [31:0] x_wdata, r_leido;
+    wire [31:0] x_wdata, r_leido, p_leido;
     wire [3:0]  x_we;
     wire        x_req, rst_programa_n;       // 0 mientras no corre ningún programa
-    reg         en_leds, en_display, en_red;
+    reg         en_leds, en_display, en_red, en_producto;
     reg  [3:2]  cual;
     always @(negedge clk) begin
         cual       <= x_addr[3:2];
         en_leds    <= x_req & (x_addr == 26'd4);
         en_display <= x_req & (x_addr == 26'd5);
         en_red     <= x_req & (x_addr[27:4] == 24'd8);             // 0x2000_0080 a 0x2000_008C
+        en_producto <= x_req & (x_addr[27:4] == 24'd9);        // 0x2000_0090 a 0x2000_009C
     end
 
     reg  [3:0]  leds;
@@ -243,6 +244,16 @@ module ax7035b_top #(
         .phy_rst_n  (red_rst_n)
     );
 
+    producto u_producto (
+        .clk    (clk),
+        .rst_n  (rst_programa_n),
+        .pedir  (en_producto),
+        .indice (cual),
+        .bytes  (x_we),
+        .dato   (x_wdata),
+        .leido  (p_leido)
+    );
+
     // ---- Lo demás. Un pin que no es de salida se queda suelto; las líneas del I2C solo se bajan
     wire [7:0]  usb_sale;
     wire        usb_maneja;
@@ -269,7 +280,7 @@ module ax7035b_top #(
         .pines (gpio), .salen (salen), .son_salida (son_salida),
         .scl (i2c_scl), .sda (i2c_sda), .baja_scl (baja_scl), .baja_sda (baja_sda),
         .x_addr (x_addr), .x_wdata (x_wdata), .x_we (x_we), .x_req (x_req),
-        .x_otros (({32{en_leds}} & {28'd0, leds}) | ({32{en_display}} & {2'd0, display}) | ({32{en_red}} & r_leido)),
+        .x_otros (({32{en_leds}} & {28'd0, leds}) | ({32{en_display}} & {2'd0, display}) | ({32{en_red}} & r_leido) | p_leido),
         .ui_clk (ui_clk), .ui_rst_n (~ui_clk_sync_rst), .calibrada (calibrada),
         .app_addr (app_addr), .app_cmd (app_cmd), .app_en (app_en), .app_rdy (app_rdy),
         .app_wdf_data (app_wdf_data), .app_wdf_mask (app_wdf_mask), .app_wdf_wren (app_wdf_wren),
