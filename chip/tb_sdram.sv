@@ -41,7 +41,8 @@ module tb_sdram;
         end
     end
 
-    // Una orden: la pone tras la subida y espera a que entre
+    // Una orden: la pone tras la subida y espera a que entre. pide se queda en 1: la que sigue entra enseguida, o quien hace
+    // una pausa lo baja. Bajarlo aquí y subirlo en el mismo instante, Verilator 5.054 no lo entiende
     task automatic orden(input bit leer, input [25:3] dir, input [127:0] dato, input [15:0] tapa);
         logic [127:0] v = mem.exists(dir) ? mem[dir] : '0;
         pide <= 1; pide_leer <= leer; pide_dir <= dir; pide_dato <= dato; pide_tapa <= tapa;
@@ -52,9 +53,8 @@ module tb_sdram;
             for (int b = 0; b < 16; b++) if (!tapa[b]) v[8 * b +: 8] = dato[8 * b +: 8];
             mem[dir] = v;
         end
-        pide <= 0;
     endtask
-    task automatic vaciar; while (esperado.size() > 0) @(posedge clk); repeat (30) @(posedge clk); endtask
+    task automatic vaciar; pide <= 0; @(posedge clk); while (esperado.size() > 0) @(posedge clk); repeat (30) @(posedge clk); endtask
 
     // Mide n órdenes de un caso, en ciclos por orden
     function automatic [25:3] punto(input int imagen, input int renglon, input int col); return {imagen[4:0], renglon[10:0], col[6:0]}; endfunction
@@ -97,7 +97,7 @@ module tb_sdram;
                 4, 5: ;                                      // Otra vez ahí mismo
                 default: col[i] = (col[i] + 1) % 128;
             endcase
-            if ($urandom % 40 == 0) repeat ($urandom % 60) @(posedge clk);
+            if ($urandom % 40 == 0) begin pide <= 0; repeat (1 + $urandom % 60) @(posedge clk); end
         end
         vaciar();
         $display("tb_sdram: %0d lecturas, %0d refrescos", lecturas, m0.refrescos);
