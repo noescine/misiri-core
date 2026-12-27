@@ -46,8 +46,11 @@ module banco #(parameter int CASO = 0);
         repeat (200) @(posedge clk);
         force dut.reloj_listo = 1'b1;
     end
-    int antes = 0;                                 // Ciclos en que algo corrió sin el reloj estable
-    always @(posedge clk) if (!dut.encendido && (cs_n !== 1 || dut.u_soc.rst_n)) antes++;
+    int antes = 0, van = 0;                        // Ciclos en que algo corrió sin el reloj estable: desde el tercero,
+    always @(posedge clk) begin                    // porque los dos primeros ponen los registros en su lugar
+        if (van < 2) van++;
+        else if (!dut.encendido && (cs_n !== 1 || dut.u_completo.u_soc.rst_n)) antes++;
+    end
     pullup (miso);                                // Como en el XDC: sin flash se lee 0xFF
     w25q chip (.sck(sck), .cs_n(cs_n), .mosi(mosi), .miso(miso));
 
@@ -79,8 +82,8 @@ module banco #(parameter int CASO = 0);
 
     // Regla del operador: la flash queda sin seleccionar antes de soltar el núcleo
     int malos = 0;
-    always @(posedge clk) if (dut.u_soc.rst_n && !dut.listo) malos++;
-    always @(posedge dut.listo) if (cs_n !== 1) malos++;
+    always @(posedge clk) if (dut.u_completo.u_soc.rst_n && !dut.u_completo.listo) malos++;
+    always @(posedge dut.u_completo.listo) if (cs_n !== 1) malos++;
     always @(posedge clk) if (qspi_cs_n !== 1) malos++;
 endmodule
 

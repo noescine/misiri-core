@@ -25,7 +25,7 @@ module tb_gpu;
         end
     endtask
 
-    reg clk = 0, sys_clk = 0, clk_pixel = 0, rst_n = 0, rst_pixel_n = 0, sys_rst = 0;
+    reg clk = 0, sys_clk = 0, clk_pixel = 0, encendido = 0, rst_n = 0, rst_pixel_n = 0, sys_rst = 0;
     always #8.333 clk = ~clk;
     always #2.5   sys_clk = ~sys_clk;
     always #6.734 clk_pixel = ~clk_pixel;
@@ -82,7 +82,7 @@ module tb_gpu;
     wire [15:0]  g_wdf_mask;
     wire [23:0]  color;
     grafico u_grafico (
-        .clk(clk), .rst_n(rst_n), .escribir(escribir), .palabra(palabra), .dato(dato), .bytes(bytes),
+        .clk(clk), .encendido(encendido), .rst_n(rst_n), .escribir(escribir), .palabra(palabra), .dato(dato), .bytes(bytes),
         .lleno(lleno), .poner_escala(poner_escala), .poner_pagina(poner_pagina), .poner_color(poner_color),
         .indice(indice), .escala(escala), .mostrada(mostrada), .lista(lista),
         .ui_clk(ui_clk), .ui_rst_n(~ui_clk_sync_rst), .calibrada(calibrada), .app_addr(g_addr),
@@ -97,7 +97,7 @@ module tb_gpu;
     wire        llena, ocupada, irq;
     wire [6:0]  libres;
     gpu u (
-        .clk(clk), .rst_n(rst_n), .escribir(g_escribir), .cual(cual), .dato(dato), .llena(llena),
+        .clk(clk), .encendido(encendido), .rst_n(rst_n), .escribir(g_escribir), .cual(cual), .dato(dato), .llena(llena),
         .ocupada(ocupada), .libres(libres), .irq(irq), .ack(ack),
         .ui_clk(ui_clk), .ui_rst_n(~ui_clk_sync_rst), .g_addr(g_addr), .g_cmd(g_cmd), .g_en(g_en),
         .g_rdy(g_rdy), .g_wdf_data(g_wdf_data), .g_wdf_mask(g_wdf_mask), .g_wdf_wren(g_wdf_wren),
@@ -205,16 +205,18 @@ module tb_gpu;
         end
     endtask
 
-    // ---- HDMI1, siempre: color es el del punto de hace dos ciclos, de la imagen 2 con RGB 3-3-2
+    // ---- HDMI1, siempre: color es el del punto de hace dos ciclos, de la imagen 2 con una paleta RGB 3-3-2
+    function automatic bit [23:0] rgb(byte unsigned c);
+        return {8'((c >> 5) * 255 / 7), 8'(((c >> 2) & 7) * 255 / 7), 8'((c & 3) * 85)};
+    endfunction
     int vistos = 0;
     bit [11:0] x1, x2;
     bit [10:0] y1, y2;
     bit        video = 0;
     always @(posedge clk_pixel) begin
         if (video && x2 < 1920 && y2 < 1080) begin
-            automatic byte unsigned c = hay(2 * M + 2048 * y2 + x2);
-            automatic bit [23:0] rgb = {8'((c >> 5) * 255 / 7), 8'(((c >> 2) & 7) * 255 / 7), 8'((c & 3) * 85)};
-            if (color !== rgb) revisar(0, $sformatf("HDMI1 (%0d, %0d): %h en vez de %h", x2, y2, color, rgb));
+            automatic bit [23:0] c = rgb(hay(2 * M + 2048 * y2 + x2));
+            if (color !== c) revisar(0, $sformatf("HDMI1 (%0d, %0d): %h en vez de %h", x2, y2, color, c));
             vistos++;
         end
         x2 = x1; y2 = y1; x1 = x; y1 = y;
@@ -240,8 +242,11 @@ module tb_gpu;
     initial begin
         automatic int copias = 0;
         repeat (4) @(negedge clk);
-        rst_n = 1; rst_pixel_n = 1; sys_rst = 1;
+        encendido = 1; rst_n = 1; rst_pixel_n = 1; sys_rst = 1;
         revisar(!ocupada && libres == 64 && !irq, "al empezar no está libre");
+        poner_color = 1;
+        for (int c = 0; c < 256; c++) begin indice = c; dato = rgb(c); @(negedge clk); end
+        poner_color = 0;
         // Antes de calibrar también se le puede mandar: espera
         llenar(3 * M + 5, 40, 3, 8'h77);
         @(negedge clk);
