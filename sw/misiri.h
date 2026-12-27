@@ -154,6 +154,22 @@ u32  red_abrir(void);                                 // Prende el chip y espera
 u32  red_recibir(void *trama);                        // Si llegó una, la copia y da sus bytes; si no, 0. trama: 1516 bytes, desde un número par
 void red_enviar(const void *trama, u32 n);            // n de 14 a 1514, desde un número par. Si no llega a 60, la completa
 
+// ---- Productos, en la placa: un renglón de pesos de 2 bits (0 a 3, que valen -3, -1, 1 y 3) por un vector de 8 bits con signo, 16 de una vez
+#define PRODUCTO_VECTOR (*(volatile u32 *)0x20000090) // Escribir mete los cuatro valores que siguen
+#define PRODUCTO_PESOS  (*(volatile u32 *)0x20000094) // Escribir multiplica los 16 pesos que siguen y los suma
+#define PRODUCTO_SUMA   (*(volatile u32 *)0x20000098) // La del último renglón, un ciclo después de su último peso
+#define PRODUCTO_LARGO  (*(volatile u32 *)0x2000009C) // De cuántos grupos de 16 es el vector, de 1 a 16. Escribirlo empieza uno nuevo
+static inline void producto_vector(const s8 *v, u32 grupos) {   // v, alineado a 4
+    PRODUCTO_LARGO = grupos;
+    for (u32 i = 0; i < 4 * grupos; i++) PRODUCTO_VECTOR = ((const u32 *)v)[i];
+}
+static inline s32 producto(const u32 *pesos, u32 grupos) {      // 2 ciclos por cada 16 pesos
+    #pragma GCC unroll 16
+    for (u32 i = 0; i < grupos; i++) PRODUCTO_PESOS = pesos[i];
+    asm volatile("nop");
+    return (s32)PRODUCTO_SUMA;
+}
+
 // ---- Internet, con el cable en el módem. Una dirección son sus cuatro bytes en orden: 192.168.1.50 es 0x3201A8C0
 typedef struct { u32 direccion, mascara, puerta, nombres; } red_datos;
 extern red_datos red_placa;                           // La de la placa, 0 si no tiene; la del módem es puerta

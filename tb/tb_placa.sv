@@ -264,6 +264,13 @@ module tb_placa;
                                  '{32'h20000040, 32'h89ABCDEF, 32'h89ABCDEF},     // GPIO_SALIDA
                                  '{32'h20000071, 32'h00000000, 32'h00000100},     // SONIDO: caben 256
                                  '{32'h2000007C, 32'h00000005, 32'h00000005},     // I2C_MODO
+                                 '{32'h2000009C, 32'h00000001, 32'h00000000},     // PRODUCTO_LARGO: 16 valores
+                                 '{32'h20000090, 32'h01010101, 32'h00000000},     // PRODUCTO_VECTOR: cuatro 1, cuatro veces
+                                 '{32'h20000090, 32'h01010101, 32'h00000000},
+                                 '{32'h20000090, 32'h01010101, 32'h00000000},
+                                 '{32'h20000090, 32'h01010101, 32'h00000000},
+                                 '{32'h20000094, 32'hFFFFFFFE, 32'h00000000},     // PRODUCTO_PESOS: un 1 y quince 3
+                                 '{32'h20000099, 32'h00000000, 32'h0000002E},     // PRODUCTO_SUMA
                                  '{32'h20000201, 32'h00000000, 32'h00000000},     // Aquí no hay nada
                                  '{32'h20001001, 32'h00000000, 32'h00004000}};    // GPU_ESTADO: caben 64 y está libre
     bit [31:0] programa[];
