@@ -4,14 +4,14 @@
 //
 // W A S D o flechas: andar y girar     Q Z: de lado          I K: mirar arriba y abajo    Espacio o F: disparar
 // E: abrir puertas y mover palancas    C: golpear            M: mapa                      G: 640x360 (60 cuadros por segundo) o 1280x720 (menos)
-// P: el piloto juega solo (así empieza; cualquier tecla de andar te da el control)        N: otro nivel     R: repetirlo
+// P: el piloto juega solo (así empieza; cualquier tecla de andar te da el control)        N: otro nivel     R: repetirlo     X: música
 //
 // Cómo funciona: el mundo son cuartos de hasta 8 lados, con las esquinas donde sea y el piso y el techo a cualquier altura. Desde el
 // cuarto donde estás se sigue por cada hueco hasta el cuarto de al lado, y de cada columna de la pantalla se sabe qué renglones le
 // tocan. Las paredes van por columnas y los pisos por renglones, que están a una sola distancia: por eso las
 // texturas no se doblan. Texturas, máquinas y objetos se dibujan al arrancar, con recetas y con esferas; no hay ninguna imagen guardada.
 // Todo cabe en 32 KiB: el programa va hecho para ocupar poco, y lo que pinta (RAPIDO), para ir rápido
-#pragma GCC optimize("Os", "no-tree-ch", "no-move-loop-invariants", "no-caller-saves", "no-jump-tables", "no-tree-scev-cprop", "no-tree-loop-im")
+#pragma GCC optimize("Os", "no-tree-loop-im", "no-caller-saves", "no-tree-scev-cprop", "inline-stringops", "no-tree-coalesce-vars", "no-gcse-lm", "no-tree-bit-ccp")
 #include "misiri.h"
 // Un número con decimales en una sola instrucción, con cuatro cifras buenas: el compilador gastaría tres
 #define F(x) ({ float f_; asm ("lui %0, %1" : "=r" (f_) : "i" (((union { float f; u32 u; }){ x }).u >> 12)); f_; })
@@ -217,7 +217,7 @@ static void punto(s32 x, s32 y, float d, u32 color, float luz) {   // luz, de -1
 #define EN_X(x) (F(32.0) - (float)corrido + (x))
 #define EN_Y(y) (F(62.0) - (y))
 
-RAPIDO static void bola(float x, float y, float z, float r, u32 color) {
+static void bola(float x, float y, float z, float r, u32 color) {
     float a = EN_X(por(gx, x, y, z)), b = EN_Y(por(gy, x, y, z)), d = por(gz, x, y, z), i = F(1.0) / r;
     for (s32 v = (s32)(b - r); v <= (s32)(b + r); v++) for (s32 u = (s32)(a - r); u <= (s32)(a + r); u++) {
         float p = ((float)u + F(0.5) - a) * i, q = (b - (float)v - F(0.5)) * i, w = F(1.0) - p * p - q * q;
@@ -717,7 +717,7 @@ static inline __attribute__((always_inline)) u32 nivel(s32 base, float z, u32 tr
 }
 // Los registros de la GPU desde una sola base: así cada escritura es una instrucción
 static inline __attribute__((always_inline)) volatile u32 *gpu(void) { volatile u32 *g = (volatile u32 *)0x20001000; asm ("" : "+r" (g)); return g; }
-enum { DESTINO = 1, TAMANO = 3, U = 8, V, DU, DV, DL, TRAMO, L, DLY, XI, DXI, XD, DXD, DUY, DVY, TRIANGULO = 26 };
+enum { DESTINO = 1, TAMANO = 3, U = 8, V, DU, DV, DL, TRAMO, L, DLY, XI, DXI, XD, DXD, DUY, DVY, ORDEN = 26 };
 
 static dibujo *anotar(u32 tex, const s16 *a, const s16 *b, s32 x1, s32 x2, float ref, u32 luz) {
     dibujo *d = &dib[ndib];
@@ -1004,7 +1004,9 @@ static s32 ve(const cosa *a, const cosa *b) { float z = MEDIO(a); return rayo(a,
 
 // ---- Golpes
 static void lastimar(cosa *c, s32 n);
+// Lo que se oye. Voces: 0, el bajo; 1, la melodía; de la 4 a la 7, los efectos
 static void estallar(cosa *c) {
+    sonar(5, ONDA_RUIDO, 68, 250, 900, -26);
     c->tipo = ESTALLIDO; c->reloj = 0; c->z += F(0.1); c->estado = 0;
     for (cosa *o = cosas; o < &cosas[COSAS]; o++) if (o->tipo && o->tipo <= TANQUE) {
         float dx = o->x - c->x, dy = o->y - c->y, d = dx * dx + dy * dy;
@@ -1018,12 +1020,14 @@ static void lastimar(cosa *c, s32 n) {
         blindaje -= a; n -= a; golpe += n * 4 + 30; pintar = 2;
     }
     c->vida -= n;
+    sonar(7, c == yo ? ONDA_CUADRADA : ONDA_SIERRA, 62 - c->tipo * 3, 100, c->vida > 0 ? 160 : 600, -12);
     if (c->tipo == TANQUE) { if (c->vida <= 0) estallar(c); return; }
     if (c->vida <= 0) { c->vida = 0; c->estado = MUERE; c->reloj = 0; if (c != yo) { muertos++; pintar = 2; } }
     else if (c != yo && (c->estado == DUERME || (azar() & 255) < 170 - TIPO[c->tipo].vida / 2u)) { c->estado = DUELE; c->reloj = 14; }
 }
 static void bala(const cosa *de, float ang, s32 n, float alcance) {
     float dx = coseno(ang), dy = seno(ang), lejos = alcance;
+    sonar(4, ONDA_RUIDO, 74 + n, 200, 260, -30);
     cosa *b = 0;
     for (cosa *o = cosas; o < &cosas[COSAS]; o++) if (o != de && o->tipo && o->tipo <= TANQUE && o->vida > 0) {
         float x = o->x - de->x, y = o->y - de->y, l = x * dx + y * dy, w = x * dy - y * dx, r = TIPO[o->tipo].radio * F(0.018);
@@ -1040,6 +1044,7 @@ static void bala(const cosa *de, float ang, s32 n, float alcance) {
 static void lanzar(const cosa *c, u32 tipo) {
     float dx = yo->x - c->x, dy = yo->y - c->y, d = raiz(dx * dx + dy * dy) + F(0.01), v = F(0.11) / d;
     cosa *b = nueva(tipo, c->x + dx / d * F(0.35), c->y + dy / d * F(0.35), MEDIO(c) - F(0.2), c->sec);
+    sonar(6, ONDA_SENO, 76, 90, 400, -20);
     b->vx = dx * v; b->vy = dy * v; b->vz = (yo->z + F(0.3) - b->z) * v;
 }
 
@@ -1056,6 +1061,7 @@ static const char *const FALTA[3] = { "Falta el fusible rojo", "Falta el fusible
 static void abrir_puerta(u32 s) {
     u32 k = sec[s].e->borde - T_ROJA;
     if (k < 3 && !(fusibles >> k & 1)) { decir(FALTA[k]); return; }
+    if (!sec[s].estado) sonar(6, ONDA_SIERRA, 36, 60, 800, 9);
     if (sec[s].estado != 2) sec[s].estado = 1;
 }
 static void mecanismos(void) {
@@ -1138,7 +1144,7 @@ RAPIDO static void tira(volatile u32 *g, s32 x, s32 x2, s32 y, s32 y2, s32 u, s3
     g[V] = v; g[DV] = 0; g[DUY] = 0; g[DVY] = dv;
     if (x2 - x >= 5) {
         g[U] = u; g[DU] = du; g[L] = luz << 14; g[XI] = 0; g[XD] = (x2 - x) << 16;
-        g[DESTINO] = GPU_LUGAR(pag, x, y); g[TAMANO] = (y2 - y) << 16; g[TRIANGULO] = op;
+        g[DESTINO] = GPU_LUGAR(pag, x, y); g[TAMANO] = (y2 - y) << 16; g[ORDEN] = op;
     } else {
         luz = luz < 0 ? 0 : luz > 31 ? 31 : luz;
         g[DU] = 0; g[DV] = dv; g[TAMANO] = y2 - y;
@@ -1264,7 +1270,7 @@ static void recoger(cosa *c) {
     else if (k == 1) { if (municion >= 99) return; municion = municion > 91 ? 99 : municion + 8; }
     else if (k == 2) { if (blindaje >= 100) return; blindaje = 100; }
     else fusibles |= 1u << (k - 3);
-    decir(k < 3 ? DICE[k] : FALTA[k - 3] + 6); c->tipo = VACIA; premio = 90; pintar = 2;
+    decir(k < 3 ? DICE[k] : FALTA[k - 3] + 6); c->tipo = VACIA; premio = 90; pintar = 2; musica(6, "o6c+f+.", ONDA_CUADRADA, 50, 70);
 }
 static void jugar(void) {
     float c = coseno(yo->ang), s = seno(yo->ang);
@@ -1481,6 +1487,11 @@ static void resolucion(u32 fina) {
     for (u32 d = 0; d < 1024; d++) cerca[d] = foco / ((float)d + F(0.5));
 }
 
+static u32 sin_musica;
+static void tonada(void) {
+    musica(0, sin_musica ? 0 : "o2d3dd2f2" "d3da-2g2" "d3dd2f2" "<b-3b->c2c+2", ONDA_TRIANGULO, 120, 170);
+    musica(1, sin_musica ? 0 : "a6g+2" "f4e4" "d8" "r8" "b-6a2" "f4a-4" "g8" "r4c+4", ONDA_SENO, 60, 170);
+}
 static void leer_teclas(void) {
     static const char LETRAS[] = "wsadqzikf e  c";         // En el orden de las teclas
     static u8 escape;
@@ -1494,6 +1505,7 @@ static void leer_teclas(void) {
         if (c == 'p') { automatico ^= 1; decir(automatico ? "Piloto automatico" : "Tu juegas"); continue; }
         if (c == 'g') { pide = 3; continue; }
         if (c == 'm') { mapa ^= 1; continue; }
+        if (c == 'x') { sin_musica ^= 1; tonada(); continue; }
         if (c == 'n') { pide = 1; continue; }
         if (c == 'r') { pide = 2; continue; }
         if (c == 'o') c = 'e';
@@ -1534,7 +1546,7 @@ int main(void) {
     preparar();
     letrero(9, "");
     letrero(21, "     SALUD         REMACHES                        BLINDAJE        MAQUINAS");
-    empezar(1);
+    empezar(1); tonada();
     u32 antes = leer_csr(mcycle), color = 0;
     for (pag = 0;; pag ^= 1) {
         u32 ahora = leer_csr(mcycle), n = (ahora - antes + CUADRO_720 / 2) / CUADRO_720;                 // Los cuadros que pasaron: el juego va igual de rápido aunque se dibuje menos
@@ -1552,7 +1564,7 @@ int main(void) {
         if (ganado || pide) {
             u32 q = pide; pide = 0;
             if (q == 3) { gpu_esperar(); resolucion(escala == 2); continue; }
-            if (ganado) { letrero(9, "                               NIVEL TERMINADO"); while (leer_csr(mcycle) - ahora < 2 * FRECUENCIA); letrero(9, ""); }
+            if (ganado) { letrero(9, "                               NIVEL TERMINADO"); musica(6, "o5dfa>d2<a>f8.", ONDA_CUADRADA, 60, 110); while (leer_csr(mcycle) - ahora < 2 * FRECUENCIA); letrero(9, ""); }
             nivel_ = q == 2 ? nivel_ : (nivel_ + 1) % NIVELES_N;
             empezar(q == 2);
         }

@@ -1,7 +1,7 @@
 `timescale 1ns / 1ps
 // -----------------------------------------------------------------------------
-// arranque: al configurarse la FPGA, busca un programa guardado en la flash SPI externa (no la de
-// configuración) y se lo da al cargador, como si llegara por la UART. Corre una sola vez: el botón
+// arranque: al encender, busca un programa guardado en la flash SPI externa (no la de
+// configuración de la FPGA) y se lo da al cargador, como si llegara por la UART. Corre una sola vez: el botón
 // de reset no lo repite, para no pisar lo que llegó después por F8.
 //
 // En la flash, desde la dirección 0, está la misma trama que manda la PC: la marca A5 5A C3 3C, el
@@ -29,28 +29,33 @@ module arranque #(
     output wire       mosi,
     input  wire       miso
 );
-    // Sin reset: los valores iniciales los pone la configuración de la FPGA, y el botón no lo repite
     localparam [1:0]  PAUSA = 2'd0, LEE = 2'd1, FIN = 2'd2;
     localparam [31:0] MARCA = 32'hA55AC33C;
     localparam BYTES = 12 + 4 * WORDS;       // La trama más larga
 
-    reg [1:0]  estado = PAUSA;
-    reg [1:0]  pausa  = 2'd0;               // cs_n arriba unos ciclos antes de cada pasada
-    reg        segunda = 1'b0;
-    reg [31:0] sale = 32'd0;                // La orden y la dirección, primero el bit de arriba
-    reg [6:0]  entra = 7'd0;                // Los bits del byte que va llegando
-    reg [$clog2(8 * BYTES + 32):0] b = 0;   // Bits leídos desde que se seleccionó la flash
-    reg [$clog2(BYTES):0] total = BYTES;     // Bytes de la trama, cuando se sabe
-    reg [31:0] w = 32'd0, suma = 32'd0;     // La palabra que va llegando y la suma de las de programa
-
-    initial begin listo = 1'b0; llego = 1'b0; dato = 8'd0; sck = 1'b0; cs_n = 1'b1; end
+    reg [1:0]  estado;
+    reg [1:0]  pausa;                       // cs_n arriba unos ciclos antes de cada pasada
+    reg        segunda;
+    reg [31:0] sale;                        // La orden y la dirección, primero el bit de arriba
+    reg [6:0]  entra;                       // Los bits del byte que va llegando
+    reg [$clog2(8 * BYTES + 32):0] b;       // Bits leídos desde que se seleccionó la flash
+    reg [$clog2(BYTES):0] total;            // Bytes de la trama, desde que llega cuántas palabras son
+    reg [31:0] w, suma;                     // La palabra que va llegando y la suma de las de programa
 
     wire [7:0]  byte_in = {entra, miso};
     wire [31:0] palabra = {byte_in, w[31:8]};       // Con este byte, la palabra completa
     wire [$clog2(8 * BYTES + 32):0] j = (b >> 3) - 4;   // Número de byte de la trama
     assign mosi = sale[31];
 
-    always @(posedge clk) if (empieza) begin
+    always @(posedge clk) if (!empieza) begin
+        estado  <= PAUSA;
+        pausa   <= 2'd0;
+        segunda <= 1'b0;
+        listo   <= 1'b0;
+        llego   <= 1'b0;
+        sck     <= 1'b0;
+        cs_n    <= 1'b1;
+    end else begin
         llego <= 1'b0;
         case (estado)
             PAUSA: begin

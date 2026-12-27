@@ -3,7 +3,8 @@
 //
 // Flechas o WASD: andar      W, espacio o K: saltar      S: frenar y acortar el salto      F o X: fuego
 // P: piloto si o no   N: otro mundo   R: desde el principio   C: camara   E: tamano de los puntos   V: 1080p o 720p
-#pragma GCC optimize("Os")
+// M: con o sin musica
+#pragma GCC optimize("Os", "no-tree-loop-im", "no-caller-saves")
 #include "misiri.h"
 
 #define PK(m, l) ((u8)(((m) << 3) | ((l) & 7)))     // Un material de la paleta, de 0 (oscuro) a 7
@@ -1153,6 +1154,54 @@ static void ia_pensar(u32 limite) {
 }
 
 // ============================================================================
+// SONIDO. Compara el juego de antes con el de ahora: asi no suena lo que el piloto nada mas ensaya
+// ============================================================================
+static u8 sin_musica;
+static void oir(void) {                                  // Voces: 0, la melodia; 1, el bajo; de la 4 a la 6, los efectos
+    static const char *const MELODIA[4] = {              // Una por fondo: pradera, cueva o castillo, desierto y nieve
+        "o5g2b>d<b2g2" "a2ge2ge2" "f+ga2f+2d2" "gab4r2" "e2gb2ge2" ">c2<bag2e2" "f+af+de2f+2" "g4r4",
+        "d2rfra-2r" "g2rfrd2r" "c+2rerg2r" "f2rerd2r" "b-2rara-2r" "g2rfre2r" "a>c+e<a>c+e<a2" "d4r4",
+        "o5e2fg+f2e2" "fedc<b2>d2" "c2defed2" "e6r2" "b2>c<ag+2b2" "a2g+fe2f2" "g+afedfg+2" "e6r2",
+        "o5f+2a2>d2<" "b4a2" "g2b2>e2<" "a6" ">d2c+2<b2" "a2f+2d2" "e2f+2g2" "f+4r2"
+    }, *const BAJO[4] = {
+        "o2g2>d2<g2>d2" "c2g2c2g2" "d2a2d2a2" "<g2>d2<g2>d2" "<e2b2e2b2>" "c2g2c2g2" "d2a2d2f+2" "<g2>d2<g4",
+        "o2d4r2d2" "d4r2d2" "<a4r2a2>" "d4r2d2" "<g4r2g2>" "c4r2c2" "<a4r2a2>" "d8",
+        "o2e3be2b2" "e3be2b2" "a3>e<a2>e2<" "e3be2b2" "e3be2b2" "d3ad2a2" "e3be2b2" "e6r2",
+        "o3d2a2a2" "<g2>d2d2" "<e2b2b2>" "<a2>e2e2" "<b2>f+2f+2" "d2a2a2" "<a2>e2e2" "d2a2r2"
+    };
+    static u32 monedas, vidas, puntos;
+    static s32 vy;
+    static u8  estado, forma, premio, va;
+    u8 f = TEMAS[(J.mundo - 1u) % NUM_MUNDOS].fondo, toca = (sin_musica || J.estado_j != J_JUGANDO) ? 0u : (u8)(f + (J.star_t ? 5u : 1u));
+    if (toca != va) {                                    // Con la estrella, la misma y mas aprisa
+        u32 ms = (f == 3u ? 160u : 125u) >> (toca > 4u);
+        va = toca;
+        musica(0u, toca ? MELODIA[f] : 0, f == 3u ? ONDA_SENO : ONDA_PULSO, f == 3u ? 90u : 55u, ms);
+        musica(1u, toca ? BAJO[f] : 0, ONDA_TRIANGULO, 120u, ms);
+    }
+    if (J.estado_j != estado) {
+        if (J.estado_j == J_MUERTE)       musica(4u, "o5e-2d-2<b-2g2e-8.", ONDA_CUADRADA, 80u, 90u);
+        else if (J.estado_j == J_BANDERA) musica(4u, "o5ceg>c<fa>cf<gb>dg8.", ONDA_CUADRADA, 70u, 85u);
+        else if (J.estado_j == J_PERDIO)  musica(4u, "a-4g4f4d-4c12.", ONDA_PULSO, 80u, 120u);
+        else if (J.estado_j == J_FIN)     musica(4u, "o5c2e2g2>c4<a2>f2e2d2<b2>c8r4", ONDA_CUADRADA, 70u, 110u);
+    } else if (J.pl.vy < vy - 300) {                     // Un impulso hacia arriba: brinco, o piso a alguien
+        if (J.puntos != puntos) sonar(4u, ONDA_TRIANGULO, 57, 200u, 100u, -16);
+        else sonar(4u, ONDA_PULSO, forma ? 55 : 60, 60u, 170u, 13);
+    } else if (J.monedas == monedas && J.puntos != puntos) sonar(4u, ONDA_RUIDO, 90, 110u, 120u, -20);
+    if (J.vidas > vidas)        musica(5u, "o6cfa>c4.", ONDA_CUADRADA, 60u, 80u);
+    else if (J.pl_estado > forma) musica(5u, "o5ceg+ce>c3.", ONDA_CUADRADA, 60u, 60u);
+    else if (J.pl_estado < forma) musica(5u, "o5ec<a-e3.", ONDA_CUADRADA, 70u, 60u);
+    else if (J.monedas != monedas) musica(5u, "o6da3.", ONDA_CUADRADA, 45u, 60u);
+    if (J.pow_tipo > premio)    sonar(6u, ONDA_PULSO, 60, 60u, 400u, 14);
+    else if (J.bonk_t == 10u) {
+        if (mapa_en(J.bonk_r, J.bonk_c) == T_AIRE) sonar(6u, ONDA_RUIDO, 84, 170u, 260u, -24);
+        else sonar(6u, ONDA_TRIANGULO, 45, 200u, 80u, -8);
+    } else if (J.jefe.golpe == 40u) sonar(6u, ONDA_SIERRA, 48, 130u, 260u, -14);
+    else if (J.fire_cd == 15u)  sonar(6u, ONDA_RUIDO, 100, 80u, 120u, -30);
+    monedas = J.monedas; vidas = J.vidas; puntos = J.puntos; vy = J.pl.vy; estado = J.estado_j; forma = J.pl_estado; premio = J.pow_tipo;
+}
+
+// ============================================================================
 // TECLAS. Una terminal no avisa cuando sueltas una tecla: cada una dura un rato
 // ============================================================================
 static void manual(void) {
@@ -1179,6 +1228,7 @@ static void leer_uart(void) {
         else if (c == 'v') aplicar_video_y_escala(modo_vid ^ 1u, escala_idx);
         else if (c == 'e') aplicar_video_y_escala(modo_vid, (u8)((escala_idx + 1u) % 3u));
         else if (c == 'c') cam3d_modo = (u8)((cam3d_modo + 1u) % 3u);
+        else if (c == 'm') sin_musica ^= 1u;
         else if (c == 'n') { J.mundo = J.mundo % NUM_MUNDOS + 1u; cargar_nivel(); }
         else if (c == 'r' || titulo || J.estado_j >= J_PERDIO) { titulo = 0u; modo_auto = 0u; nuevo_juego(); }
         else {
@@ -1693,7 +1743,7 @@ static void estado_maquina(u32 c_cpu, u32 c_gpu) {
     else hud_str("  JUEGAS TU");
     hud_fin();
     pantalla_cursor(1u, 0u); hud_col = 0u;
-    hud_str(" FLECHAS O WASD   F FUEGO   P PILOTO   N MUNDO   C CAMARA   E PUNTOS   V VIDEO");
+    hud_str(" FLECHAS  F FUEGO  P PILOTO  N MUNDO  C CAMARA  E PUNTOS  V VIDEO  M MUSICA");
     hud_fin();
 }
 
@@ -1725,6 +1775,7 @@ int main(void) {
 
         for (u32 s = modo_vid ? 1u : 2u; s; s--) {
             if (modo_auto) piloto(); else manual();
+            oir();
         }
 
         tri_frame = 0u;

@@ -3,6 +3,7 @@
 enum { P = 2 };
 int main(void) {
     video_modo(1); grafico_ver(P, 4);
+    GRAFICO_PALETA[3] = 0x182848; GRAFICO_PALETA[0xE0] = 0xE03030;
     static u8 r[256] __attribute__((aligned(4)));
     for (u32 c = 0; c < 256; c++) r[c] = c;
     for (u32 l = 0; l < 8; l++) grafico_renglon(3, l, r, 256);

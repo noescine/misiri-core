@@ -1,7 +1,7 @@
 // voxel: una isla de cubos para recorrer, cavar y construir, a 1280x720 y 60 cuadros por segundo. Para MISIRI (60 MHz y GPU)
 //
 // W / S o flechas: caminar     A / D: girar     Q / Z: paso de lado     I / K: mirar arriba y abajo     Espacio: saltar (o subir)
-// F: romper el bloque     B: poner uno     1 a 8: cual     T: volar     C: bajar     P: piloto (asi empieza)     N: otra isla
+// F: romper el bloque     B: poner uno     1 a 8: cual     T: volar     C: bajar     P: piloto (asi empieza)     N: otra isla     M: musica
 //
 // El mundo son 64 x 64 columnas de 32 bloques. De cada columna se guarda una palabra con un bit por bloque lleno: con ella se sabe
 // en unas cuantas operaciones que caras quedan al aire, que tan encerrada esta cada esquina (su sombra) y que columnas tapan a otras.
@@ -76,6 +76,7 @@ static const u8 LETRAS[59][5] = {                          // De ' ' a 'Z', por 
 static u32 pedida, por_verse, vista_en, empezo, acabo; static volatile u32 hechos, tardes, tarda;      // tarda: lo que le tomo a la GPU el ultimo cuadro
 __attribute__((interrupt("machine"), aligned(4))) static void pasar(void) {
     volatile u32 *const g = (volatile u32 *)0x20001000;
+    if (leer_csr(mcause) == 0x80000014) { sonido_atender(); return; }
     if (!(leer_csr(mcause) >> 31)) fin(leer_csr(mepc));
     if (por_verse && GRAFICO_PAGINA == pedida) {            // Ya se ve: si paso mas de un cuadro desde la anterior, el juego debe esos pasos
         u32 t = leer_csr(mcycle), k = (t - vista_en + CUADRO_720 / 2) / CUADRO_720;
@@ -471,15 +472,26 @@ static void camara(void) {
         lx = x; ly = y; lz = z;
     }
 }
+// Lo que se oye. Voces: 0, la melodia; 1, los acordes, nota por nota; de la 4 a la 6, los efectos
+static void tocar_musica(u32 si) {
+    musica(0, si ? "o5f+6a2" "e4d4" "f+8" "r4<a2b2>" "d4f+4" "b6a2" "g4f+2e2" "e8" "a6f+2" "d4g4" "f+6e2" "c+4e4" "d4<b4>" "g4e4" "e4f+2e2" "d8" : 0, ONDA_SENO, 80, 330);
+#define RE  "d2a2>f+4<"
+#define SOL "<g2>d2b4"
+#define SIM "<b2>f+2>d4<"
+#define LA  "<a2>e2>c+4<"
+#define MIM "e2b2>g4<"
+    musica(1, si ? "o3" RE SOL SIM LA RE SOL MIM LA RE SOL SIM LA SOL MIM LA RE : 0, ONDA_TRIANGULO, 50, 330);
+}
 static void romper(void) {
     if (!hay) return;
+    sonar(5, ONDA_RUIDO, 88, 130, 190, -20); sonar(6, ONDA_TRIANGULO, 50, 130, 110, -12);
     u32 q = ver(sel_x, sel_y, sel_z); static const u8 COLOR[10] = { 0, 8, 16, 24, 24, 32, 40, 48, 56, 154 };
     for (u32 k = 0; k < 12; k++) { typeof(trozo[0]) *t = &trozo[(rotos * 12 + k) % TROZOS]; t->x = (float)sel_x + azar(); t->y = (float)sel_y + azar(); t->z = (float)sel_z + azar(); t->vx = (azar() - 0.5f) * 0.1f; t->vz = (azar() - 0.5f) * 0.1f; t->vy = azar() * 0.13f; t->vida = 30 + (rand_u32() & 15); t->color = q == MAGMA ? C_MAGMA + (k & 1) : COLOR[q] + 3 + (k & 3); }
     poner(sel_x, sel_y, sel_z, AIRE); rotos++; sombrear();
 }
 static void colocar(void) {
     if (!hay || !dentro(put_x, put_z) || put_y > 30 || (absf((float)put_x + 0.5f - ojo_x) < 0.75f && absf((float)put_z + 0.5f - ojo_z) < 0.75f && (float)put_y < pie_y + 1.7f && (float)put_y > pie_y - 1)) return;
-    poner(put_x, put_y, put_z, CUAL[elegido]); puestos++; sombrear();
+    sonar(5, ONDA_RUIDO, 76, 60, 50, 0); sonar(6, ONDA_TRIANGULO, 57, 190, 80, -8); poner(put_x, put_y, put_z, CUAL[elegido]); puestos++; sombrear();
 }
 static u32 libre(float x, float y, float z) {
     for (u32 k = 0; k < 12; k++) { s32 i = (s32)(x + (k & 1 ? 0.26f : -0.26f)), j = (s32)(z + (k & 2 ? 0.26f : -0.26f)), h = (s32)(y + (float)(k >> 2) * 0.8f); if (h > 31) continue; if (!dentro(i, j) || lleno[COL(i, j)] >> h & 1) return 0; }
@@ -513,12 +525,14 @@ static void mover(void) {
     if (giro < -3.1416f) giro += 6.2832f;
     float vx = dx_ * v_ade - dz_ * v_lado, vz = dz_ * v_ade + dx_ * v_lado;
     if (vuela) { vx *= 1.8f; vz *= 1.8f; }
+    static float anda; if (suelo && !vuela) anda += absf(vx) + absf(vz);
+    if (anda > 1.7f) { anda = 0; if (pie_y < MAR) sonar(4, ONDA_RUIDO, 96, 40, 260, -14); else sonar(4, ONDA_RUIDO, 76 + azar() * 6, 46, 70, -8); }     // Los pasos; en el agua, chapotea
     if (libre(ojo_x + vx, pie_y, ojo_z)) ojo_x += vx;
     if (libre(ojo_x, pie_y, ojo_z + vz)) ojo_z += vz;
     if (vuela) { if (k_sube) { k_sube--; float y = pie_y + (float)s_sube * 0.1f; if (y < 34 && libre(ojo_x, y, ojo_z)) pie_y = y; } }
     else {
         sube = mayor(sube - 0.0125f, -0.5f); float y = pie_y + sube;
-        if (libre(ojo_x, y, ojo_z)) { pie_y = y; suelo = 0; } else { if (sube < 0) { pie_y = (float)(s32)(y + 1) + 0.001f; suelo = 1; } sube = 0; }
+        if (libre(ojo_x, y, ojo_z)) { pie_y = y; suelo = 0; } else { if (sube < -0.1f) sonar(4, ONDA_TRIANGULO, 45, 150, 100, -10); if (sube < 0) { pie_y = (float)(s32)(y + 1) + 0.001f; suelo = 1; } sube = 0; }
     }
     if (pie_y < MAR - 1.1f) { pie_y = MAR - 1.1f; sube = 0; suelo = 1; }                // Flota: los ojos nunca quedan bajo el agua
     for (u32 k = 0; k < TROZOS; k++) if (trozo[k].vida) { trozo[k].vida--; trozo[k].x += trozo[k].vx; trozo[k].y += trozo[k].vy; trozo[k].z += trozo[k].vz; trozo[k].vy -= 0.008f; }
@@ -534,7 +548,8 @@ static void teclas(void) {                                 // Una terminal no av
         if (c == 'p') { piloto ^= 1; continue; }
         if (c == 't') { vuela ^= 1; sube = 0; continue; }
         if (c == 'n') { while (entra != sale) {} gpu_esperar(); nueva_isla(); continue; }
-        if (c >= '1' && c <= '8') { elegido = c - '1'; continue; }
+        if (c >= '1' && c <= '8') { elegido = c - '1'; sonar(6, ONDA_SENO, 79, 60, 50, 0); continue; }
+        if (c == 'm') { static u8 sin; sin ^= 1; tocar_musica(!sin); continue; }
         if (c == 'w' || c == 's') { s_ade = c == 'w' ? 1 : -1; k_ade = k_ade ? 9 : 16; }
         else if (c == 'a' || c == 'd') { s_giro = c == 'd' ? 1 : -1; k_giro = k_giro ? 6 : 8; if (k_ade) k_ade = 24; }
         else if (c == 'q' || c == 'z') { s_lado = c == 'z' ? 1 : -1; k_lado = k_lado ? 9 : 14; }
@@ -560,9 +575,9 @@ static void encima(void) {
 }
 int main(void) {
     grafico_esperar(); video_modo(1); rng = AZAR | 1; preparar(); nueva_isla();
-    escribir_csr(mtvec, (u32)pasar); escribir_csr(mie, 1 << 16); poner_csr(mstatus, 8); TIMER_PERIODO = 1200; GRAFICO_ESCALA = 1;
-    pantalla_formato(80, 1, 0, 0); pantalla_lugar(320, ALTO - 18); pantalla_cursor(0, 0);
-    for (const char *s = "WASD andar  I/K mirar  F romper  B poner  1-8 cual  T volar  P piloto  N isla"; *s; s++) pantalla_car(*s);
+    escribir_csr(mtvec, (u32)pasar); escribir_csr(mie, 1 << 16); poner_csr(mstatus, 8); TIMER_PERIODO = 1200; GRAFICO_ESCALA = 1; tocar_musica(1);
+    pantalla_formato(90, 1, 0, 0); pantalla_lugar(280, ALTO - 18); pantalla_cursor(0, 0);
+    for (const char *s = "WASD andar  I/K mirar  F romper  B poner  1-8 cual  T volar  P piloto  N isla  M musica"; *s; s++) pantalla_car(*s);
     for (u32 pasos = 1, pedidos = 0, pagados = 0;;) {
         teclas(); for (u32 k = 0; k < pasos; k++) { camara(); mover(); } camara();
         if (cuadros % 6 == 0) colorear();

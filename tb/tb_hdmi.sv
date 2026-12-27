@@ -4,7 +4,7 @@
 // tb_hdmi: la salida HDMI, de 1920×1080 a 30 Hz o de 1280×720 a 60 Hz, con sonido o solo con la imagen.
 // - tmds solo, con bytes, sincronías, símbolos ya hechos y huecos al azar: cada símbolo se decodifica y da
 //   lo que entró, y la disparidad de lo transmitido (unos menos ceros) nunca pasa de 8.
-// - hdmi, con una pantalla de prueba que tiene todas las letras: desde que empieza una sincronía
+// - video y hdmi, con una pantalla de prueba que tiene todas las letras: desde que empieza una sincronía
 //   vertical se decodifica un cuadro completo, símbolo por símbolo: 2200×1125, sincronías positivas
 //   en su lugar y, dentro de la imagen, cada punto blanco o negro según el
 //   renglón de su letra en la fuente. Donde no hay punto de letra se ve el fondo, que aquí es un
@@ -100,7 +100,7 @@ module tb_hdmi;
         $display("tmds: 20000 símbolos, disparidad máxima %0d", mayor);
     endtask
 
-    // ---- hdmi: un símbolo por canal y por ciclo de píxel
+    // ---- video y hdmi: un símbolo por canal y por ciclo de píxel
     reg        clk_pixel = 0, clk_serial = 0, rst_video = 0, serie = 0;
     reg  [1:0] modo_pedido = 0;
     wire [1:0] modo;
@@ -144,26 +144,29 @@ module tb_hdmi;
         #(40.0 * CADA);
         muestra = muestra_de(tocadas); tocadas++; cambia = ~cambia;
     end
-    hdmi u_hdmi (.clk_pixel(clk_pixel), .rst_n(rst_video), .modo_pedido(modo_pedido), .modo(modo),
-                 .muestra(muestra), .cambia(cambia),
-                 .columnas(columnas), .renglones(renglones),
-                 .tamano(tamano), .opaca(opaca), .x0(x0), .y0(y0), .renglon(renglon), .columna(columna),
-                 .letra(letra), .x(px), .y(py), .fondo(fondo), .azul(azul), .verde(verde), .rojo(rojo));
+    wire [23:0] tono;
+    wire        punto, vsync, hsync;
+    video u_video (.clk_pixel(clk_pixel), .rst_n(rst_video), .modo_pedido(modo_pedido), .modo(modo),
+                   .columnas(columnas), .renglones(renglones),
+                   .tamano(tamano), .opaca(opaca), .x0(x0), .y0(y0), .renglon(renglon), .columna(columna),
+                   .letra(letra), .x(px), .y(py), .fondo(fondo), .tono(tono), .de(punto), .vsync(vsync), .hsync(hsync));
+    hdmi u_hdmi (.clk_pixel(clk_pixel), .rst_n(rst_video), .modo(modo), .x(px), .y(py), .tono(tono), .de(punto),
+                 .vsync(vsync), .hsync(hsync), .muestra(muestra), .cambia(cambia), .azul(azul), .verde(verde), .rojo(rojo));
 
     function automatic bit [23:0] patron(int x, int y);
         int tx = (x - x0) >> tamano, ty = (y - y0) >> tamano;
         bit [7:0] puntos;
         if (x < x0 || y < y0 || tx >= 8 * columnas || ty >= 16 * renglones) return color_de(x, y);
-        puntos = u_hdmi.fuente[{texto(ty / 16, tx / 8), 4'(ty % 16)}];
+        puntos = u_video.fuente[{texto(ty / 16, tx / 8), 4'(ty % 16)}];
         return puntos[7 - tx % 8] ? 24'hFFFFFF : opaca ? 24'h000000 : color_de(x, y);
     endfunction
 
     task automatic probar_fuente;
         bit [127:0] a = 128'h0000183C6666667E6666666666000000, recuadro = 128'h00007E7E66666666666666667E7E0000;
         for (int k = 0; k < 16; k++) begin
-            revisar(u_hdmi.fuente[{7'h41, 4'(k)}] == a[127 - 8 * k -: 8], $sformatf("fuente: el renglón %0d de la A", k));
-            revisar(u_hdmi.fuente[{7'h20, 4'(k)}] == 0, $sformatf("fuente: el renglón %0d del espacio", k));
-            revisar(u_hdmi.fuente[{7'h7F, 4'(k)}] == recuadro[127 - 8 * k -: 8], $sformatf("fuente: el renglón %0d del recuadro", k));
+            revisar(u_video.fuente[{7'h41, 4'(k)}] == a[127 - 8 * k -: 8], $sformatf("fuente: el renglón %0d de la A", k));
+            revisar(u_video.fuente[{7'h20, 4'(k)}] == 0, $sformatf("fuente: el renglón %0d del espacio", k));
+            revisar(u_video.fuente[{7'h7F, 4'(k)}] == recuadro[127 - 8 * k -: 8], $sformatf("fuente: el renglón %0d del recuadro", k));
         end
     endtask
 
@@ -312,11 +315,11 @@ module tb_hdmi;
         modo_pedido = modo_nuevo;
         repeat (10) @(negedge clk_pixel);
         // Sin esperar lo que falta del cuadro, a su último renglón; y ya en el nuevo, cerca de la sincronía
-        u_hdmi.y = modo[0] ? 748 : 1123;
+        u_video.y = modo[0] ? 748 : 1123;
         do @(negedge clk_pixel); while (py != 0);
         revisar(modo === modo_nuevo, $sformatf("el modo es %b", modo));
         repeat (20 * total_x) @(negedge clk_pixel);
-        u_hdmi.y = vs0 - 2;
+        u_video.y = vs0 - 2;
         // Hasta que empiece una sincronía vertical: es la línea vs0, columna 0
         for (int k = 0; ; k++) begin
             @(negedge clk_pixel);

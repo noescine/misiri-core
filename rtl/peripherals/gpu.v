@@ -45,6 +45,7 @@
 // -----------------------------------------------------------------------------
 module gpu (
     input  wire         clk,
+    input  wire         encendido,          // 0 solo al encender: la cola y las cuentas empiezan en 0
     input  wire         rst_n,
     input  wire         escribir,
     input  wire [4:0]   cual,
@@ -90,8 +91,8 @@ module gpu (
     wire        sacar, sin_lugar;
     // Al salir el núcleo del reset, antes de sus órdenes entra la 0. rst_n viene de un botón, y un
     // cambio en pleno flanco desordenaría los punteros de la cola: pasa por dos registros
-    (* ASYNC_REG = "TRUE" *) reg [1:0] corre = 2'b00;
-    reg         nuevo = 1'b1;
+    (* ASYNC_REG = "TRUE" *) reg [1:0] corre;
+    reg         nuevo;
     wire        poner = corre[1] & (escribir | nuevo);
     assign      llena = sin_lugar | nuevo;
     always @(posedge clk) begin
@@ -99,32 +100,33 @@ module gpu (
         nuevo <= ~corre[1] | (nuevo & sin_lugar);
     end
     cola #(.ANCHO(37), .BITS(6), .MEMORIA("distributed")) u_cola (
-        .clk_a (clk),    .poner (poner), .dato_a ({nuevo ? CERO : cual, dato}), .llena (sin_lugar),
-        .clk_b (ui_clk), .sacar (sacar), .dato_b (orden),                       .vacia (vacia)
+        .clk_a (clk),    .rst_a_n (encendido), .poner (poner), .dato_a ({nuevo ? CERO : cual, dato}), .llena (sin_lugar),
+        .clk_b (ui_clk), .rst_b_n (ui_rst_n),  .sacar (sacar), .dato_b (orden),                       .vacia (vacia)
     );
 
     // Cuántas entraron y cuántas se terminaron, que cruza en código Gray. Como los punteros de la
-    // cola, empiezan en 0 al configurarse la FPGA y no tienen reset
-    reg  [6:0] entraron = 7'd0, hechas = 7'd0, hechas_g = 7'd0;
-    (* ASYNC_REG = "TRUE" *) reg [6:0] hechas_1 = 7'd0, hechas_2 = 7'd0;
+    // cola, empiezan en 0 al encender y el reset del programa no los toca
+    reg  [6:0] entraron, hechas, hechas_g;
+    (* ASYNC_REG = "TRUE" *) reg [6:0] hechas_1, hechas_2;
     wire [6:0] hechas_n;                    // hechas_2, en binario
     genvar i;
     generate for (i = 0; i < 7; i = i + 1) begin : binario
         assign hechas_n[i] = ^hechas_2[6:i];
     end endgenerate
-    reg  [6:0] faltan = 7'd0;
+    reg  [6:0] faltan;
     assign ocupada = faltan != 7'd0;
     assign libres  = 7'd64 - faltan;
     wire       entra = poner & ~sin_lugar;
     always @(posedge clk) begin
-        if (entra) entraron <= entraron + 7'd1;
+        if (!encendido) entraron <= 7'd0;
+        else if (entra) entraron <= entraron + 7'd1;
         faltan   <= entraron + {6'd0, entra} - hechas_n;
         hechas_1 <= hechas_g;
         hechas_2 <= hechas_1;
     end
 
-    reg avisos = 1'b0;                      // Cambia con cada aviso
-    (* ASYNC_REG = "TRUE" *) reg [2:0] avisos_n = 3'b000;
+    reg avisos;                             // Cambia con cada aviso
+    (* ASYNC_REG = "TRUE" *) reg [2:0] avisos_n;
     always @(posedge clk) begin
         avisos_n <= {avisos_n[1:0], avisos};
         irq      <= rst_n & ((avisos_n[2] ^ avisos_n[1]) | (irq & ~ack));
@@ -241,15 +243,14 @@ module gpu (
     reg  [15:0]  z_5, z_6, z_7;
     reg  [21:0]  pu, pv;
     reg  [2:0]   nivel, nivel_2;
-    reg  [7:0]   tex_q, tex_r, luz_q;
+    reg  [7:0]   tex_r;
+    wire [7:0]   tex_q, luz_q;
     reg          pinta_7;
     wire         t_ce = tramo & estado == COPIA & (~t_vale[8] | avanza);
     wire         nada = xd[27:16] <= xi[27:16];                        // El renglón del triángulo no tiene puntos
     wire         sigue = triangulo & (estado == RENGLON ? nada : avanza & ult_punto);
 
     (* rom_style = "distributed" *) reg [15:0] inverso [0:511];
-    (* ram_style = "block" *) reg [7:0] texturas [0:8191];
-    (* ram_style = "distributed" *) reg [7:0] luces [0:2047];
     integer n;
     initial for (n = 0; n < 512; n = n + 1) inverso[n] = n < 2 ? 16'hFFFF : 65536 / n;
 
@@ -257,8 +258,14 @@ module gpu (
     wire [12:0]  t_dir = op[18] ? {op[16], pv[21:16], pu[21:16]}
                        : op[17] ? {op[16:14], pv[20:16], pu[20:16]} : {op[16:12], pv[19:16], pu[19:16]};
     wire         m_pone = avanza & cargando;
-    always @(posedge ui_clk) if (m_pone & ~m_dir[13]) texturas[m_dir[12:0]] <= punto;
-    always @(posedge ui_clk) if (m_pone & m_dir[13])  luces[m_dir[10:0]] <= punto;
+    ram #(.ANCHO(8), .BITS(13), .MEMORIA("block")) u_texturas (
+        .clk_a (ui_clk), .pone (m_pone & ~m_dir[13]), .dir_a (m_dir[12:0]),       .dato_a (punto),
+        .clk_b (ui_clk), .lee  (t_ce),                .dir_b (t_dir),             .dato_b (tex_q)       // 5
+    );
+    ram #(.ANCHO(8), .BITS(11), .MEMORIA("distributed")) u_luces (
+        .clk_a (ui_clk), .pone (m_pone & m_dir[13]),  .dir_a (m_dir[10:0]),       .dato_a (punto),
+        .clk_b (ui_clk), .lee  (t_ce),                .dir_b ({nivel_2, tex_r}),  .dato_b (luz_q)       // 7
+    );
     always @(posedge ui_clk) begin
         if (t_ce) begin
             t_f     <= op[10] ? inverso[t_d] : {4'd0, t_k};                         // 1
@@ -271,14 +278,12 @@ module gpu (
             pv      <= mv[21:0] + v0;
             pl      <= ml + l0;
             pz      <= {mz[24:0], 7'd0} + z0;
-            tex_q   <= texturas[t_dir];                                             // 5
-            nivel   <= pl[40] ? 3'd0 : (pl[39:19] != 21'd0) ? 3'd7 : pl[18:16];
+            nivel   <= pl[40] ? 3'd0 : (pl[39:19] != 21'd0) ? 3'd7 : pl[18:16];     // 5
             z_5     <= pz[31:16];
             tex_r   <= tex_q;                                                       // 6
             nivel_2 <= nivel;
             z_6     <= z_5;
-            luz_q   <= luces[{nivel_2, tex_r}];                                     // 7
-            pinta_7 <= ~(op[8] & tex_r == op[7:0]);
+            pinta_7 <= ~(op[8] & tex_r == op[7:0]);                                 // 7
             z_7     <= z_6;
             t_punto <= luz_q;                                                       // 8
             t_pinta <= pinta_7;
@@ -292,6 +297,9 @@ module gpu (
             hechas_g <= (hechas + 7'd1) ^ ((hechas + 7'd1) >> 1);
         end
         if (!ui_rst_n) begin
+            hechas   <= 7'd0;
+            hechas_g <= 7'd0;
+            avisos   <= 1'b0;
             estado   <= LIBRE;
             w_hay    <= 1'b0;
             l_hay    <= 1'b0;
