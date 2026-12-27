@@ -4,7 +4,7 @@
 
 ![An axolotl asleep on a chip labelled MISIRI, at the bottom of a canal with flowers, bubbles and the moon reflected on the water](docs/img/ajolote.png)
 
-A 32-bit RISC-V processor in Verilog in which **every instruction always takes the same time, whatever the data**. You count how long a program takes; you never estimate it.
+**A processor designed in Mexico, already running on a board and with its layout ready for a foundry to review.** It is a 32-bit RISC-V core in Verilog in which **every instruction always takes the same time, whatever the data**: you count how long a program takes; you never estimate it.
 
 It runs 78 instructions: integers, multiply and divide, 32-bit floating point, control registers and interrupts (RV32IM with Zicsr and Zfinx, machine mode only). It runs C programs built with GCC, and it is tested on an Alinx AX7035B board (Artix-7 35T) together with its own GPU, HDMI video and sound, USB, Ethernet and a GPIO header. It also has **[a complete 130 nm chip design](#the-chip)**, not fabricated yet, and it runs [`modelo`](#modelo-a-language-model-inside-misiri), a language model that fits in its 32 KiB of program memory.
 
@@ -14,11 +14,12 @@ This page is a summary. The full documentation is in Spanish; code, register nam
 
 | You come for | Start at | What is there |
 |---|---|---|
+| **The big picture**: what it means for Mexico, with no knowledge of circuits | **[`docs/MEXICO.md`](docs/MEXICO.md)** | What it is in everyday words, what is proven and how to check it, why it matters to the country, and what is missing to fabricate it |
 | **The software**: make a game or a program, or just try it | **[`sw/`](sw/README.md)** | How to write, simulate and send a program with `MISIRI.exe`, the examples, and what to read in the manual. No board needed |
 | **The RTL**: understand the circuit, change it or use it in your own design | **[`rtl/`](rtl/README.md)** | The order to read the Verilog in, the data path, the ports, the instructions, the tests and how to synthesize it |
 | **The chip**: see how Verilog becomes silicon | **[`chip/`](chip/README.md)** | The design for a foundry, its figures, and a step-by-step guide to study it |
 
-Those three pages are in Spanish, like the full documents: the [programmer's manual](docs/MANUAL_DEL_PROGRAMADOR.pdf), the [datasheet](docs/datasheet.pdf) (memory map, registers, interrupt table, pins, timing and power) and the [architecture](docs/arquitectura/arquitectura.pdf), every module from the inside. [`MISIRI.exe`](https://github.com/noescine/misiri-core/releases) is on the releases page.
+Those pages are in Spanish, like the full documents: the [programmer's manual](docs/MANUAL_DEL_PROGRAMADOR.pdf), the [datasheet](docs/datasheet.pdf) (memory map, registers, interrupt table, pins, timing and power) and the [architecture](docs/arquitectura/arquitectura.pdf), every module from the inside. [`MISIRI.exe`](https://github.com/noescine/misiri-core/releases) is on the releases page.
 
 ---
 
