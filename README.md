@@ -4,14 +4,15 @@
 
 ![Un ajolote dormido sobre un chip que dice MISIRI, en el fondo de un canal con flores, burbujas y la luna reflejada en el agua](docs/img/ajolote.png)
 
-Procesador RISC-V de 32 bits, en Verilog, en el que **cada instrucción tarda siempre lo mismo, sin importar los datos**. El tiempo de un programa se cuenta, no se estima.
+**Un procesador diseñado en México, que ya funciona en una placa y ya tiene el plano para fabricarse como chip.** Es un RISC-V de 32 bits, en Verilog, en el que **cada instrucción tarda siempre lo mismo, sin importar los datos**: el tiempo de un programa se cuenta, no se estima.
 
-Ejecuta 78 instrucciones: enteros, multiplicación y división, punto flotante de 32 bits, registros de control e interrupciones. Corre programas en C compilados con GCC. En los términos del estándar es un RV32IM con Zicsr y Zfinx, en modo máquina. Funciona en una placa con FPGA, con su propia GPU, video y sonido por HDMI, USB y red, y **ya tiene su [diseño para fabricarse como chip](#el-chip)**, de 130 nanómetros. Entre lo que corre está [`modelo`](#modelo-un-modelo-de-lenguaje-dentro-de-misiri), un modelo de lenguaje que escribe texto sin salir de los 32 KiB del programa.
+Ejecuta 78 instrucciones: enteros, multiplicación y división, punto flotante de 32 bits, registros de control e interrupciones. Corre programas en C compilados con GCC. En los términos del estándar es un RV32IM con Zicsr y Zfinx, en modo máquina. En la placa, que lleva una FPGA, lo acompañan su propia GPU, video y sonido por HDMI, USB y red. El [chip](#el-chip) es de 130 nanómetros y no se ha fabricado. Entre lo que corre está [`modelo`](#modelo-un-modelo-de-lenguaje-dentro-de-misiri), un modelo de lenguaje que escribe texto sin salir de los 32 KiB del programa.
 
 ## ¿A qué vienes?
 
 | Vienes por | Empieza en | Ahí está |
 |---|---|---|
+| **El panorama**: qué significa para México, sin saber de circuitos | **[`docs/MEXICO.md`](docs/MEXICO.md)** | Qué es, en palabras de todos los días; qué está demostrado y cómo comprobarlo; por qué le importa al país, y qué falta para fabricarlo |
 | **El software**: hacer un juego o un programa, o nada más probarlo | **[`sw/`](sw/README.md)** | Cómo escribir, simular y mandar un programa con `MISIRI.exe`, los ejemplos y qué leer del manual. No pide saber de circuitos, y sin placa también se puede |
 | **El RTL**: entender el circuito, cambiarlo o usarlo en otro diseño | **[`rtl/`](rtl/README.md)** | En qué orden leer el Verilog, el camino de los datos, los puertos, las instrucciones, las pruebas y cómo se sintetiza |
 | **La fabricación del chip**: ver cómo un Verilog se vuelve silicio | **[`chip/`](chip/README.md)** | El diseño para una fábrica, sus cifras, y una guía para estudiarlo paso a paso |
