@@ -163,7 +163,7 @@ static inline void producto_vector(const s8 *v, u32 grupos) {   // v, alineado a
     PRODUCTO_LARGO = grupos;
     for (u32 i = 0; i < 4 * grupos; i++) PRODUCTO_VECTOR = ((const u32 *)v)[i];
 }
-static inline s32 producto(const u32 *pesos, u32 grupos) {      // 2 ciclos por cada 16 pesos
+static inline s32 producto_renglon(const u32 *pesos, u32 grupos) { // 2 ciclos por cada 16 pesos
     #pragma GCC unroll 16
     for (u32 i = 0; i < grupos; i++) PRODUCTO_PESOS = pesos[i];
     asm volatile("nop");
