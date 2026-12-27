@@ -131,14 +131,17 @@ module misiri_chip (
     wire [12:0]  a;
     wire [3:0]   dqm;
     wire [1:0]   ba;
+    // El reloj que va a la SDRAM y el que toma lo que ella contesta salen de la misma celda: así, por más que se acomoden
+    // los relojes, entre uno y otro queda lo mismo. Es una NAND porque a un inversor OpenROAD le hace una copia por salida
+    wire         m_v, v_lee;
+    sg13g2_nand2_2       u_tarde_4 (.A(v), .B(1'b1), .Y(m_v));
+    sg13g2_dlygate4sd3_1 u_tarde_5 (.A(m_v), .X(v_lee));
     sdram u_sdram (
-        .clk(v), .rst_n(rst_v), .lista(lista),
+        .clk(v), .clk_lee(v_lee), .rst_n(rst_v), .lista(lista),
         .pide(pide), .pide_leer(orden[0]), .pide_dir(dir[25:3]), .pide_dato(escrito), .pide_tapa(tapa), .puede(puede), .leido(leido), .llego(llego),
         .a(a), .ba(ba), .ras_n(ras_n), .cas_n(cas_n), .we_n(we_n), .dqm(dqm), .dq_sale(dq_sale), .dq_maneja(dq_maneja), .dq_entra(dq_entra)
     );
-    wire m_clk_v;                             // Con un inversor fuerte: es un reloj, y las herramientas no lo agrandan
-    sg13g2_inv_8 u_m_clk (.A(v), .Y(m_clk_v));
-    `SALE (p_m_clk,         m_clk,   m_clk_v)
+    `SALE (p_m_clk,         m_clk,   m_v)
     `SALE (p_m_ras_n,       m_ras_n, ras_n)
     `SALE (p_m_cas_n,       m_cas_n, cas_n)
     `SALE (p_m_we_n,        m_we_n,  we_n)
