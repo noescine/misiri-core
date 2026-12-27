@@ -38,9 +38,9 @@ Todo esto lo dibujan programas de MISIRI: el núcleo decide, la GPU pinta y sale
 
 **`maqueta`** es el chip de 130 nanómetros que se está diseñando con este mismo circuito, a escala: sus 23 memorias, sus compuertas donde van quedando y cuánto cable lleva cada metal. Gira sola y va señalando cada parte; con `c` se abre en nueve capas y con `1` a `9` se prende y se apaga cada una. Sigue en diseño: no se ha fabricado.
 
-![Arriba, 160 neuronas de colores; en medio, una barra por letra; abajo, el texto que va escribiendo y cuatro palabras, con la escogida marcada](docs/img/modelo.png)
+![Arriba, 160 neuronas de colores; en medio, una barra por letra; abajo, el texto que va escribiendo y dieciséis palabras, con la escogida marcada](docs/img/modelo.png)
 
-**`modelo`** es una red de 96,000 pesos que escribe texto, toda dentro del chip. Arriba están sus 160 neuronas; abajo, las cuatro palabras que pensó, con la que escogió. No entiende lo que escribe: aprendió qué letra suele ir después, leyendo los documentos de MISIRI.
+**`modelo`** es una red de 96,000 pesos que escribe texto, toda dentro del chip. Arriba están sus 160 neuronas; abajo, las dieciséis palabras que pensó antes de decir una. No entiende lo que escribe: aprendió qué letra suele ir después, leyendo los documentos de MISIRI.
 
 ![Una tira de papel perforado pasa por un peine de metal; el diente que suena está levantado. Abajo, 128 neuronas de colores y 48 barras, con la escogida en naranja](docs/img/tonadas.png)
 

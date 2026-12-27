@@ -1,6 +1,7 @@
 // modelo: un modelo de lenguaje de 96,000 pesos que corre en el chip. Tiene 160 neuronas, que son su memoria: con cada letra
 // que lee cambian un poco, y de cómo quedaron escoge la que sigue. Escríbele el principio de una frase y él le sigue; ESC termina.
-// Antes de decir una palabra piensa cuatro, letra por letra, y dice la que más le convence: así inventa menos palabras.
+// Antes de decir una palabra piensa dieciséis, cada una con la que le seguiría, y dice la que más le convence: así inventa menos
+// palabras. Le convence menos la que repite un par que acaba de decir: si no, de tanto pensar, se repetiría.
 //
 // Aprendió en una PC, con 440 mil letras de MISIRI (los documentos, los comentarios del código y lo que cuenta cada cambio): solo
 // sabe qué letra suele ir después, no lo que dice. La red es una GRU (Cho, 2014). Para caber en la memoria de programa, cada peso
@@ -10,7 +11,7 @@
 #include "misiri.h"
 
 enum { V = 30, H = 160, G = 3 * H };                    // Letras que conoce, neuronas, y las tres cuentas de cada neurona
-enum { IDEAS = 4, LARGA = 18 };                         // Palabras que piensa, y las letras de la más larga
+enum { IDEAS = 16, LARGA = 18, DICHOS = 64 };           // Palabras que piensa, las letras de la más larga y los pares que recuerda
 #define EW 0.007863187f
 #define EU 0.000012312f
 #define EO 0.000010854f
@@ -31,6 +32,7 @@ static s32 suma[G];
 static u32 rng, fila, col, largo;
 static u32 menos = ~0u, mas;                            // Lo que ha costado cada letra
 static u8  idea[IDEAS][LARGA], letras_de[IDEAS];
+static u32 dicho[DICHOS], dichos, anterior;             // Los pares de palabras que dijo, cada uno en un número, y la última
 static char palabra[80];
 
 // Una S suave, de -1 a 1, y otra de 0 a 1. Con una raíz y una división, que aquí siempre tardan lo mismo
@@ -81,30 +83,40 @@ static u32 seguir(s32 dicha) {
     return k;
 }
 
-// Piensa cuatro palabras desde donde va y da cuál tuvo las letras más probables en promedio. Al acabar está otra vez donde iba
+// Piensa las palabras desde donde va, cada una con la que le seguiría, y da cuál tuvo las letras más probables en promedio. Al
+// acabar está otra vez donde iba
 static u32 pensar(void) {
     static float ahora[H];
     static s8 antes[H] __attribute__((aligned(4)));
     float mejor = 0.0f;
-    u32 cual = 0;
+    u32 cual = 0, par = 0, dice = 0;
     for (u32 j = 0; j < H; j++) { ahora[j] = h[j]; antes[j] = x[j]; }
     for (u32 i = 0; i < IDEAS; i++) {
         float gusto = 0.0f;
-        u32 n = 0, k;
-        do {
-            k = seguir(-1);
-            union { float f; s32 bits; } q = { p[k] };   // Los bits de un float ya son casi su logaritmo
-            gusto += (float)q.bits;
-            idea[i][n++] = k;
-        } while (k != 26 && k != V - 1 && n < LARGA);
+        u32 n = 0, k = 0, esta = 0;
+        for (u32 w = 0; w < 2 && k != V - 1; w++) {      // Un renglón nuevo la termina
+            u32 m = 0;
+            do {
+                k = seguir(-1);
+                union { float f; s32 bits; } q = { p[k] };   // Los bits de un float ya son casi su logaritmo
+                gusto += (float)q.bits;
+                if (!w) { idea[i][m] = k; if (k < 26) esta = esta * 31 + k + 1; }
+                m++;
+            } while (k != 26 && k != V - 1 && m < LARGA);
+            if (!w) letras_de[i] = m;
+            n += m;
+        }
         gusto /= (float)n;
-        if (gusto > mejor) { mejor = gusto; cual = i; }
-        letras_de[i] = n;
+        u32 este = anterior * 0x9E3779B1 + esta, repite = 0;
+        for (u32 d = 0; d < DICHOS; d++) repite |= dicho[d] == este;
+        if (repite) gusto -= 8388608.0f;                 // Como si cada letra fuera la mitad de probable
+        if (gusto > mejor) { mejor = gusto; cual = i; par = este; dice = esta; }
         for (u32 j = 0; j < H; j++) { h[j] = ahora[j]; x[j] = antes[j]; }
         producto_vector(x, H / 16);
     }
-    for (u32 i = 0; i < IDEAS; i++) {                    // Las cuatro, a la vista
-        pantalla_cursor(19, 1 + i * 20);
+    dicho[dichos++ % DICHOS] = par; anterior = dice;
+    for (u32 i = 0; i < IDEAS; i++) {                    // Todas, a la vista
+        pantalla_cursor(16 + i / 4, 1 + i % 4 * 20);
         pantalla_car(i == cual ? '>' : ' ');
         for (u32 n = 0; n < LARGA; n++) { char c = n < letras_de[i] ? LETRA[idea[i][n]] : ' '; pantalla_car(c == '\n' ? ' ' : c); }
     }
@@ -135,11 +147,11 @@ static void hoja(void) {                                 // Hoja nueva: borra la
     fila = 10; col = 1; largo = 0;
 }
 
-static void renglon_nuevo(void) { col = 1; if (++fila > 18) hoja(); }
+static void renglon_nuevo(void) { col = 1; if (++fila > 14) hoja(); }
 
 static void escribir(u32 k) {                            // Sin partir palabras
     char c = LETRA[k];
-    if (c == '\n') { renglon_nuevo(); if (fila < 18 && fila > 10) fila++; largo = 0; return; }
+    if (c == '\n') { renglon_nuevo(); if (fila < 14 && fila > 10) fila++; largo = 0; return; }
     if (c == ' ' || largo > 60) largo = 0; else palabra[largo++] = c;
     if (col > 78) {
         pantalla_cursor(fila, col - (largo ? largo - 1 : 0));
