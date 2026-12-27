@@ -55,6 +55,19 @@ static class Compilador
     {
         return Assembly.GetExecutingAssembly().GetManifestResourceNames().Where(n => n.StartsWith("ejemplos/")).OrderBy(n => n);
     }
+    public static IEnumerable<string> Pinturas()
+    {
+        return Assembly.GetExecutingAssembly().GetManifestResourceNames().Where(n => n.StartsWith("dibujos/")).OrderBy(n => n);
+    }
+    // Qué es un ejemplo: la primera frase de su primer comentario, que empieza con su nombre y dos puntos
+    public static string Que(string programa)
+    {
+        string c = string.Join(" ", programa.Split('\n').TakeWhile(l => l.StartsWith("//") || l.StartsWith("# ")).Select(l => l.TrimStart('/', '#').Trim()));
+        string q = Regex.Match(c, @"^\w+: (.+?)(?=(?<!\b[A-Z])\. |: |\.?$)").Groups[1].Value;    // La inicial de un nombre no acaba la frase
+        if (q.Length <= 100) return q;
+        int coma = q.LastIndexOf(", ", 100);
+        return coma > 30 ? q.Substring(0, coma) : q.Substring(0, q.LastIndexOf(' ', 97)) + "...";
+    }
 
     static string Correr(string exe, string argumentos, string carpeta, out int codigo)
     {

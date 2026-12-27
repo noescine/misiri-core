@@ -1,4 +1,4 @@
-// flotantes: punto flotante. Cada cuenta se compara bit a bit con la que hizo el compilador.
+// flotantes: cada cuenta de punto flotante se compara bit a bit con la que hizo el compilador.
 #include "misiri.h"
 
 static u32 bits(float x) { union { float f; u32 u; } v = {x}; return v.u; }

@@ -56,7 +56,7 @@ class Ventana : Form
     readonly Button conectar = new Button { Text = "Conectar", AutoSize = true, FlatStyle = FlatStyle.Flat, FlatAppearance = { BorderColor = Tema.Borde } };
     readonly TextBox monitor = Texto();
     readonly TextBox enviar = Campo();
-    TabPage pSalida, pPlaca;
+    TabPage pSalida, pPantalla, pPlaca;
     Canal serie;                                         // null: el monitor está desconectado
     volatile bool quemando;                              // Vivado está poniendo un circuito en la placa
     volatile bool cargando;                              // Un programa va a la placa, o se mide en ella: el monitor no lee
@@ -123,22 +123,32 @@ class Ventana : Form
         // Los ejemplos, por lo que muestran; el que no está aquí queda suelto en el menú. Las pruebas revisan el núcleo con COMPROBAR
         string[][] grupos = {
             new[] { "&Juegos" }.Concat(Inicio.JUEGOS).ToArray(),
-            new[] { "&2D", "arbolito", "atrapa", "faro", "fractal", "giro", "gpu", "jacaranda", "luciernagas", "mundo", "pintar", "tonadas", "vida", "video" },
+            new[] { "&2D", "arbolito", "atrapa", "faro", "fractal", "giro", "gpu", "jacaranda", "luciernagas", "mundo", "pintar", "vida", "video" },
             new[] { "&3D", "anillos", "laberinto", "maqueta", "plaza", "raytracer" },
             new[] { "Pe&riféricos", "grabador", "pines", "red", "sonido", "temperatura" },
-            new[] { "&Cálculo", "flops", "matrices", "modelo", "pi", "sha256" },
+            new[] { "&Redes de neuronas", "modelo", "tonadas" },
+            new[] { "&Cálculo", "flops", "matrices", "pi", "sha256" },
             new[] { "&Núcleo, paso a paso", "avisos", "ciclos", "depurar", "ensamblador", "raros" },
             new[] { "&GPU, paso a paso", "cola", "costos", "cuadro", "estirar", "rombo" },
             new[] { "&Pruebas del núcleo", "enteros", "flash", "flotantes", "funciones", "interrupciones", "mandelbrot", "memoria", "tiempos", "trampas" } };
         var submenus = grupos.Select(g => new ToolStripMenuItem(g[0])).ToArray();
+        var columnas = new Font("Consolas", 10);         // El nombre y lo que es, en dos columnas
         mEjemplos.DropDownItems.AddRange(submenus);
         mEjemplos.DropDownItems.Add(new ToolStripSeparator());
         foreach (string n in Compilador.Ejemplos())
         {
             string nombre = n;
             int g = Array.FindIndex(grupos, x => x.Skip(1).Contains(Path.GetFileNameWithoutExtension(nombre)));
-            quietos.Add(Opcion(g < 0 ? mEjemplos : submenus[g], Path.GetFileName(n), Keys.None,
-                               delegate { Nuevo(Compilador.Recurso(nombre).Replace("\r", ""), nombre.EndsWith(".S")); }));
+            var i = Opcion(g < 0 ? mEjemplos : submenus[g], Path.GetFileName(n).PadRight(18) + Compilador.Que(Compilador.Recurso(n)), Keys.None,
+                           delegate { Nuevo(Compilador.Recurso(nombre).Replace("\r", ""), nombre.EndsWith(".S")); });
+            i.Font = columnas; quietos.Add(i);
+        }
+        var mPinturas = new ToolStripMenuItem("Pin&turas, que se pintan solas");
+        mEjemplos.DropDownItems.Insert(submenus.Length, mPinturas);
+        foreach (string n in Compilador.Pinturas())
+        {
+            string nombre = n;
+            quietos.Add(Opcion(mPinturas, Path.GetFileNameWithoutExtension(n), Keys.None, delegate { Pintura(nombre); }));
         }
         mEjemplos.DropDownItems.Add(new ToolStripSeparator());
         // Los programas del usuario, de su carpeta: no van dentro de MISIRI.exe ni al repositorio
@@ -172,7 +182,7 @@ class Ventana : Form
         selector.Items.Add(new ToolStripLabel("Simulador:") { ForeColor = Tema.Tenue });
         var simulado = new Panel { Dock = DockStyle.Fill };
         simulado.Controls.Add(salida); simulado.Controls.Add(entrada);    // El primero llena lo que deja el otro
-        pSalida = Pestana("Salida", simulado); Pestana("Pantalla", pantalla).BackColor = Color.Black; Pestana("Registros", registros);
+        pSalida = Pestana("Salida", simulado); (pPantalla = Pestana("Pantalla", pantalla)).BackColor = Color.Black; Pestana("Registros", registros);
         selector.Items.Add(new ToolStripSeparator());
         pestanas.SelectedIndexChanged += delegate { MostrarPantalla(); Marcar(); };
         // Con la pantalla a la vista, cada tecla le llega al programa simulado al momento: así se juega
@@ -249,11 +259,19 @@ class Ventana : Form
     }
     void Poner(string texto, string ruta, bool asm)
     {
-        ensamblador = asm; archivo = ruta; editor.Poner(texto, asm); cambiado = false; compilado = null; Titulo();
+        ensamblador = asm; archivo = ruta; editor.Poner(texto, asm); cambiado = false; compilado = null; teclas = null; Titulo();
         cursor.Text = "Renglón 1"; estado.Text = "Listo";
         consola.Clear(); listado.Clear(); LimpiarSimulador();
     }
     void Nuevo(string texto, bool asm) { if (Soltar()) Poner(texto, null, asm); }
+    byte[] teclas;                                       // Las de una pintura: le llegan al programa en cuanto empieza
+    void Pintura(string nombre)
+    {
+        if (!Soltar()) return;
+        Poner(Compilador.Recurso("ejemplos/pintar.c").Replace("\r", ""), null, false);
+        teclas = Encoding.GetEncoding(28591).GetBytes(Compilador.Recurso(nombre));
+        Decir("Es pintar, con las teclas de " + Path.GetFileNameWithoutExtension(nombre) + ": compila, y al simular o cargar en la placa se pinta sola.");
+    }
     void Abrir()
     {
         if (!Soltar()) return;
@@ -425,7 +443,7 @@ class Ventana : Form
 
     void CargarPrograma(bool guardar = false)
     {
-        if (Compilado()) CargarEnPlaca(compilado.Palabras, archivo == null ? "el programa" : Path.GetFileName(archivo), guardar);
+        if (Compilado()) CargarEnPlaca(compilado.Palabras, archivo == null ? "el programa" : Path.GetFileName(archivo), guardar, teclas);
     }
     string carpetaHex;
     void CargarHex()
@@ -453,7 +471,7 @@ class Ventana : Form
     }
 
     // En otro hilo: así no se pierde lo primero que imprime el programa. Con guardar, queda en la flash de J10
-    void CargarEnPlaca(uint[] palabras, string nombre, bool guardar = false)
+    void CargarEnPlaca(uint[] palabras, string nombre, bool guardar = false, byte[] entra = null)
     {
         pestanas.SelectedTab = pPlaca;
         Canal s = Tomar();
@@ -465,7 +483,7 @@ class Ventana : Form
         new Thread(delegate()
         {
             Action<int> avance = p => BeginInvoke((Action)(() => estado.Text = que + ": " + p + " %"));
-            string error = guardar ? Placa.Guardar(s, palabras, avance) : Placa.Cargar(s, palabras, avance);
+            string error = guardar ? Placa.Guardar(s, palabras, avance) : Placa.Cargar(s, palabras, avance, entra);
             BeginInvoke((Action)(() =>
             {
                 cargando = false; conectar.Enabled = true;
@@ -683,7 +701,8 @@ class Ventana : Form
     {
         if (!Compilado()) return;
         Preparar();
-        if (!pantalla.Visible) pestanas.SelectedTab = pSalida;    // Quien está viendo la pantalla simulada, ahí se queda
+        if (teclas != null) { maquina.Mandar(teclas); pestanas.SelectedTab = pPantalla; }
+        else if (!pantalla.Visible) pestanas.SelectedTab = pSalida;    // Quien está viendo la pantalla simulada, ahí se queda
         Decir(salida, "SIMULACIÓN en la PC, no en la placa: cuenta los mismos ciclos que el circuito");
         inicio = salida.TextLength;
         detener = false;

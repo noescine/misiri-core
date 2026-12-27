@@ -1,4 +1,4 @@
-// gpu: el acelerador gráfico de la placa. 512 pelotas de 32 x 32 puntos rebotan a 60 cuadros por segundo en
+// gpu: 512 pelotas de 32 x 32 puntos rebotan a 60 cuadros por segundo en
 // 1280 x 720, sin agrandar los puntos: gpu llena el fondo y copia cada pelota, con su color transparente,
 // y el núcleo solo calcula dónde va cada una. Cuando gpu termina un cuadro
 // avisa con la interrupción 1, y entonces se pide verlo. Después mide lo mismo hecho por el núcleo
