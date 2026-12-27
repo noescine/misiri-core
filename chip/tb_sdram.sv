@@ -8,6 +8,8 @@ module tb_sdram;
     localparam real T = 13.468;
     reg          clk = 0, rst_n = 0;
     always #(T / 2) clk = ~clk;
+    wire         clk_lee;
+    assign #2 clk_lee = ~clk;
 
     reg          pide = 0, pide_leer = 0;
     reg  [25:3]  pide_dir = 0;
