@@ -21,19 +21,33 @@ MISIRI como un solo chip de 130 nanómetros, en el proceso abierto SG13G2 de IHP
 | Dibujo contra compuertas (LVS) | Son el mismo circuito |
 | Compuertas contra Verilog | Doce programas, 243,258 ciclos: todas las patas hacen lo mismo |
 
-El dibujo es un archivo GDS, `misiri_chip.gds.gz`, y está en la [página de versiones](https://github.com/noescine/misiri-core/releases). Se abre con [KLayout](https://www.klayout.de), que es gratuito. Para verlo sin instalar nada, [cada capa está también en `.svg`](../docs/capas/README.md).
+El dibujo es un archivo GDS, `misiri_chip.gds.gz`, y está en la [página de versiones](https://github.com/noescine/misiri-core/releases). Se abre con [KLayout](https://www.klayout.de), que es gratuito. Sin instalar nada se ve con `MISIRI_explorador.exe`, de la misma página, o [capa por capa, en `.svg`](../docs/capas/README.md).
+
+Las compuertas, las memorias y las patas son piezas del proceso abierto de IHP, © IHP PDK Authors, con [licencia Apache 2.0](LICENCIA_IHP.txt). El plano, sus capas y el explorador las llevan adentro: si los compartes, comparte también esa licencia.
 
 ---
 
 ## Cómo estudiarlo
 
-Va de lo que se ve a lo que se calcula. Los cinco primeros pasos se hacen leyendo y con `MISIRI.exe`; ninguno pide la placa.
+Va de lo que se ve a lo que se calcula. Los cinco primeros pasos se hacen leyendo y con el explorador; ninguno pide la placa.
 
 ### 1. Míralo
 
+![El explorador: el chip con sus siete metales separados como los pisos de un edificio y, a la derecha, la lista de capas para prenderlas y apagarlas](../docs/img/explorador.jpg)
+
+Descarga `MISIRI_explorador.exe` de la [página de versiones](https://github.com/noescine/misiri-core/releases) y ábrelo: es este plano completo, en 3D. La primera vez, una visita guiada te lleva por todo el programa y te deja probar cada cosa; dura unos cuatro minutos y se repite con F1. Pide Windows de 64 bits, una tarjeta gráfica con OpenGL 4.3, que también cumplen las integradas de hoy, y 1.5 GB de memoria libre.
+
+| Para | Haz |
+|---|---|
+| Que te lleve | Sigue el *Recorrido*: 35 paradas, del chip completo a un transistor |
+| Ir por tu cuenta | Arrastra para moverte, con el botón derecho para girar, y usa la rueda para acercarte. *Inicio* regresa al chip completo |
+| Saber qué es algo | Haz clic en ello. Dice qué hace, de qué parte es y con quién está conectado, y de ahí se salta a lo que sigue |
+| Encontrar algo del Verilog | Búscalo por su nombre: `u_alu.sum[31]` es la señal de ese módulo |
+| Quitar lo que estorba | En *Capas y partes* se apaga cada piso, se separan todos y se vuela a cada parte |
+
 ![El chip en seis vistas, una por capa de metal: las tres primeras llenas de cables finos; las otras, con los viajes largos y la cuadrícula de la corriente](../docs/img/chip_capas.png)
 
-Abre el ejemplo `maqueta` en `MISIRI.exe` (*Ejemplos › 3D*), compílalo con F7 y simúlalo con F5: es este mismo chip, a escala. Solo, recorre sus ocho partes y sus nueve capas, y a cada una se le acerca hasta que se ven los transistores, los bits de una memoria o los cables. Con el espacio lo tomas tú: `1` a `9` vuelan a una capa, `m` cambia a la lista de las partes, las flechas caminan, y `+` y `-` acercan y alejan. Las nueve capas están también en [`docs/capas/`](../docs/capas/README.md), en `.svg`, con una página para encimarlas. Busca tres cosas:
+El ejemplo `maqueta` de `MISIRI.exe` es el mismo chip, dibujado por MISIRI y con el detalle que cabe en su memoria. Las nueve capas están también en [`docs/capas/`](../docs/capas/README.md), en `.svg`, con una página para encimarlas. Busca tres cosas:
 
 - **Las memorias ocupan casi todo.** Son 6.14 mm² contra 1.32 de compuertas. En un chip, guardar cuesta más lugar que calcular.
 - **Las compuertas se juntan solas** en la franja de en medio, cada una cerca de con quien habla. Las memorias y las patas se pusieron a mano.
@@ -41,9 +55,11 @@ Abre el ejemplo `maqueta` en `MISIRI.exe` (*Ejemplos › 3D*), compílalo con F7
 
 ### 2. Míralo trabajar
 
-![El plano del núcleo con sus secciones por nombre; la sumadora, encendida en rojo, y los cables que le llegan de los registros. A la derecha, los ocho pasos y la cuenta en binario](../docs/img/pasos.png)
+![El núcleo mientras multiplica 25 por 17: los cables de cada sección, encendidos en su color, y abajo una línea de tiempo con lo que trabaja en cada momento](../docs/img/explorador_cuenta.jpg)
 
-Abre `pasos` (*Ejemplos › Núcleo, paso a paso*) y escríbele una cuenta: `25*17` y Enter. El núcleo la hace de verdad, y en el plano se encienden las compuertas que trabajan en cada paso, donde quedaron. Con el espacio se detiene y con `n` pasa al siguiente. Compara la sumadora con el multiplicador: 1,058 compuertas contra 5,322, y las dos cuentas tardan lo mismo, un ciclo.
+En la pestaña *Una cuenta* del explorador, escribe 25 × 17 y dale a *Calcular*. El núcleo lee los dos números de su memoria, los multiplica y guarda el resultado: cuatro instrucciones. Cada compuerta hace su función y tarda lo que dicen las tablas de IHP para un chip típico, con sus cables, así que el resultado sale de ellas y no de la PC. Abajo, la línea de tiempo dice qué sección trabaja en cada momento. Fíjate en dos cosas. La multiplicación queda lista a los 14 nanosegundos de los 36 que dura el ciclo: la segunda mitad es de la memoria de los datos, que contesta cuando el reloj baja, y todo lleva margen para el chip más lento. Y las secciones que nadie pidió también se mueven, porque a todas les llegan los números.
+
+`pasos`, en `MISIRI.exe` (*Ejemplos › Núcleo, paso a paso*), lo cuenta en ocho pasos y corre también en la placa. Compara la sumadora con el multiplicador: 1,058 compuertas contra 5,322, y las dos cuentas tardan lo mismo, un ciclo.
 
 ### 3. Encuentra qué cambia contra la placa
 
@@ -97,6 +113,7 @@ Son las que más costaron. Cada una se contesta leyendo el archivo que va al fin
 | Probar el controlador de la SDRAM y el puente entre dos chips | `bash scripts/verilator.sh tb_sdram tb_puente`, en Linux y con Verilator 5 | Unos minutos |
 | Sacar las compuertas | `PDK_ROOT=... yosys -c chip/sintesis.tcl`, con el proceso de IHP instalado. Deja `chip/red.v` y dice cuánto ocupa | Minutos |
 | Correr los programas en esas compuertas | `PDK_ROOT=... bash chip/simular.sh chip/red.v` | Una hora |
+| Armar el explorador | Descarga `chip.dat` de la página de versiones, ponlo en `build\` y corre `explorador\compilar.cmd`, en Windows. Con `explorador/empacar.py` se saca `chip.dat` de otro plano, de lo que deja `chip.yml` | Segundos; `chip.dat`, unos minutos |
 | Dibujarlo completo | En tu copia del repo en GitHub, *Actions › chip › Run workflow*. Instala todo solo, con las versiones exactas que se usaron | De siete a diez horas |
 
 El proceso de IHP se instala con [`ciel`](https://github.com/fossi-foundation/ciel); el comando, con su versión, está en `chip.yml`.

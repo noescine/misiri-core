@@ -27,10 +27,21 @@ On the left of each picture, the whole layer; on the right, a tiny piece of it, 
 | [![The fifth metal, in purple, over the memories, and a close-up of its wires](docs/img/capa7.png)](docs/capas/chip/7_metal_5.svg?raw=true) | [![An orange grid over the chip, and a close-up of its double bars](docs/img/capa8.png)](docs/capas/chip/8_alimentacion.svg?raw=true) | [![The pads around the chip, and a close-up of one](docs/img/capa9.png)](docs/capas/chip/9_patas.svg?raw=true) |
 | **7 · Metal 5.** 0.73 metres, and the supply of the memories | **8 · Power.** The two thickest metals, in a grid that feeds the whole chip | **9 · Pads.** 152: 123 carry a signal and 29 feed the chip. The gold wire is bonded to the light square |
 
+### Fly through it on your PC
+
+![The explorer: the chip with its seven metals pulled apart like the floors of a building and, on the right, the list of layers to switch on and off](docs/img/explorador.jpg)
+
+**`MISIRI_explorador.exe`** is that same layout, complete and in 3D: every gate, wire and transistor, in its place and to scale. It is on the [releases page](https://github.com/noescine/misiri-core/releases), needs no installation and no board, and its texts are in Spanish. The first time it opens, a guided visit teaches you every part of it.
+
+| | |
+|---|---|
+| ![A close-up of a few transistors: red bars across green and brown blocks, with yellow posts on top](docs/img/explorador_transistor.jpg) | ![The core multiplying 25 by 17: the wires of each section lit in its colour, and below them a timeline of what works at each moment](docs/img/explorador_cuenta.jpg) |
+| **From the chip to one transistor.** A tour of 35 stops, or go wherever you like: click on a gate or a wire to read what it is, what it does and what it connects to | **How it thinks.** Type two numbers and watch it add, subtract, multiply or divide: the result comes from simulating the gates of the layout, which light up as they work |
+
 | It is | Why we can say so |
 |---|---|
 | **Manufacturable** | It uses the cells, memories and rules of a real 130 nm process, IHP's SG13G2, and passes its checks with 0 errors: design rules (DRC), layout against netlist (LVS), antennas and metal density |
-| **Open to inspection** | The `maqueta` example flies over it in 3D, from the whole chip down to one transistor, and `pasos` shows how it does a sum, on a PC with [`MISIRI.exe`](https://github.com/noescine/misiri-core/releases) or on the board. The full layout can be downloaded and [seen layer by layer](docs/capas/README.md). [`chip/`](chip/README.md) explains every step, and GitHub can redo it from scratch |
+| **Open to inspection** | [`MISIRI_explorador.exe`](https://github.com/noescine/misiri-core/releases) flies through it on a PC, from the whole chip down to one transistor, and shows how it does a sum; on the board, the `maqueta` and `pasos` examples do. The full layout can be downloaded and [seen layer by layer](docs/capas/README.md). [`chip/`](chip/README.md) explains every step, and GitHub can redo it from scratch |
 | **Viable** | The same circuit already works on the board. The gates of the layout run twelve programs, in simulation, in the same cycles; they are calculated to reach 27.6 MHz and use 90 to 261 mW |
 
 Until it is fabricated, speed and power are calculations, and the foundry's own review has the last word.
@@ -152,7 +163,7 @@ The same circuit as the board, laid out for a 130 nm chip with open tools and IH
 | Needs outside | Two SDRAMs for the images, a flash with the program, two oscillators and a DVI transmitter |
 | Checked | The layout meets the foundry's rules (DRC) and is the same circuit as the netlist (LVS), and its gates run twelve programs in the same cycles as the RTL |
 
-The `maqueta` example is this chip in 3D, to scale: a guided tour of its eight parts and nine layers, or you fly it yourself with `1` to `9`, the arrows, `+` and `-`. The `pasos` example takes a sum you type and lights up, step by step, the gates that work on it. The layout itself, `misiri_chip.gds.gz`, is on the [releases page](https://github.com/noescine/misiri-core/releases). How it was made, how to study it and what is missing to fabricate it is in [`chip/`](chip/README.md).
+The gates, memories and pads are IHP's, under the [Apache 2.0 licence](chip/LICENCIA_IHP.txt). On a PC, the [explorer](#fly-through-it-on-your-pc) shows all of it. For the board, the `maqueta` example is this chip in 3D, to scale: a guided tour of its eight parts and nine layers, or you fly it yourself with `1` to `9`, the arrows, `+` and `-`. The `pasos` example takes a sum you type and lights up, step by step, the gates that work on it. The layout itself, `misiri_chip.gds.gz`, is on the [releases page](https://github.com/noescine/misiri-core/releases). How it was made, how to study it and what is missing to fabricate it is in [`chip/`](chip/README.md).
 
 ---
 

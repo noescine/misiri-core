@@ -29,10 +29,21 @@ Un chip se fabrica por capas, una encima de otra, y el plano dice qué lleva cad
 | [![El quinto metal, en morado, sobre las memorias, y al lado sus cables](docs/img/capa7.png)](docs/capas/chip/7_metal_5.svg?raw=true) | [![Una cuadrícula naranja que cubre el chip, y al lado sus barras dobles](docs/img/capa8.png)](docs/capas/chip/8_alimentacion.svg?raw=true) | [![Las patas del borde del chip, y al lado una de ellas](docs/img/capa9.png)](docs/capas/chip/9_patas.svg?raw=true) |
 | **7 · Metal 5.** 0.73 metros, y la corriente de las memorias | **8 · Alimentación.** Los dos metales más gruesos, en cuadrícula: reparten la corriente a todo el chip | **9 · Patas.** 152: 123 llevan una señal y 29 lo alimentan. En el cuadro claro se suelda el hilo de oro |
 
+### Vuela por dentro, desde tu PC
+
+![El explorador: el chip con sus siete metales separados como los pisos de un edificio y, a la derecha, la lista de capas para prenderlas y apagarlas](docs/img/explorador.jpg)
+
+**`MISIRI_explorador.exe`** es ese mismo plano, completo y en 3D: cada compuerta, cada cable y cada transistor, en su lugar y a escala. Se descarga de la [página de versiones](https://github.com/noescine/misiri-core/releases), no se instala y no pide la placa ni saber de circuitos: la primera vez que lo abres, una visita guiada te enseña a usarlo, parte por parte.
+
+| | |
+|---|---|
+| ![Un acercamiento a unos transistores: barras rojas que cruzan bloques verdes y cafés, con postes amarillos encima](docs/img/explorador_transistor.jpg) | ![El núcleo mientras multiplica 25 por 17: los cables de cada sección, encendidos en su color, y abajo una línea de tiempo con lo que trabaja en cada momento](docs/img/explorador_cuenta.jpg) |
+| **Del chip a un transistor.** Un recorrido de 35 paradas explica qué es cada cosa y para qué sirve. También vas por donde quieras: un clic en una compuerta o en un cable dice qué es, qué hace y con quién está conectado | **Cómo piensa.** Escribes dos números y ves cómo los suma, resta, multiplica o divide: el resultado sale de simular las compuertas del plano, y se encienden conforme trabajan. Aquí, 25 × 17, frenado hasta que un segundo tuyo son dos milmillonésimas del chip |
+
 | Es | Por qué se puede decir |
 |---|---|
 | **Fabricable** | Está hecho con las celdas, las memorias y las reglas de un proceso real de 130 nanómetros, el SG13G2 de IHP, y pasa sus revisiones con 0 fallas: anchos y separaciones (DRC), que el dibujo sea el mismo circuito (LVS), antenas y densidad de metal |
-| **Explorable** | El ejemplo `maqueta` lo recorre en 3D, del chip completo a un transistor, y `pasos` enseña cómo hace una suma, en una PC con [`MISIRI.exe`](https://github.com/noescine/misiri-core/releases) o en la placa. El plano se descarga completo y [se ve capa por capa](docs/capas/README.md). [`chip/`](chip/README.md) explica cada paso, y GitHub puede volver a hacerlo desde el principio |
+| **Explorable** | [`MISIRI_explorador.exe`](https://github.com/noescine/misiri-core/releases) lo recorre en una PC, del chip completo a un transistor, y enseña cómo hace una cuenta; en la placa lo hacen los ejemplos `maqueta` y `pasos`. El plano se descarga completo y [se ve capa por capa](docs/capas/README.md). [`chip/`](chip/README.md) explica cada paso, y GitHub puede volver a hacerlo desde el principio |
 | **Viable** | El mismo circuito ya trabaja en la placa. Las compuertas del plano corren doce programas, en simulación, en los mismos ciclos; se calcula que irán a 27.6 MHz y gastarán de 90 a 261 miliwatts |
 
 **Lo que falta es fabricarlo.** Hasta entonces, la velocidad y el consumo son cálculos, y la última palabra es la revisión de la propia fábrica. [Cuánto costaría](#qué-falta-y-qué-se-lograría-con-apoyo) está más abajo.
@@ -85,7 +96,7 @@ No hace falta creerle a esta página: cada renglón se puede repetir sin pedir p
 
 **Para apoyarlo, llevarlo a una escuela o preguntar**, abre un [*issue*](https://github.com/noescine/misiri-core/issues): es público y le llega directo al autor.
 
-**Qué no es.** No compite con el procesador de un teléfono: corre a 60 MHz, decenas de veces más lento, y lo suyo es la exactitud. No todo lo de alrededor es propio: el procesador, la GPU, el video, el sonido y la red son diseño de MISIRI, pero en la placa el controlador de la memoria DDR3 es de Xilinx, y en el plano del chip las memorias son de IHP. No está certificado para coches, hospitales ni nada donde una falla lastime a alguien. Y no es un proyecto de gobierno ni tiene apoyo oficial: que aquí se nombre a una institución no quiere decir que lo respalde.
+**Qué no es.** No compite con el procesador de un teléfono: corre a 60 MHz, decenas de veces más lento, y lo suyo es la exactitud. No todo lo de alrededor es propio: el procesador, la GPU, el video, el sonido y la red son diseño de MISIRI, pero en la placa el controlador de la memoria DDR3 es de Xilinx, y en el plano del chip las compuertas, las memorias y las patas son piezas de IHP, con [licencia Apache 2.0](chip/LICENCIA_IHP.txt). No está certificado para coches, hospitales ni nada donde una falla lastime a alguien. Y no es un proyecto de gobierno ni tiene apoyo oficial: que aquí se nombre a una institución no quiere decir que lo respalde.
 
 ---
 
@@ -127,6 +138,8 @@ Todo esto lo dibujan programas de MISIRI: el núcleo decide, la GPU pinta y sale
 **`pasos`** es para quien nunca ha visto trabajar a un procesador. Se le escribe una cuenta, como `25*17`, el núcleo la hace, y en el plano se encienden, en ocho pasos, las compuertas que trabajan: el contador, la memoria, el decodificador, los registros, la sumadora o el multiplicador. Las ocho cosas pasan en un solo tic del reloj.
 
 ![El plano del núcleo con sus secciones por nombre; la sumadora, encendida en rojo, y los cables que le llegan de los registros. A la derecha, los ocho pasos y la cuenta en binario](docs/img/pasos.png)
+
+Las dos las dibuja la placa sola. En una PC, con todo el detalle del plano, está el [explorador](#vuela-por-dentro-desde-tu-pc).
 
 ![Una tira de papel perforado pasa por un peine de metal; el diente que suena está levantado. Abajo, 128 neuronas de colores y 48 barras, con la escogida en naranja](docs/img/tonadas.png)
 
@@ -176,7 +189,7 @@ Está en *Ejemplos › Redes de neuronas*. Ahí mismo está `tonadas`, la caja d
 
 ![La aplicación con el ejemplo jacaranda: el código arriba y, en la pestaña Pantalla, lo que dibuja en HDMI1, un árbol en flor que creció desde un chip enterrado](docs/img/aplicacion.png)
 
-1. Descarga `MISIRI.exe` de la [página de versiones](https://github.com/noescine/misiri-core/releases). Es para Windows y no se instala.
+1. Descarga `MISIRI.exe` de la [página de versiones](https://github.com/noescine/misiri-core/releases). Es para Windows y no se instala. (Para ver el chip por dentro es [`MISIRI_explorador.exe`](#vuela-por-dentro-desde-tu-pc), y con ese basta.)
 2. Descarga un GCC para RISC-V: el menú *Ayuda* lleva a uno gratuito.
 3. Elige un programa en *Ejemplos*, compílalo con **F7** y simúlalo con **F5**: lo que imprime, lo que dibuja, lo que suena y cuántos ciclos tarda. Con la placa, **F8** se lo manda.
 
