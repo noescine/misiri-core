@@ -51,6 +51,9 @@ int main(void) {
     FALLA(7, hueco + 8, "sb %0, 8(%1)", "r"(hueco));
     FALLA(7, codigo, "sw %0, 0(%1)", "r"(codigo));              // La memoria de programa no se escribe
     FALLA(7, (u32)FLASH, "sw %0, 0(%1)", "r"(FLASH));           // Grabar la flash es por el SPI
+    FALLA(5, 0x20002000, "lw %0, 0(%1)", "r"(0x20002000));      // Los aparatos caben en 8 KiB
+    FALLA(7, 0x24000000, "sw %0, 0(%1)", "r"(0x24000000));
+    FALLA(5, (u32)GRAFICO_IMAGEN(1), "lbu %0, 0(%1)", "r"(GRAFICO_IMAGEN(1)));     // La imagen solo se escribe
     FALLA(7, (u32)&TIMER_CUENTA, "sw %0, 0(%1)", "r"(&TIMER_CUENTA));      // Solo lectura
     FALLA(7, (u32)&TIMER_PERIODO, "sb %0, 0(%1)", "r"(&TIMER_PERIODO));    // Los registros van completos
     COMPROBAR(TIMER_PERIODO == 0);

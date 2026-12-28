@@ -89,6 +89,9 @@
 `define CSR_MCAUSE     12'h342
 `define CSR_MTVAL      12'h343
 `define CSR_MIP        12'h344
+`define CSR_TSELECT    12'h7A0
+`define CSR_TDATA1     12'h7A1
+`define CSR_TDATA2     12'h7A2
 `define CSR_MCYCLE     12'hB00
 `define CSR_MINSTRET   12'hB02
 `define CSR_MCYCLEH    12'hB80

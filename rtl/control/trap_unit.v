@@ -8,6 +8,7 @@
 // -----------------------------------------------------------------------------
 module trap_unit (
     input  wire        valid,
+    input  wire        paro,           // Hay un punto de paro en esta instrucción
     input  wire        i_err,          // No hay memoria de programa en esa dirección
     input  wire        illegal,
     input  wire        is_ecall,
@@ -35,12 +36,13 @@ module trap_unit (
 );
     // WFI termina antes de atender la interrupción que esperaba
     assign irq_now = valid & irq_take & ~is_wfi;
-    assign trap    = irq_now | (valid & (i_err | illegal | is_ecall | is_ebreak |
+    assign trap    = irq_now | (valid & (paro | i_err | illegal | is_ecall | is_ebreak |
                                          target_mal | misaligned | d_err));
 
     always @(*) begin
         tval = 32'd0;
         if (irq_now)         begin cause = `CAUSE_IRQ0 + {2'd0, irq_num};                          end
+        else if (paro)       begin cause = `CAUSE_EBREAK;     tval = {pc, 2'b00};                  end
         else if (i_err)      begin cause = `CAUSE_FETCH;      tval = {pc, 2'b00};                  end
         else if (illegal)    begin cause = `CAUSE_ILLEGAL;    tval = instr;                        end
         else if (is_ebreak)  begin cause = `CAUSE_EBREAK;     tval = {pc, 2'b00};                  end

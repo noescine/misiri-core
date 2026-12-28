@@ -21,7 +21,7 @@ module tb_oficiales;
         .clk(clk), .rst_n(rst_n), .core_enable(1'b1), .carga_we(1'b0), .carga_indice('0), .carga_dato(32'd0),
         .irq_vect(7'd0), .irq_ack(irq_ack),
         .x_addr(x_addr), .x_wdata(x_wdata), .x_we(x_we), .x_req(x_req), .x_rdata(32'd0),
-        .x_ready(1'b1), .flash_sck(sck), .flash_cs_n(cs_n), .flash_mosi(mosi), .flash_miso(1'b1)
+        .x_ready(1'b1), .x_firme(1'b0), .flash_sck(sck), .flash_cs_n(cs_n), .flash_mosi(mosi), .flash_miso(1'b1)
     );
 
     // build/oficiales, a partir de dónde está este archivo

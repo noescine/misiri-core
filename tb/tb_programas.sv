@@ -38,7 +38,7 @@ module tb_programas;
         .clk(clk), .rst_n(rst_n), .core_enable(1'b1), .carga_we(1'b0), .carga_indice('0), .carga_dato(32'd0),
         .irq_vect(lineas), .irq_ack(irq_ack),
         .x_addr(x_addr), .x_wdata(x_wdata), .x_we(x_we), .x_req(x_req), .x_rdata(x_rdata),
-        .x_ready(x_ready), .flash_sck(sck), .flash_cs_n(cs_n), .flash_mosi(mosi), .flash_miso(miso)
+        .x_ready(x_ready), .x_firme(1'b0), .flash_sck(sck), .flash_cs_n(cs_n), .flash_mosi(mosi), .flash_miso(miso)
     );
     pullup (miso);                                       // Nadie contesta: se lee 1
     w25q chip (.sck(sck), .cs_n(cs_n), .mosi(mosi), .miso(miso));
@@ -109,7 +109,7 @@ module tb_programas;
             case (dir[31:28])
                 0: begin dato = rom[dir[14:2]]; dato_mal = dir[27:15] != 0 || instr[6:0] == 7'h23; end
                 1: begin dato = ram[dir[16:2]]; dato_mal = dir[27:17] != 0; end
-                2: begin dato = x_rdata;        dato_mal = 0; d_listo = x_ready; end
+                2: begin dato = x_rdata;        dato_mal = dir[27] ? instr[6:0] != 7'h23 : dir[26:13] != 0; d_listo = x_ready | dato_mal; end
                 3: begin
                     dato = en_chip(dir); dato_mal = dir[27:24] != 0 || instr[6:0] == 7'h23 || elegido;
                     d_listo = dato_mal || d_lleva >= ESPERA_D + (libre > ciclos - d_lleva ? libre - ciclos + d_lleva : 0);

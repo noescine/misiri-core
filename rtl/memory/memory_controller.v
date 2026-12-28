@@ -9,7 +9,7 @@
 //
 //   0x0000_0000   imem: programa y constantes; desde el bus de datos, solo lectura
 //   0x1000_0000   dmem: datos
-//   0x2000_0000   bus externo, hasta 0x2FFF_FFFF
+//   0x2000_0000   bus externo: los aparatos, 8 KiB, y desde 0x2800_0000 la imagen, 128 MiB que solo se escriben
 //   0x3000_0000   flash: programa y constantes, solo lectura; 16 MiB. Ejecutar desde aquí cambia la
 //                 última palabra de imem
 //   0x4000_0000   periodo del temporizador        0x4000_0004   su cuenta, solo lectura
@@ -112,12 +112,13 @@ module memory_controller #(
     // ---- Lado de datos
     wire in_imem  = ~|d_addr[31:IW+2];
     wire in_dmem  = (d_addr[31:28] == 4'h1) & ~|d_addr[27:DW+2];
-    wire in_ext   = (d_addr[31:28] == 4'h2);
+    wire afuera   = (d_addr[31:28] == 4'h2);
     wire in_flash = (d_addr[31:24] == 8'h30);
     wire in_regs  = (d_addr[31:4] == 28'h400_0000);
     wire in_spi   = in_regs & d_addr[3];
     wire reading  = ~|d_we;
     wire writing  = &d_we;                                 // Una palabra completa
+    wire in_ext   = afuera & (d_addr[27] ? ~reading : ~|d_addr[26:13]);
 
     assign d_err = d_req & ~((in_imem & reading) | in_dmem | in_ext |
                              (in_flash & reading & ~flash_err) |
@@ -147,7 +148,7 @@ module memory_controller #(
     wire [31:0] imem_data, dmem_data;
     // Lo de las dos memorias llega a medio ciclo: solo le falta un paso, y keep evita que la síntesis
     // lo mezcle con lo demás
-    (* keep = "true" *) wire [31:0] others = in_ext ? x_rdata : (in_flash ? flash_rdata : reg_data) & {32{in_flash | in_regs}};
+    (* keep = "true" *) wire [31:0] others = afuera ? x_rdata : (in_flash ? flash_rdata : reg_data) & {32{in_flash | in_regs}};
     assign d_rdata = (dmem_data & {32{in_dmem}}) | (imem_data & {32{in_imem}}) | others;
 
     imem #(.WORDS(IMEM_WORDS), .FILE(IMEM_FILE)) u_imem (

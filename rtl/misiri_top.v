@@ -31,6 +31,7 @@ module misiri_top #(
     input  wire [31:0] d_rdata,
     input  wire        d_err,              // 0 mientras d_req vale 0
     input  wire        d_ready,            // Solo cuenta mientras d_req vale 1
+    input  wire        d_firme,            // 1: a la petición en curso ya no la puede cortar una interrupción
 
     // Interrupciones
     input  wire [7:0]  irq_vect,
@@ -72,11 +73,11 @@ module misiri_top #(
     wire [11:0] csr_addr;
     wire        alu_src, fp_valid, reg_write, mem_read, mem_write, mem_signed;
     wire        is_branch, is_jal, is_jalr, csr_write, csr_imm;
-    wire        is_ecall, is_ebreak, is_mret, is_wfi, decode_illegal;
+    wire        is_ecall, is_ebreak, is_mret, is_wfi, decode_illegal, paro;
 
     decode #(.FPU(FPU)) u_decode (
         .instr       (i_rdata),
-        .valid       (valid & i_ready & ~i_err),
+        .valid       (valid & i_ready & ~i_err & ~paro),
         .frm         (frm),
         .rs1         (rs1),
         .rs2         (rs2),
@@ -268,6 +269,7 @@ module misiri_top #(
         .irq_wake    (irq_wake),
         .irq_take    (irq_take),
         .irq_num     (irq_num),
+        .paro        (paro),
         .fp_valid    (fp_valid),
         .fp_flags    (fp_flags),
         .frm         (frm)
@@ -275,6 +277,7 @@ module misiri_top #(
 
     trap_unit u_trap_unit (
         .valid       (valid),
+        .paro        (paro),
         .i_err       (i_err),
         .illegal     (decode_illegal | csr_illegal),
         .is_ecall    (is_ecall),
@@ -284,7 +287,7 @@ module misiri_top #(
         .misaligned  (misaligned),
         .mem_write   (mem_write),
         .d_err       (d_err),
-        .irq_take    (irq_take),
+        .irq_take    (irq_take & ~d_firme),
         .irq_num     (irq_num),
         .pc          (pc),
         .instr       (i_rdata),

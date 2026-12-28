@@ -54,6 +54,8 @@ package modelo_nucleo;
         bit [7:0]  mie, mip, irq_antes;
         bit [2:0]  frm;
         bit [4:0]  fflags;
+        bit        para;                        // El punto de paro está puesto
+        bit [31:0] punto;
         bit [63:0] mcycle, minstret;
         int        paso;                        // Ciclos que lleva la instrucción en curso
         // ---- Lo que debe verse en los pines en el ciclo que se acaba de calcular
@@ -65,10 +67,11 @@ package modelo_nucleo;
         int        hecha, causa;                // Instrucción terminada y causa de la trampa, o -1
         bit        tomado;                      // El salto condicional se tomó
         bit        espera;                      // La memoria todavía no contesta
+        bit        paro;                        // Llegó al punto de paro
 
         function void reiniciar();
             pc = arranque; valido = 0; mie_g = 0; mpie_g = 0; mie = 0; mip = 0; irq_antes = 0; mtvec = 0;
-            frm = 0; fflags = 0; mcycle = 0; minstret = 0; paso = 0;
+            frm = 0; fflags = 0; mcycle = 0; minstret = 0; paso = 0; para = 0;
         endfunction
 
         function int buscar(bit [31:0] instr);
@@ -108,6 +111,9 @@ package modelo_nucleo;
                 12'h342: v = mcause;
                 12'h343: v = mtval;
                 12'h344: v = mip << 16;
+                12'h7a0: v = 0;                         // Hay un solo punto de paro
+                12'h7a1: v = 32'h2000_0000 | (para ? 32'h44 : 0);
+                12'h7a2: v = punto;
                 12'hb00: v = mcycle[31:0];
                 12'hb80: v = mcycle[63:32];
                 12'hb02: v = minstret[31:0];
@@ -133,18 +139,20 @@ package modelo_nucleo;
                             bit i_listo = 1, bit d_listo = 1);
             int k = -1;
             bit [63:0] siguiente = mcycle + 1;
-            i_req = 0; d_req = 0; d_we = 0; irq_ack = 0; hecha = -1; causa = -1; espera = 0;
+            i_req = 0; d_req = 0; d_we = 0; irq_ack = 0; hecha = -1; causa = -1; espera = 0; paro = 0;
             if (en && !valido) begin
                 i_req = 1; i_addr = pc; valido = 1; mcycle = siguiente;
             end else if (en) begin
-                if (i_listo && !i_err) k = buscar(instr);
+                paro = para && mie_g && pc == punto;     // Con las interrupciones apagadas no actúa
+                if (i_listo && !i_err && !paro) k = buscar(instr);
                 if (mie_g && (mip & mie) != 0 && !(k >= 0 && TABLA[k].nombre == "WFI")) begin
                     int n = 0;
                     while (!(mip[n] && mie[n])) n++;
                     irq_ack = 1 << n;
-                    trampa(1, 16 + n, 0);
+                    trampa(1, 16 + n, 0); paro = 0;
                 end
-                else if (!i_listo) espera = 1;
+                else if (!i_listo) begin espera = 1; paro = 0; end
+                else if (paro) trampa(0, 3, pc);
                 else if (i_err) trampa(0, 1, pc);
                 else if (k < 0) trampa(0, 2, instr);
                 else if (TABLA[k].nombre == "WFI" && (mip & mie) == 0) ;       // Sigue esperando
@@ -240,6 +248,8 @@ package modelo_nucleo;
                             12'h341: mepc = w & ~32'd3;
                             12'h342: mcause = w & 32'h8000_001f;
                             12'h343: mtval = w;
+                            12'h7a1: para = w[2] && w[6];
+                            12'h7a2: punto = w & ~32'd3;
                             // Escribir un contador sustituye su incremento de ese ciclo
                             12'hb00: ciclos_sig = {mcycle[63:32], w};
                             12'hb80: ciclos_sig = {w, mcycle[31:0]};

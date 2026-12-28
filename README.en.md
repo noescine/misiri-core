@@ -78,8 +78,8 @@ What it does **not** promise is a fast clock: most instructions do their whole t
 | What | How much |
 |---|---|
 | Memory | 32 KiB for the program, 128 KiB for data and up to 16 MiB of SPI flash |
-| Clock | 60 MHz on the board; 62.9 MHz at most, 63.8 without floating point |
-| Size | 4,260 LUTs, 20 % of the FPGA; 2,329 without floating point |
+| Clock | 60 MHz on the board; 62.9 MHz at most, 63.3 without floating point |
+| Size | 4,332 LUTs, 21 % of the FPGA; 2,365 without floating point |
 | CoreMark, measured on the board | 3.69 per MHz: 221 at 60 MHz (GCC 15.2, `-O2 -funroll-all-loops -mbranch-cost=1`). Three runs gave exactly the same 678,041,603 cycles. `scripts/sw/coremark.py` repeats it |
 | Interrupts | Eight lines with fixed priority. The handler starts two cycles after the line goes up, always |
 | 2D graphics, on the board | 1280 × 720 at 60 frames per second, drawn by a GPU while the core does something else: 1,800 sprites with a transparent colour, or 512 balls of 32 × 32 that cost the core 0.21 ms per frame |
@@ -112,7 +112,7 @@ int main(void) {
 }
 ```
 
-To step through a program on the board, put `depurar();` in it and connect GDB over the UART: breakpoints, watched variables and backtraces work with no debug hardware, because every instruction takes a known number of cycles.
+To step through a program on the board, put `depurar();` in it and connect GDB over the UART: breakpoints, watched variables and backtraces. One breakpoint is in hardware; the rest needs none, because every instruction takes a known number of cycles.
 
 Without a program, the board starts a console on the monitor: type `help`, a line of C or, with the network cable plugged in, `ping google.com`.
 
@@ -173,7 +173,8 @@ In one cycle, `imem` delivers the instruction on the rising edge of the clock, `
 |---|---|
 | `0x00000000` to `0x00007FFF` | `imem`: the program and its constants, read-only |
 | `0x10000000` to `0x1001FFFF` | `dmem`: data |
-| `0x20000000` to `0x2FFFFFFF` | The external bus: on the board, its devices, the GPU and the image in DDR3 |
+| `0x20000000` to `0x20001FFF` | The external bus, devices: console, screen, GPU, pins, sound and network |
+| `0x28000000` to `0x2FFFFFFF` | The external bus, images: write only. On the board they live in the DDR3 |
 | `0x30000000` to `0x30FFFFFF` | The flash, read-only |
 | `0x40000000` to `0x4000000F` | The timer, and the SPI port that erases and writes the flash |
 | Any other | A trap: nothing is ignored in silence |
@@ -182,7 +183,7 @@ In one cycle, `imem` delivers the instruction on the rising edge of the clock, `
 
 ## Verification
 
-Each test compares the RTL with a reference model written separately, cycle by cycle: 240,000 random instructions with interrupts, bus errors and slow memories, 132,000 floating-point cases, 400,000 cycles of memory traffic, and tests for the GPU, HDMI, USB, Ethernet and every other device. The official [`riscv-tests`](https://github.com/riscv-software-src/riscv-tests) that apply also pass, all 73. Out of 273 bugs planted on purpose, the tests catch 269; the other four do not change what the circuit does.
+Each test compares the RTL with a reference model written separately, cycle by cycle: 240,000 random instructions with interrupts, bus errors and slow memories, 132,000 floating-point cases, 400,000 cycles of memory traffic, and tests for the GPU, HDMI, USB, Ethernet and every other device. The official [`riscv-tests`](https://github.com/riscv-software-src/riscv-tests) that apply also pass, all 74. Out of 273 bugs planted on purpose, the tests catch 269; the other four do not change what the circuit does.
 
 With Vivado and Python 3, from the root of the repository:
 

@@ -30,6 +30,7 @@ module misiri_soc #(
     output wire        x_req,
     input  wire [31:0] x_rdata,
     input  wire        x_ready,
+    input  wire        x_firme,            // Una interrupción no la puede cortar: del otro lado ya se hizo (ver chip/puente_nucleo.v)
 
     // Memoria flash W25Q
     output wire        flash_sck,
@@ -64,6 +65,7 @@ module misiri_soc #(
         .d_rdata     (d_rdata),
         .d_err       (d_err),
         .d_ready     (d_ready),
+        .d_firme     (x_firme),
         .irq_vect    ({irq_vect, timer_irq}),
         .irq_ack     ({irq_ack, timer_ack})
     );

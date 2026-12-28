@@ -717,7 +717,7 @@ static void gdb_de_texto(const char *t, u32 a, u32 n) {
     }
 }
 static u32 gdb_existe(u32 a, u32 n) {
-    return n < GDB_TEXTO / 2 && (a + n <= 0x7FFC || (a >= 0x10000000 && a + n <= 0x10020000) || a >> 28 == 2 || a >> 28 == 3);
+    return n < GDB_TEXTO / 2 && (a + n <= 0x7FFC || (a >= 0x10000000 && a + n <= 0x10020000) || a >> 13 == 0x20000000 >> 13 || a >> 24 == 0x30);
 }
 
 static __attribute__((used)) u32 gdb_atender(void) {     // Devuelve en cuántos ciclos debe avisar el temporizador; 0: nunca
@@ -742,7 +742,7 @@ static __attribute__((used)) u32 gdb_atender(void) {     // Devuelve en cuántos
             }
             if (gdb.busca && !pare) return GDB_DEMORA;
         } else if (!pare) return FRECUENCIA / 100;
-    } else if (causa == 3) gdb.pc += 4;                  // Un ebreak: se sigue después de él
+    } else if (causa == 3) { if (*(u32 *)gdb.pc == 0x100073) gdb.pc += 4; }              // Un ebreak: se sigue después de él
     else dice = causa == 2 ? "S04" : causa == 5 || causa == 7 || causa == 1 ? "S0b" : "S0a";
     gdb_mandar(dice);
     if (*dice == 'W') FIN = gdb.x[10];                    // No alcanzó a escribirlo
@@ -775,12 +775,16 @@ static __attribute__((used)) u32 gdb_atender(void) {     // Devuelve en cuántos
             }
         } else if (c == 's' || c == 'c' || c == 'D' || c == 'k') {
             gdb.paso = c == 's'; gdb.busca = 0; gdb.demora = GDB_DEMORA;
+            escribir_csr(tdata1, 0);
             if (c == 'D') gdb_mandar("OK");
             if (c == 'D' || c == 'k') return 0;          // GDB se va, y el programa sigue solo
             if (c == 's') return GDB_DEMORA;
-            gdb.busca = gdb.ojo != &gdb.visto;
-            for (; k < GDB_PUNTOS; k++) gdb.busca |= gdb.punto[k] != (u32)GDB_LIBRE;
-            return gdb.busca ? GDB_DEMORA : FRECUENCIA / 100;
+            for (; k < GDB_PUNTOS; k++) if (gdb.punto[k] != (u32)GDB_LIBRE) { n++; a = gdb.punto[k]; }
+            gdb.busca = n > 1 || gdb.ojo != &gdb.visto;
+            if (gdb.busca) return GDB_DEMORA;
+            escribir_csr(tdata2, a);                     // Un solo punto: lo espera el circuito
+            escribir_csr(tdata1, n ? 0x20000044 : 0);
+            return FRECUENCIA / 100;
         }
         gdb_mandar(dice);
     }

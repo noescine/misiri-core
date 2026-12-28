@@ -18,7 +18,6 @@ GRUPOS = ("rv32ui", "rv32um", "rv32uf", "rv32mi")
 NO_APLICAN = {                                           # Prueban algo que MISIRI no tiene
     "rv32ui-fence_i": "programas que se reescriben mientras corren",
     "rv32ui-ma_data": "accesos mal alineados sin trampa",
-    "rv32mi-breakpoint": "puntos de parada en el circuito",
     "rv32mi-pmpaddr": "protección de memoria",
     "rv32mi-zicntr": "contadores para el modo usuario",
 }
