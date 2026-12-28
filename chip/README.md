@@ -12,34 +12,40 @@ MISIRI como un solo chip de 130 nanómetros, en el proceso abierto SG13G2 de IHP
 
 | Qué | Cuánto |
 |---|---|
-| Mide | 4.09 × 3.66 mm, con 90,675 compuertas y 23 memorias |
+| Mide | 4.09 × 3.66 mm, con 95,736 compuertas y 23 memorias: unos 10.6 millones de transistores, nueve de cada diez en las memorias |
 | Patas | 152: 123 de señal, a 3.3 V, y 29 de alimentación. Lo de adentro va a 1.2 V |
-| Cable | 5.70 metros, con 584,741 pasos de una capa a otra |
+| Cable | 5.81 metros, con 605,309 pasos de una capa a otra |
 | Reloj | 27.648 MHz para el núcleo y 74.25 para el video, la GPU y la SDRAM, en el chip más lento que puede salir de la fábrica (1.08 V y 125 °C) |
-| Consumo, a 1.2 V y 25 °C | 89 mW calculando y 261 dibujando con la GPU |
+| Consumo, a 1.2 V y 25 °C | 90 mW calculando y 261 dibujando con la GPU |
 | Reglas de la fábrica (DRC) | 0 errores, 0 antenas y ninguna zona con poco metal |
 | Dibujo contra compuertas (LVS) | Son el mismo circuito |
 | Compuertas contra Verilog | Doce programas, 243,258 ciclos: todas las patas hacen lo mismo |
 
-El dibujo es un archivo GDS. Todavía no se publica: se está rehaciendo con más margen en el reloj de la SDRAM, que hoy cumple sin que sobre nada.
+El dibujo es un archivo GDS, `misiri_chip.gds.gz`, y está en la [página de versiones](https://github.com/noescine/misiri-core/releases). Se abre con [KLayout](https://www.klayout.de), que es gratuito. Para verlo sin instalar nada, [cada capa está también en `.svg`](../docs/capas/README.md).
 
 ---
 
 ## Cómo estudiarlo
 
-Va de lo que se ve a lo que se calcula. Los cuatro primeros pasos se hacen leyendo y con `MISIRI.exe`; ninguno pide la placa.
+Va de lo que se ve a lo que se calcula. Los cinco primeros pasos se hacen leyendo y con `MISIRI.exe`; ninguno pide la placa.
 
 ### 1. Míralo
 
 ![El chip en seis vistas, una por capa de metal: las tres primeras llenas de cables finos; las otras, con los viajes largos y la cuadrícula de la corriente](../docs/img/chip_capas.png)
 
-Abre el ejemplo `maqueta` en `MISIRI.exe` (*Ejemplos › 3D*), compílalo con F7 y simúlalo con F5: es este mismo chip, a escala, y gira solo. Señala cada parte y después recorre las nueve capas: quita las que tapan a la que sigue, se le acerca y abre un recuadro con un pedazo del plano, donde se ven los transistores, los bits de una memoria o los cables. Con `c` empieza por las capas, con `n` pasa a la siguiente, con el espacio se detiene ahí y con `1` a `9` se prenden y se apagan, para verlas juntas. Las nueve están también en la [portada](../README.md#el-chip-ya-tiene-plano-recórrelo-capa-por-capa). Busca tres cosas:
+Abre el ejemplo `maqueta` en `MISIRI.exe` (*Ejemplos › 3D*), compílalo con F7 y simúlalo con F5: es este mismo chip, a escala. Solo, recorre sus ocho partes y sus nueve capas, y a cada una se le acerca hasta que se ven los transistores, los bits de una memoria o los cables. Con el espacio lo tomas tú: `1` a `9` vuelan a una capa, `m` cambia a la lista de las partes, las flechas caminan, y `+` y `-` acercan y alejan. Las nueve capas están también en [`docs/capas/`](../docs/capas/README.md), en `.svg`, con una página para encimarlas. Busca tres cosas:
 
-- **Las memorias ocupan casi todo.** Son 6.14 mm² contra 1.24 de compuertas. En un chip, guardar cuesta más lugar que calcular.
+- **Las memorias ocupan casi todo.** Son 6.14 mm² contra 1.32 de compuertas. En un chip, guardar cuesta más lugar que calcular.
 - **Las compuertas se juntan solas** en la franja de en medio, cada una cerca de con quien habla. Las memorias y las patas se pusieron a mano.
 - **Cada metal tiene un oficio.** En la imagen, arriba van el 1, el 2 y el 3, y abajo, el 4, el 5 y los dos gruesos juntos. El 1 lleva la corriente a las compuertas; el 2 y el 3, casi todas las señales, uno a lo alto y el otro a lo ancho; el 4 y el 5, los viajes largos y la corriente de las memorias, y los gruesos, la de todo el chip.
 
-### 2. Encuentra qué cambia contra la placa
+### 2. Míralo trabajar
+
+![El plano del núcleo con sus secciones por nombre; la sumadora, encendida en rojo, y los cables que le llegan de los registros. A la derecha, los ocho pasos y la cuenta en binario](../docs/img/pasos.png)
+
+Abre `pasos` (*Ejemplos › Núcleo, paso a paso*) y escríbele una cuenta: `25*17` y Enter. El núcleo la hace de verdad, y en el plano se encienden las compuertas que trabajan en cada paso, donde quedaron. Con el espacio se detiene y con `n` pasa al siguiente. Compara la sumadora con el multiplicador: 1,058 compuertas contra 5,322, y las dos cuentas tardan lo mismo, un ciclo.
+
+### 3. Encuentra qué cambia contra la placa
 
 El núcleo, la GPU y los aparatos son **el mismo Verilog**, [`rtl/misiri_completo.v`](../rtl/misiri_completo.v). Lo que una FPGA ya trae hecho, en un chip hay que ponerlo, y es lo que hay en esta carpeta. Ábrelos en este orden:
 
@@ -54,7 +60,7 @@ El núcleo, la GPU y los aparatos son **el mismo Verilog**, [`rtl/misiri_complet
 
 Las instrucciones tardan los mismos ciclos que en la placa. Lo que cambia es cuánto dura cada ciclo.
 
-### 3. Sigue el camino, del Verilog al dibujo
+### 4. Sigue el camino, del Verilog al dibujo
 
 Cada paso toma lo que dejó el anterior. [`chip.yml`](../.github/workflows/chip.yml) los corre todos, en orden, y es buen resumen.
 
@@ -70,7 +76,7 @@ Cada paso toma lo que dejó el anterior. [`chip.yml`](../.github/workflows/chip.
 | 8 | **Simular las compuertas** | Verilator | [`simular.sh`](simular.sh), [`tb_chip.sv`](tb_chip.sv) | Los programas entran por el USB del chip y salen por sus patas |
 | 9 | **Consumo** | OpenSTA | [`consumo.tcl`](consumo.tcl) | Cuenta cuántas veces cambió cada cable en el paso 8 |
 
-### 4. Contesta estas preguntas
+### 5. Contesta estas preguntas
 
 Son las que más costaron. Cada una se contesta leyendo el archivo que va al final.
 
@@ -80,7 +86,7 @@ Son las que más costaron. Cada una se contesta leyendo el archivo que va al fin
 4. **¿Por qué hay celdas que solo sirven para atrasar una señal?** Un dato que llega demasiado pronto pisa al anterior, y eso no se arregla con un reloj más lento ([`chip.yml`](../.github/workflows/chip.yml), las dos correcciones).
 5. **¿Por qué 180 de los 261 mW al dibujar son de las patas?** Mover una señal afuera del chip cuesta mucho más que adentro ([`consumo.tcl`](consumo.tcl)).
 
-### 5. Repítelo
+### 6. Repítelo
 
 | Qué | Cómo | Tarda |
 |---|---|---|

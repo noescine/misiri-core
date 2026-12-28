@@ -68,7 +68,7 @@ EXTRA_EXCLUDED_CELLS: ["sg13g2_IOPad*"]   # Las patas también son amplificadore
 PNR_CORNERS: [nom_slow_1p08V_125C]
 RSZ_CORNERS: [nom_slow_1p08V_125C]
 CTS_CORNERS: [nom_slow_1p08V_125C]
-PL_RESIZER_HOLD_SLACK_MARGIN: 0.45
+PL_RESIZER_HOLD_SLACK_MARGIN: 0.6
 PL_RESIZER_SETUP_SLACK_MARGIN: 1.2
 # Los cables. En los primeros trazos faltan lugares, y el trazo fino los encuentra; las señales lentas se refuerzan con su
 # cable ya medido; y cada antena que quede se corrige hasta en seis vueltas
