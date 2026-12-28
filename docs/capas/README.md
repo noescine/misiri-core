@@ -21,15 +21,15 @@ De abajo hacia arriba, como se fabrican:
 
 | Capa | Qué es | El chip completo | De cerca |
 |---|---|---|---|
-| 1 · Compuertas | 95,736 circuitos chiquitos que hacen las cuentas, cada uno del color de su parte: el núcleo, azul; el punto flotante, morado; la GPU, naranja | [Ver](chip/1_compuertas.svg) | [Sus transistores](cerca/1_compuertas.svg) |
-| 2 · Memorias | 23. Las grandes guardan el programa y los datos; lo que está en lleno son sus bits | [Ver](chip/2_memorias.svg) | [Los bits](cerca/2_memorias.svg) |
-| 3 · Metal 1 | Los rieles que le llevan corriente a cada fila de compuertas, y el dibujo interior de cada una | [Ver](chip/3_metal_1.svg) | [Ver](cerca/3_metal_1.svg) |
-| 4 · Metal 2 | Señales, de arriba a abajo: 1.87 metros | [Ver](chip/4_metal_2.svg) (4.7 MB) | [Ver](cerca/4_metal_2.svg) |
-| 5 · Metal 3 | Señales, de lado a lado: 2.53 metros | [Ver](chip/5_metal_3.svg) (2 MB) | [Ver](cerca/5_metal_3.svg) |
-| 6 · Metal 4 | Viajes largos, de arriba a abajo: 0.66 metros | [Ver](chip/6_metal_4.svg) | [Ver](cerca/6_metal_4.svg) |
-| 7 · Metal 5 | Viajes largos, de lado a lado: 0.73 metros, y la corriente de las memorias | [Ver](chip/7_metal_5.svg) | [Ver](cerca/7_metal_5.svg) |
-| 8 · Alimentación | Los dos metales más gruesos: la corriente de todo el chip | [Ver](chip/8_alimentacion.svg) | [Ver](cerca/8_alimentacion.svg) |
-| 9 · Patas | 152, por donde entra y sale todo | [Ver](chip/9_patas.svg) | [Dos patas](cerca/9_patas.svg) |
+| 1 · Compuertas | 95,736 circuitos chiquitos que hacen las cuentas, cada uno del color de su parte: el núcleo, azul; el punto flotante, morado; la GPU, naranja | [Ver](chip/1_compuertas.svg?raw=true) | [Sus transistores](cerca/1_compuertas.svg?raw=true) |
+| 2 · Memorias | 23. Las grandes guardan el programa y los datos; lo que está en lleno son sus bits | [Ver](chip/2_memorias.svg?raw=true) | [Los bits](cerca/2_memorias.svg?raw=true) |
+| 3 · Metal 1 | Los rieles que le llevan corriente a cada fila de compuertas, y el dibujo interior de cada una | [Ver](chip/3_metal_1.svg?raw=true) | [Ver](cerca/3_metal_1.svg?raw=true) |
+| 4 · Metal 2 | Señales, de arriba a abajo: 1.87 metros | [Ver](chip/4_metal_2.svg?raw=true) (4.7 MB) | [Ver](cerca/4_metal_2.svg?raw=true) |
+| 5 · Metal 3 | Señales, de lado a lado: 2.53 metros | [Ver](chip/5_metal_3.svg?raw=true) (2 MB) | [Ver](cerca/5_metal_3.svg?raw=true) |
+| 6 · Metal 4 | Viajes largos, de arriba a abajo: 0.66 metros | [Ver](chip/6_metal_4.svg?raw=true) | [Ver](cerca/6_metal_4.svg?raw=true) |
+| 7 · Metal 5 | Viajes largos, de lado a lado: 0.73 metros, y la corriente de las memorias | [Ver](chip/7_metal_5.svg?raw=true) | [Ver](cerca/7_metal_5.svg?raw=true) |
+| 8 · Alimentación | Los dos metales más gruesos: la corriente de todo el chip | [Ver](chip/8_alimentacion.svg?raw=true) | [Ver](cerca/8_alimentacion.svg?raw=true) |
+| 9 · Patas | 152, por donde entra y sale todo | [Ver](chip/9_patas.svg?raw=true) | [Dos patas](cerca/9_patas.svg?raw=true) |
 
 **Qué trae cada uno.** Los del chip completo llevan todos los cables que unen las partes, con su ancho verdadero, y cada compuerta como un rectángulo. Los de cerca son un pedacito con todas sus figuras: también los cuadritos que unen un piso con el de abajo y el dibujo de adentro de las compuertas, de las memorias y de las patas. Ese dibujo es de la [biblioteca abierta de IHP](https://github.com/IHP-GmbH/IHP-Open-PDK), con licencia Apache 2.0.
 
