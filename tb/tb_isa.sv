@@ -41,7 +41,7 @@ module tb_isa #(parameter FPU = 1);
         .i_addr(i_addr), .i_req(i_req), .i_rdata(i_ready ? instr : basura), .i_err(i_ready ? i_err : basura_err),
         .i_ready(i_ready),
         .d_addr(d_addr), .d_wdata(d_wdata), .d_we(d_we), .d_req(d_req), .d_rdata(d_rdata), .d_err(d_err),
-        .d_ready(d_ready),
+        .d_ready(d_ready), .d_firme(1'b0),
         .irq_vect(irq), .irq_ack(irq_ack)
     );
 
@@ -49,6 +49,7 @@ module tb_isa #(parameter FPU = 1);
     nucleo m = new();
     int    total = 0, congelados = 0, resets = 0, esperas = 0, vectorizadas = 0;
     int    esperas_i = 0, esperas_d = 0, cortadas = 0;   // Ciclos de espera e interrupciones que la cortaron
+    int    paros = 0;
     bit    esperaba = 0;
     int    veces [0:TOTAL-1], tomados [0:TOTAL-1], causas [0:63];
     int    k_actual = -1;                                // TOTAL: con algún bit cambiado
@@ -68,9 +69,10 @@ module tb_isa #(parameter FPU = 1);
     endfunction
 
     function automatic bit [11:0] csr_al_azar();
-        bit [11:0] conocidos [0:19] = '{12'h001, 12'h002, 12'h003, 12'h300, 12'h300, 12'h301, 12'h304, 12'h304, 12'h305,
-            12'h340, 12'h341, 12'h342, 12'h343, 12'h344, 12'hb00, 12'hb02, 12'hb80, 12'hb82, 12'hf14, 12'h323};
-        return ($urandom_range(0, 15) == 0) ? $urandom() : conocidos[$urandom_range(0, 19)];
+        bit [11:0] conocidos [0:23] = '{12'h001, 12'h002, 12'h003, 12'h300, 12'h300, 12'h301, 12'h304, 12'h304, 12'h305,
+            12'h340, 12'h341, 12'h342, 12'h343, 12'h344, 12'hb00, 12'hb02, 12'hb80, 12'hb82, 12'hf14, 12'h323,
+            12'h7a0, 12'h7a1, 12'h7a1, 12'h7a2};
+        return ($urandom_range(0, 15) == 0) ? $urandom() : conocidos[$urandom_range(0, 23)];
     endfunction
 
     // Escoge la siguiente instrucción conociendo el estado, para que la mayoría no termine en trampa
@@ -135,6 +137,7 @@ module tb_isa #(parameter FPU = 1);
         m.arranque = BOOT; m.con_fpu = FPU;
         for (int j = 1; j < 32; j++) begin m.x[j] = valor_al_azar(); dut.u_regfile.regs[j] = m.x[j]; end
         dut.u_csr_file.mscratch = 0; dut.u_csr_file.mepc = 0; dut.u_csr_file.mtval = 0;
+        dut.u_csr_file.punto = 0;
         {dut.u_csr_file.cause_irq, dut.u_csr_file.cause_code} = 0;
         m.reiniciar();
         @(posedge clk) #1 rst_n = 1;
@@ -155,6 +158,10 @@ module tb_isa #(parameter FPU = 1);
                 m.mie_g = 1;         dut.u_csr_file.mie_bit = 1;
                 m.mie = $urandom();  dut.u_csr_file.mie = m.mie;
             end
+            if ($urandom_range(0, 49) == 0) begin        // Un punto de paro en la que sigue
+                m.para = 1;          dut.u_csr_file.para = 1;
+                m.punto = m.pc + 4;  dut.u_csr_file.punto = m.punto >> 2;
+            end
             if (esperando > 30) begin                    // Un WFI sin nada que lo despierte
                 m.mie = 8'hff; dut.u_csr_file.mie = 8'hff; irq = 8'h10; esperando = 0;
             end
@@ -173,7 +180,7 @@ module tb_isa #(parameter FPU = 1);
             if (!en) congelados++;
             if (m.espera) begin if (i_ready) esperas_d++; else esperas_i++; end
             if (esperaba && m.causa >= 32) cortadas++;
-            if (en) esperaba = m.espera;
+            if (en) begin esperaba = m.espera; paros += m.paro; end
             if (m.hecha >= 0) begin veces[m.hecha]++; tomados[m.hecha] += m.tomado; total++; end
             if (m.causa >= 0) begin causas[m.causa]++; total++; if (m.causa >= 32 && m.mtvec[0]) vectorizadas++; end
             if (m.i_req) esperando = 0;
@@ -199,6 +206,7 @@ module tb_isa #(parameter FPU = 1);
         $display("Ciclos congelados %0d, ciclos en WFI %0d, resets %0d", congelados, esperas, resets);
         $display("Ciclos esperando la instruccion %0d, el dato %0d; interrupciones que cortaron una espera %0d",
                  esperas_i, esperas_d, cortadas);
+        $display("Paros %0d", paros);
         $display("");
 
         if (primero != "") $display("Primer fallo: %s", primero);
@@ -216,8 +224,8 @@ module tb_isa #(parameter FPU = 1);
         peor = INSTRUCCIONES;
         foreach (causas[j]) if (j < 8 || j == 11 || (j >= 48 && j < 56)) if (causas[j] < peor) peor = causas[j];
         comprobar($sformatf("cada causa de trampa ocurrio al menos 50 veces (%0d)", peor), peor >= 50);
-        comprobar("hubo congelamientos, esperas, resets y entradas propias",
-                  congelados > 100 && esperas > 100 && resets > 10 && vectorizadas > 100 &&
+        comprobar("hubo congelamientos, esperas, resets, paros y entradas propias",
+                  congelados > 100 && paros > 100 && esperas > 100 && resets > 10 && vectorizadas > 100 &&
                   esperas_i > 1000 && esperas_d > 1000 && cortadas > 100);
 
         if (errores == 0) $display("RESULTADO: OK");

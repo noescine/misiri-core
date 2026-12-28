@@ -17,8 +17,8 @@ class Maquina
     // ---- Estado del núcleo
     public readonly uint[] X = new uint[32];
     public uint PC;
-    public uint mtvec, mscratch, mepc, mcause, mtval;
-    public bool MIE, MPIE;
+    public uint mtvec, mscratch, mepc, mcause, mtval, punto;
+    public bool MIE, MPIE, para;                         // para: el punto de paro está puesto
     public byte mie, mip;
     public int frm, fflags;
     public ulong mcycle, minstret;
@@ -185,7 +185,7 @@ class Maquina
 
     public void Reiniciar()
     {
-        PC = 0; mtvec = mscratch = mepc = mcause = mtval = 0; MIE = MPIE = false; mie = mip = irqAntes = 0;
+        PC = 0; mtvec = mscratch = mepc = mcause = mtval = punto = 0; MIE = MPIE = para = false; mie = mip = irqAntes = 0;
         frm = fflags = 0; mcycle = minstret = 0; valido = false; paso = 0;
         periodo = cuenta = 0; timerIrq = elegido = iMal = false; libre = 0; iLleva = iTarda = dLleva = 0;
         Ciclos = Instrucciones = Trampas = Esperas = 0; Termino = false; Resultado = 0; lineas = 0;
@@ -306,7 +306,8 @@ class Maquina
             if (periodo != 0) n = Math.Min(n, periodo - cuenta - 1);
             if (avisos.Count > 0) n = Math.Min(n, avisos.Peek() - Ciclos);
             long desde = Ciclos;
-            for (n += Ciclos; Ciclos < n && PC < 0x8000; Ciclos++)
+            uint paro = para && MIE ? punto : 1;                          // 1: el PC nunca llega
+            for (n += Ciclos; Ciclos < n && PC < 0x8000 && PC != paro; Ciclos++)
             {
                 uint ins = Rom[PC >> 2], op = ins & 0x7F;
                 if (op == 0x23 && X[ins >> 15 & 31] + (uint)(((int)ins >> 25 << 5) | (int)(ins >> 7 & 31)) >> 28 != 1) break;
@@ -366,6 +367,7 @@ class Maquina
                 {
                     byte b = entrada.Dequeue();
                     if (((pone - saca) & 31) < 16) { cola[pone & 15] = b; pone = (pone + 1) & 31; }
+                    lineas |= 32;                                      // Interrupción 5
                 }
         }
         if (--hastaCuadro == 0)
@@ -388,11 +390,11 @@ class Maquina
     void Nucleo(bool enFlash, bool iListo)
     {
         ulong siguiente = mcycle + 1;
-        bool iErr = iMal || (!enFlash && PC >= 0x8000);
+        bool iErr = iMal || (!enFlash && PC >= 0x8000), paro = para && MIE && PC == punto;
         uint instr = !iListo || iErr ? 0 : enFlash ? Chip.Palabra(PC) : Rom[PC >> 2];
         if (enFlash && iListo && !iErr) Rom[Rom.Length - 1] = instr;       // Pasa por ahí, como en memory_controller.v
         int pend = mip & mie;
-        bool wfi = iListo && !iErr && instr == 0x10500073;
+        bool wfi = iListo && !iErr && !paro && instr == 0x10500073;
         if (MIE && pend != 0 && !wfi)
         {
             uint n = 0;
@@ -401,6 +403,7 @@ class Maquina
             Trampa(true, 16 + n, 0);
         }
         else if (!iListo) espera = true;
+        else if (paro) Trampa(false, 3, PC);
         else if (iErr) Trampa(false, 1, PC);
         else if (wfi && pend == 0) { }
         else siguiente = Ejecutar(instr, siguiente);
@@ -549,6 +552,8 @@ class Maquina
                             case 0x341: mepc = w & ~3u; break;
                             case 0x342: mcause = w & 0x8000001F; break;
                             case 0x343: mtval = w; break;
+                            case 0x7A1: para = (w & 0x44) == 0x44; break;
+                            case 0x7A2: punto = w & ~3u; break;
                             case 0xB00: sigCiclo = (mcycle & 0xFFFFFFFF00000000) | w; break;
                             case 0xB80: sigCiclo = (uint)mcycle | (ulong)w << 32; break;
                             case 0xB02: minstret = (minstret & 0xFFFFFFFF00000000) | w; contar = false; break;
@@ -647,6 +652,9 @@ class Maquina
             case 0x342: v = mcause; return true;
             case 0x343: v = mtval; return true;
             case 0x344: v = (uint)mip << 16; return true;
+            case 0x7A0: return true;
+            case 0x7A1: v = 0x20000000u | (para ? 0x44u : 0); return true;
+            case 0x7A2: v = punto; return true;
             case 0xB00: v = (uint)mcycle; return true;
             case 0xB80: v = (uint)(mcycle >> 32); return true;
             case 0xB02: v = (uint)minstret; return true;
@@ -667,6 +675,7 @@ class Maquina
             case 0: if (dir >= 0x8000) return ERROR; w = Rom[dir >> 2]; return LISTO;
             case 1: if (dir >= 0x10020000) return ERROR; w = Ram[dir >> 2 & 0x7FFF]; return LISTO;
             case 2:
+                if ((dir & 0x0FFFE000) != 0) return ERROR;               // Los aparatos, en 8 KiB; la imagen no se lee
                 switch ((dir & 0x0FFFFFFF) >> 2)                         // Las demás direcciones dan 0
                 {
                     case 2: w = lineas; break;
@@ -721,6 +730,7 @@ class Maquina
                 return LISTO;
             }
             case 2:
+                if ((dir & 0x0FFFE000) != 0 && (dir & 0x08000000) == 0) return ERROR;
                 if ((dir & 0x0FFFFF80) == 0x1000 && tam == 2 && !Gpu(dir >> 2 & 31, dato)) return ESPERAR;
                 if ((dir & 0x0FFFFFC0) == 0x40 && !Aparatos.Escribir(dir >> 2 & 15, corrido, (tam == 0 ? 0xFFu : tam == 1 ? 0xFFFFu : 0xFFFFFFFF) << (int)(8 * (dir & 3)), Ciclos)) return ESPERAR;
                 if ((dir & 0x0FFFFFF0) == 0x90 && tam == 2) Productos.Escribir(dir >> 2 & 3, dato, Ciclos);

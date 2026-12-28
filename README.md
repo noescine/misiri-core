@@ -68,7 +68,7 @@ No hace falta creerle a esta página: cada renglón se puede repetir sin pedir p
 
 | Qué | Cómo se comprueba |
 |---|---|
-| Es un procesador de verdad y cumple el estándar | Entiende RISC-V, un estándar abierto por el que nadie paga licencia, y pasa las 73 pruebas que le aplican de las que publica su organización. GitHub las repite con cada cambio que se propone |
+| Es un procesador de verdad y cumple el estándar | Entiende RISC-V, un estándar abierto por el que nadie paga licencia, y pasa las 74 pruebas que le aplican de las que publica su organización. GitHub las repite con cada cambio que se propone |
 | Corre en un circuito real, no solo en una simulación | La placa es comercial, una Alinx AX7035B, y el archivo que la vuelve MISIRI está en la [página de versiones](https://github.com/noescine/misiri-core/releases) |
 | Su rendimiento se puede comparar | En CoreMark, una prueba común en la industria, da 3.69 puntos por MHz, medidos en la placa. Tres corridas dieron exactamente los mismos ciclos |
 | Hace cosas que se ven y se oyen | [Juegos, gráficos en 3D a 60 cuadros por segundo y música](#hecho-en-misiri), y un [modelo de lenguaje](#modelo-un-modelo-de-lenguaje-dentro-de-misiri) pequeño que escribe en español. Con `MISIRI.exe` se prueban en una PC con Windows, [sin la placa](#pruébalo) |
@@ -223,8 +223,8 @@ El dibujo completo, `misiri_chip.gds.gz`, está en la [página de versiones](htt
 |---|---|
 | Ciclos por instrucción | 1, 2 o 6, según cuál sea |
 | Memoria | 32 KiB para el programa, 128 KiB para los datos y hasta 16 MiB de flash SPI (W25Q, aparte de la de configuración) |
-| Reloj | 60 MHz en la placa; 62.9 MHz como máximo, 63.8 sin punto flotante |
-| Tamaño | 4,260 LUT, el 20 % de la FPGA; 2,329 sin punto flotante |
+| Reloj | 60 MHz en la placa; 62.9 MHz como máximo, 63.3 sin punto flotante |
+| Tamaño | 4,332 LUT, el 21 % de la FPGA; 2,365 sin punto flotante |
 | Punto flotante | 33 veces más rápido que calcularlo con instrucciones de enteros, en la prueba `mandelbrot` |
 | Gráficos 2D, en la placa | A 1280 × 720 y 60 cuadros por segundo, con una GPU que dibuja mientras el núcleo hace otra cosa: 1,800 mariposas con color transparente, un toro de alambre de 4,096 líneas o 512 pelotas de 32 × 32, que al núcleo le cuestan 0.21 ms por cuadro. Llena la pantalla 17 veces más rápido que él, y copia una imagen de 1280 × 720 en 10.3 ms. Son los ejemplos `video`, `gpu` y `costos` |
 | Gráficos 3D, en la placa | También a 1280 × 720 y 60 cuadros por segundo: un laberinto en primera persona con paredes, piso y techo con seis texturas de 64 × 64 y luz, en 12.4 ms por cuadro, y dos anillos enlazados de 3,072 triángulos con textura, luz y brillo, en 13.0 ms, de los 16.7 que hay. Son `laberinto` y `anillos` |
@@ -232,9 +232,9 @@ El dibujo completo, `misiri_chip.gds.gz`, está en la [página de versiones](htt
 | CoreMark, medido en la placa | 3.69 por MHz: 221 a 60 MHz, con GCC 15.2 y `-O2 -funroll-all-loops -mbranch-cost=1`. Tres corridas dieron los mismos 678,041,603 ciclos. Lo repite `scripts/sw/coremark.py`; la sección 11 del documento de arquitectura lo compara con otros núcleos |
 | Sonido | Estéreo de 16 bits a 48 kHz, por HDMI1 junto con la imagen; también por dos pines de J9, con una resistencia y un condensador en cada uno. Es el ejemplo `sonido` |
 | Para conectarle cosas, en la placa | En el conector J9: 32 pines de 3.3 V, dos de ellos con PWM, e I2C, que también lee el sensor de temperatura y la EEPROM de la placa. Son `pines` y `temperatura`, y el manual dice qué va en cada pin. En el conector de red, Ethernet a 100 Mb/s: con el cable en un módem, `red` pide su dirección y contesta `ping`, y cualquier programa puede pedir una página o un archivo con `red_web` |
-| Comprobado | En simulación, con las 73 pruebas que aplican de las que publica la organización de RISC-V, y en la placa AX7035B. Qué se probó y qué falta, en [`rtl/`](rtl/README.md#verificación) |
+| Comprobado | En simulación, con las 74 pruebas que aplican de las que publica la organización de RISC-V, y en la placa AX7035B. Qué se probó y qué falta, en [`rtl/`](rtl/README.md#verificación) |
 
-El reloj máximo y el tamaño son los que da Vivado, después del ruteo, para la FPGA de la placa Alinx AX7035B: una Artix-7 35T. En la placa, a 60 MHz, sobran 0.25 ns por ciclo.
+El reloj máximo y el tamaño son los que da Vivado, después del ruteo, para la FPGA de la placa Alinx AX7035B: una Artix-7 35T. En la placa, a 60 MHz, sobran 0.34 ns por ciclo.
 
 ---
 

@@ -118,7 +118,7 @@ module tb_memoria;
                 case (suelta && $urandom_range(0, 3) ? 11 : $urandom_range(0, 10))
                     11:      d_addr = $urandom_range(0, 2) ? direccion(3, 1 << 22) : 30'h1000_0002;
                     0, 1:    d_addr = direccion(0, IMEM);
-                    2:       d_addr = direccion(2, 1 << 26);
+                    2:       d_addr = $urandom_range(0, 2) ? direccion(2, 2048) : 30'h0A00_0000 + $urandom_range(0, (1 << 25) - 1);
                     3:       d_addr = $urandom_range(0, 9) == 0 ? direccion(3, 1 << 22) : direccion(5, 16);
                     4, 5, 6: d_addr = (escrita == '1) ? direccion(1, DMEM) : escrita;
                     7: begin
@@ -135,7 +135,7 @@ module tb_memoria;
             leyendo  = (d_we == 0); entera = (d_we == 15);
             en_imem  = (d_addr < IMEM);
             en_dmem  = (d_addr >= 32'h0400_0000 && d_addr < 32'h0400_0000 + DMEM);
-            en_ext   = (d_addr >= 32'h0800_0000 && d_addr < 32'h0C00_0000);
+            en_ext   = (d_addr >= 32'h0800_0000 && d_addr < 32'h0800_0800) || (!leyendo && d_addr >= 32'h0A00_0000 && d_addr < 32'h0C00_0000);
             en_flash = (d_addr >= 32'h0C00_0000 && d_addr < 32'h0C40_0000);
             en_regs  = (d_addr >= 32'h1000_0000 && d_addr < 32'h1000_0004);
 

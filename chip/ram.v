@@ -7,6 +7,7 @@
 // - La de texturas y la de luces de la gpu son de un puerto: se escriben y se leen con el mismo reloj, y nunca a
 //   la vez en algo que importe, porque cargar una textura y dibujar son órdenes distintas.
 // - Lo de 8 bits o menos va de cuatro en cuatro por palabra.
+// - Hasta 16 datos, las colas del puente entre dos chips, son registros: la memoria más chica de IHP es de 64.
 // -----------------------------------------------------------------------------
 `define A_QUIETO(D, N) .A_DLY(1'b1), .A_BIST_CLK(1'b0), .A_BIST_EN(1'b0), .A_BIST_MEN(1'b0), .A_BIST_WEN(1'b0), .A_BIST_REN(1'b0), \
         .A_BIST_ADDR({D{1'b0}}), .A_BIST_DIN({N{1'b0}}), .A_BIST_BM({N{1'b0}})
@@ -32,6 +33,12 @@ module ram #(
     wire [31:0]             igual = {4{{8-(ANCHO % 9){1'b0}}, dato_a[ANCHO > 8 ? 7 : ANCHO-1:0]}};
     genvar k;
     generate case (BITS)
+        2, 3, 4: begin : pocos
+            reg [ANCHO-1:0] datos [0:(1 << BITS) - 1], leido;
+            always @(posedge clk_a) if (pone) datos[dir_a] <= dato_a;
+            always @(posedge clk_b) if (lee) leido <= datos[dir_b];
+            assign dato_b = leido;
+        end
         6: begin : de64
             for (k = 0; k < PARTES; k = k + 1) begin : parte
                 RM_IHPSG13_2P_64x22_c2_bm_bist u (
