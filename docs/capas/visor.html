@@ -1,0 +1,99 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>El chip de MISIRI, capa por capa</title>
+<style>
+:root { color-scheme: dark }
+body { margin: 0; height: 100vh; display: flex; background: #0a0e16; color: #dfe6f2; font: 14px/1.45 system-ui, sans-serif }
+aside { width: 270px; box-sizing: border-box; padding: 16px; overflow: auto; background: #111826 }
+h1 { font-size: 18px; margin: 0 0 12px }
+fieldset { border: 0; margin: 0 0 14px; padding: 0 }
+legend, h2 { font-size: 13px; font-weight: 600; margin: 0 0 6px; padding: 0; color: #9fb0c9 }
+.capa { display: flex; align-items: center; gap: 8px; min-height: 28px }
+.capa i { width: 12px; height: 12px; border-radius: 2px }
+.capa label { flex: 1; cursor: pointer }
+button { font: inherit; color: inherit; background: #1d283c; border: 1px solid #33425e; border-radius: 4px; padding: 3px 9px; cursor: pointer }
+button:hover { background: #2a3a57 }
+#ir button { display: block; width: 100%; margin: 0 0 6px; padding: 6px 9px; text-align: left }
+p { margin: 0 0 10px; color: #b4c0d4 }
+#mesa { position: relative; flex: 1; overflow: hidden; cursor: grab; touch-action: none; outline-offset: -2px }
+#mesa.agarrada { cursor: grabbing }
+#todo { position: absolute; left: 0; top: 0; transform-origin: 0 0 }
+#todo img { position: absolute; display: block; max-width: none; pointer-events: none; user-select: none }
+#todo img[hidden] { display: none }
+#regla { position: absolute; left: 20px; bottom: 18px; padding: 4px 8px; background: #0a0e16cc; pointer-events: none }
+#regla b { display: block; height: 4px; margin-top: 3px; background: #ffd060 }
+</style>
+</head>
+<body>
+<aside>
+<h1>El chip de MISIRI, capa por capa</h1>
+<fieldset id="capas"><legend>Capas, de arriba hacia abajo</legend></fieldset>
+<h2>Dónde mirar</h2>
+<div id="ir"></div>
+<p id="que" aria-live="polite"></p>
+<p>Rueda: acercarse a donde está el puntero. Arrastrar o flechas: moverse. <kbd>+</kbd> y <kbd>-</kbd>: zoom. <kbd>1</kbd> a <kbd>9</kbd>: esa capa sola. <kbd>0</kbd>: todas.</p>
+</aside>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true"><filter id="fuerte"><feComponentTransfer><feFuncA type="linear"/></feComponentTransfer></filter></svg>
+<div id="mesa" tabindex="0" aria-label="Plano del chip"><div id="todo"></div><div id="regla"><span></span><b></b></div></div>
+<script>
+// Cada capa es un .svg de chip/ y otro de cerca/, puesto en su lugar, con todas sus figuras. Las medidas van en micras
+const ANCHO = 4090, ALTO = 3661, CENTRO = [1960, 2093.5, 60, 45], GRUESOS = [1790, 1966, 400, 300], BITS = [1285.92, 3255, 40, 30], PATAS = [1857, 3461, 240, 180];
+const CAPAS = [
+  ['1_compuertas', 'Compuertas', '#e8443c', CENTRO], ['2_memorias', 'Memorias', '#468cff', BITS], ['3_metal_1', 'Metal 1', '#5c84ff', CENTRO],
+  ['4_metal_2', 'Metal 2', '#ff5fa2', CENTRO], ['5_metal_3', 'Metal 3', '#46de84', CENTRO], ['6_metal_4', 'Metal 4', '#ffc247', CENTRO],
+  ['7_metal_5', 'Metal 5', '#b07cff', CENTRO], ['8_alimentacion', 'Alimentación', '#ff8a4c', GRUESOS], ['9_patas', 'Patas', '#ffd060', PATAS]];
+const LUGARES = [
+  ['El chip completo', [0, 0, ANCHO, ALTO], null, 'Mide 4.09 × 3.66 milímetros.'],
+  ['Los transistores', CENTRO, [0], 'Verde: silicio. Rojo: la compuerta que abre o cierra el paso. Donde el rojo cruza el verde hay un transistor.'],
+  ['Los cables del centro', CENTRO, [2, 3, 4, 5, 6], 'Los cinco metales de señal, encimados. Los cuadritos claros unen un piso con el de abajo.'],
+  ['La corriente', GRUESOS, [7], 'Los dos metales más gruesos, en cuadrícula: llevan la corriente a todo el chip.'],
+  ['Los bits de una memoria', BITS, [1], 'Cada bit son seis transistores, y el dibujo se repite más de un millón de veces en el chip.'],
+  ['Dos patas', PATAS, [7, 8], 'Por aquí entra y sale todo. En el cuadro claro se suelda el alambre.']];
+const $ = q => document.querySelector(q), mesa = $('#mesa'), todo = $('#todo');
+let x = 0, y = 0, z = 1, base = 1, reloj = 0;
+const pon = (src, [a, b, w, h]) => { const i = new Image(); i.src = src; i.alt = ''; i.caja = [a, b, w, h]; todo.append(i); return i; };
+for (const c of CAPAS) {
+  c.img = [pon('chip/' + c[0] + '.svg#capa', [0, 0, ANCHO, ALTO])];
+}
+CAPAS.forEach((c, i) => c.img.push(pon('cerca/' + c[0] + '.svg' + (i < 2 ? '' : '#capa'), c[3])));
+CAPAS.forEach((c, i) => c.img.forEach((m, j) => m.style.zIndex = 2 * i + j));
+CAPAS.map((c, i) => [c, i]).reverse().forEach(([c, i]) => {
+  const d = document.createElement('div'); d.className = 'capa';
+  d.innerHTML = `<input type="checkbox" id="c${i}" checked><i style="background:${c[2]}"></i><label for="c${i}">${i + 1} ${c[1]}</label><button type="button" aria-label="Ver sola: ${c[1]}">Sola</button>`;
+  c.caja = d.querySelector('input'); c.caja.onchange = capas; d.querySelector('button').onclick = () => solo([i]); $('#capas').append(d);
+});
+LUGARES.forEach(l => { const b = document.createElement('button'); b.type = 'button'; b.textContent = l[0]; b.onclick = () => ve(lugar = l); $('#ir').append(b); });
+function capas() { for (const c of CAPAS) c.img.forEach((i, j) => i.hidden = !c.caja.checked || j && z < 1.5); }
+function solo(l) { CAPAS.forEach((c, i) => c.caja.checked = !l || l.includes(i)); capas(); }
+function ve([, [a, b, w, h], l, que]) { z = Math.min(mesa.clientWidth / w, mesa.clientHeight / h) * .94; x = mesa.clientWidth / 2 - (a + w / 2) * z; y = mesa.clientHeight / 2 - (b + h / 2) * z; solo(l); $('#que').textContent = que; nitido(); }
+// Mientras se mueve se estira lo ya pintado; al detenerse se vuelve a pintar al tamaño nuevo, sin perder detalle
+function mueve() { lugar = null; todo.style.willChange = 'transform'; todo.style.transform = `translate(${x}px,${y}px) scale(${z / base})`; regla(); clearTimeout(reloj); reloj = setTimeout(nitido, 180); }
+function nitido() {
+  clearTimeout(reloj); base = z; todo.style.willChange = 'auto'; todo.style.transform = `translate(${x}px,${y}px)`;
+  for (const c of CAPAS) for (const i of c.img) { const [a, b, w, h] = i.caja; i.style.left = a * z + 'px'; i.style.top = b * z + 'px'; i.style.width = w * z + 'px'; i.style.height = h * z + 'px'; }
+  // De lejos, un cable mide menos que un punto de la pantalla y casi no se vería: se le da más tinta
+  $('#fuerte feFuncA').setAttribute('slope', Math.max(1, Math.min(4, 1 / z))); CAPAS.forEach((c, i) => c.img[0].style.filter = i > 1 && i < 7 && z < 1 ? 'url(#fuerte)' : '');
+  capas(); regla();
+}
+function regla() { let m = 1000; for (const k of [.1, .2, .5, 1, 2, 5, 10, 20, 50, 100, 200, 500]) if (k * z >= 80) { m = k; break; } $('#regla span').textContent = m + (m == 1 ? ' micra' : ' micras'); $('#regla b').style.width = m * z + 'px'; }
+function zoom(f, a = mesa.clientWidth / 2, b = mesa.clientHeight / 2) { const n = Math.min(200, Math.max(.05, z * f)); x = a - (a - x) * n / z; y = b - (b - y) * n / z; z = n; mueve(); }
+mesa.addEventListener('wheel', e => { e.preventDefault(); const r = mesa.getBoundingClientRect(); zoom(Math.exp(-e.deltaY * (e.deltaMode ? .05 : .0015)), e.clientX - r.left, e.clientY - r.top); }, { passive: false });
+mesa.addEventListener('pointerdown', e => { mesa.setPointerCapture(e.pointerId); mesa.classList.add('agarrada'); });
+mesa.addEventListener('pointermove', e => { if (e.buttons) x += e.movementX, y += e.movementY, mueve(); });
+mesa.addEventListener('pointerup', () => mesa.classList.remove('agarrada'));
+addEventListener('keydown', e => {
+  if (e.ctrlKey || e.altKey || e.metaKey) return;
+  const p = { ArrowLeft: [80, 0], ArrowRight: [-80, 0], ArrowUp: [0, 80], ArrowDown: [0, -80] }[e.key];
+  if (p) x += p[0], y += p[1], mueve(); else if (e.key == '+' || e.key == '=') zoom(1.3); else if (e.key == '-') zoom(1 / 1.3);
+  else if (e.key == '0') solo(null); else if (e.key >= '1' && e.key <= '9') solo([e.key - 1]); else return;
+  e.preventDefault();
+});
+let lugar = LUGARES[+location.hash.slice(1)] || LUGARES[0];
+addEventListener('resize', () => lugar && ve(lugar));
+ve(lugar);
+</script>
+</body>
+</html>
