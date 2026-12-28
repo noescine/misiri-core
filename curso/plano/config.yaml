@@ -1,0 +1,31 @@
+# -----------------------------------------------------------------------------
+# config.yaml: la calculadora, del Verilog a su plano de fabricación con LibreLane y el proceso SG13G2 de IHP, de 130 nm.
+# Para hacer el plano de la tuya, cambia solucion por laboratorios. Se corre desde la raíz del repositorio:
+#
+#   python3 curso/ensamblador.py curso/solucion/calculadora.asm curso/plano/programa.v
+#   librelane --dockerized --pdk ihp-sg13g2 curso/plano/config.yaml
+# -----------------------------------------------------------------------------
+meta:
+  version: 3
+  flow: Classic
+
+DESIGN_NAME: calculadora
+VERILOG_FILES:
+- dir::../solucion/calculadora.v
+- dir::../solucion/siete.v
+- dir::../solucion/chapulin.v
+- dir::../solucion/decode.v
+- dir::../solucion/pc.v
+- dir::../solucion/regfile.v
+- dir::../solucion/alu.v
+- dir::../solucion/sumador.v
+- dir::programa.v
+VERILOG_INCLUDE_DIRS: [dir::../pruebas]
+SYNTH_HIERARCHY_MODE: keep       # Cada módulo se queda junto: así se ve en el plano dónde quedó cada pieza
+
+CLOCK_PORT: clk
+CLOCK_PERIOD: 8                  # En ns: se le pide a cada instrucción que acabe en 8
+
+FP_SIZING: absolute
+DIE_AREA: [0, 0, 200, 155]       # En micras
+PL_TARGET_DENSITY_PCT: 65        # De cada 100 micras cuadradas, 65 con compuertas; lo demás, para los cables
