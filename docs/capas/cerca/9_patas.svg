@@ -1,0 +1,34 @@
+<svg id="capa" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 48000 36000" width="1600" height="1200"><title>Dos patas y lo que las une al chip</title><style>#capa:target>#fondo{display:none}</style><rect id="fondo" width="100%" height="100%" fill="#0a0e16"/>
+<g fill="#B07CFF" fill-opacity=".5">
+<path d="M0 33560v-840h48000v840z"/>
+<path d="M0 26000v-814h8586v-12372h-8586v-1414h9400v14600z"/>
+<path d="M0 10600v-5100h48000v5100z"/>
+<path d="M0 5100v-5100h48000v5100z"/>
+<path d="M13000 26000v-14600h14000v14600zM13814 25186h12372v-12372h-12372z"/>
+<path d="M30600 26000v-14600h14000v14600zM31414 25186h12372v-12372h-12372z"/>
+</g>
+<g fill="#FF8A4C" fill-opacity=".6">
+<path d="M0 33560v-840h48000v840z"/>
+<path d="M0 26000v-814h8586v-12372h-8586v-1414h9400v14600z"/>
+<path d="M0 10600v-5100h48000v5100z"/>
+<path d="M0 5100v-5100h48000v5100z"/>
+<path d="M13000 26000v-14600h14000v14600zM13814 25186h12372v-12372h-12372z"/>
+<path d="M30600 26000v-14600h14000v14600zM31414 25186h12372v-12372h-12372z"/>
+</g>
+<g fill="#FFB48A">
+<path d="M0 33560v-840h48000v840z"/>
+<path d="M0 26000v-14600h9400v14600z"/>
+<path d="M0 10300v-4500h12780v4500z"/>
+<path d="M0 4800v-4500h12780v4500z"/>
+<path d="M13000 26000v-14600h500v-11400h3666v11400h1000v-11400h3666v11400h1002v-11400h3666v11400h500v14600z"/>
+<path d="M27220 10300v-4500h20780v4500z"/>
+<path d="M27220 4800v-4500h20780v4500z"/>
+<path d="M30600 26000v-14600h14000v14600z"/>
+</g>
+<g fill="#D8ECFF">
+<path d="M0 35000v-840h48000v840z"/>
+<path d="M0 25580v-13160h8980v13160z"/>
+<path d="M13420 25580v-13160h13160v13160z"/>
+<path d="M31020 25580v-13160h13160v13160z"/>
+</g>
+</svg>

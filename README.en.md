@@ -8,30 +8,30 @@
 
 It runs 78 instructions: integers, multiply and divide, 32-bit floating point, control registers and interrupts (RV32IM with Zicsr and Zfinx, machine mode only). It runs C programs built with GCC, and it is tested on an Alinx AX7035B board (Artix-7 35T) together with its own GPU, HDMI video and sound, USB, Ethernet and a GPIO header. It also runs [`modelo`](#modelo-a-language-model-inside-misiri), a language model that fits in its 32 KiB of program memory.
 
-![A chip opened into floating layers: the board with its gold wires at the bottom, then gates and memories, and five metals and an orange grid on top; the nine layers are listed on the left](docs/img/maqueta.png)
+![The chip seen from above on a green board: 23 memory blocks, a patch of colours in the middle, which are its gates, and the pads around the edge; the text on the left explains the view](docs/img/maqueta.png)
 
-*The MISIRI chip opened into its layers, drawn by MISIRI itself.*
+*The MISIRI chip, to scale, drawn by MISIRI itself. It holds about 10.6 million transistors, nine out of ten of them in its memories.*
 
 This page is a summary. The full documentation is in Spanish; code, register names and tables read the same in any language.
 
 ## The layout, layer by layer
 
-On the left of each picture, the whole layer; on the right, a tiny piece of it, exactly as it is in the layout.
+On the left of each picture, the whole layer; on the right, a tiny piece of it, exactly as it is in the layout. A click opens the whole layer as an `.svg`, which you can enlarge without losing detail. [All of them](docs/capas/README.md), and a viewer that stacks them, are in one place.
 
 | | | |
 |---|---|---|
-| ![The gates of the chip, grouped by colour, and an inset with transistors in red and green](docs/img/capa1.png) | ![The 23 memories of the chip and an inset with their bit cells](docs/img/capa2.png) | ![The rails of the first metal, in blue, and an inset with the drawing of the gates](docs/img/capa3.png) |
-| **1 · Gates.** 90,675, each in the colour of its part. In the inset, 8 thousandths of a millimetre: wherever red crosses green there is a transistor | **2 · Memories.** 23, with the 160 KiB of program and data, and the queues. In the inset, the bits: six transistors each | **3 · Metal 1.** 0.85 metres of rails that feed every row, and the inner drawing of each gate |
-| ![The wires of the second metal, in pink, and an inset where they can be told apart](docs/img/capa4.png) | ![The wires of the third metal, in green, and an inset where they can be told apart](docs/img/capa5.png) | ![The wires of the fourth metal, in yellow, and an inset with a few of them](docs/img/capa6.png) |
-| **4 · Metal 2.** 1.80 metres of wire, top to bottom. Each is 0.2 thousandths of a millimetre wide; a hair is about 70 | **5 · Metal 3.** 2.47 metres, side to side: the busiest one. A dot is where a signal changes floor | **6 · Metal 4.** 0.67 metres, for the long trips |
-| ![The fifth metal, in purple, over the memories, and an inset with its wires](docs/img/capa7.png) | ![An orange grid over the chip, and an inset with its bars](docs/img/capa8.png) | ![The pads around the chip with their gold wires, and an inset with one pad](docs/img/capa9.png) |
-| **7 · Metal 5.** 0.71 metres, and the supply of the memories | **8 · Power.** The two thickest metals, in a grid that feeds the whole chip | **9 · Pads and bond wires.** 152: 123 carry a signal and 29 feed the chip. The gold wire is bonded to the light square |
+| [![The gates of the chip, grouped by colour, and next to them a close-up with transistors in red and green](docs/img/capa1.png)](docs/capas/chip/1_compuertas.svg?raw=true) | [![The 23 memories of the chip, and next to them their bit cells](docs/img/capa2.png)](docs/capas/chip/2_memorias.svg?raw=true) | [![The rails of the first metal, in blue, and next to them the inner drawing of the gates](docs/img/capa3.png)](docs/capas/chip/3_metal_1.svg?raw=true) |
+| **1 · Gates.** 95,736, each in the colour of its part. In the close-up, wherever red crosses green there is a transistor | **2 · Memories.** 23, with the 160 KiB of program and data, and the queues. In the close-up, the bits: six transistors each | **3 · Metal 1.** 0.85 metres of rails that feed every row, and the inner drawing of each gate |
+| [![The wires of the second metal, in pink, and a close-up where they can be told apart](docs/img/capa4.png)](docs/capas/chip/4_metal_2.svg?raw=true) | [![The wires of the third metal, in green, and a close-up where they can be told apart](docs/img/capa5.png)](docs/capas/chip/5_metal_3.svg?raw=true) | [![The wires of the fourth metal, in yellow, and a close-up of some of them](docs/img/capa6.png)](docs/capas/chip/6_metal_4.svg?raw=true) |
+| **4 · Metal 2.** 1.87 metres of wire, top to bottom. Each is 0.2 thousandths of a millimetre wide; a hair is about 70 | **5 · Metal 3.** 2.53 metres, side to side: the busiest one. A dot is where a signal changes floor | **6 · Metal 4.** 0.66 metres, for the long trips |
+| [![The fifth metal, in purple, over the memories, and a close-up of its wires](docs/img/capa7.png)](docs/capas/chip/7_metal_5.svg?raw=true) | [![An orange grid over the chip, and a close-up of its double bars](docs/img/capa8.png)](docs/capas/chip/8_alimentacion.svg?raw=true) | [![The pads around the chip, and a close-up of one](docs/img/capa9.png)](docs/capas/chip/9_patas.svg?raw=true) |
+| **7 · Metal 5.** 0.73 metres, and the supply of the memories | **8 · Power.** The two thickest metals, in a grid that feeds the whole chip | **9 · Pads.** 152: 123 carry a signal and 29 feed the chip. The gold wire is bonded to the light square |
 
 | It is | Why we can say so |
 |---|---|
 | **Manufacturable** | It uses the cells, memories and rules of a real 130 nm process, IHP's SG13G2, and passes its checks with 0 errors: design rules (DRC), layout against netlist (LVS), antennas and metal density |
-| **Open to inspection** | The `maqueta` example makes this same tour in 3D, on a PC with [`MISIRI.exe`](https://github.com/noescine/misiri-core/releases) or on the board. [`chip/`](chip/README.md) explains every step, and GitHub can redo the layout from scratch |
-| **Viable** | The same circuit already works on the board. The gates of the layout run twelve programs, in simulation, in the same cycles; they are calculated to reach 27.6 MHz and use 89 to 261 mW |
+| **Open to inspection** | The `maqueta` example flies over it in 3D, from the whole chip down to one transistor, and `pasos` shows how it does a sum, on a PC with [`MISIRI.exe`](https://github.com/noescine/misiri-core/releases) or on the board. The full layout can be downloaded and [seen layer by layer](docs/capas/README.md). [`chip/`](chip/README.md) explains every step, and GitHub can redo it from scratch |
+| **Viable** | The same circuit already works on the board. The gates of the layout run twelve programs, in simulation, in the same cycles; they are calculated to reach 27.6 MHz and use 90 to 261 mW |
 
 Until it is fabricated, speed and power are calculations, and the foundry's own review has the last word.
 
@@ -145,14 +145,14 @@ The same circuit as the board, laid out for a 130 nm chip with open tools and IH
 
 | What | How much |
 |---|---|
-| Size | 4.09 × 3.66 mm, with 90,675 gates, 23 memories, 152 pads and 5.70 metres of wire |
+| Size | 4.09 × 3.66 mm, with 95,736 gates, 23 memories, 152 pads and 5.81 metres of wire; about 10.6 million transistors, nine out of ten in the memories |
 | Clock | 27.6 MHz for the core and 74.25 for video, at the worst corner of process, voltage and temperature |
-| Power | 89 mW when computing and 261 when drawing with the GPU |
+| Power | 90 mW when computing and 261 when drawing with the GPU |
 | Left on the board | Ethernet, and the `producto` circuit that `modelo` and `tonadas` use |
 | Needs outside | Two SDRAMs for the images, a flash with the program, two oscillators and a DVI transmitter |
 | Checked | The layout meets the foundry's rules (DRC) and is the same circuit as the netlist (LVS), and its gates run twelve programs in the same cycles as the RTL |
 
-The `maqueta` example is this chip in 3D: it visits its nine layers one at a time, with an inset that magnifies each; `n` goes to the next, the space bar holds it there and `1` to `9` switch layers on or off to see them together. How it was made, how to study it and what is missing to fabricate it is in [`chip/`](chip/README.md).
+The `maqueta` example is this chip in 3D, to scale: a guided tour of its eight parts and nine layers, or you fly it yourself with `1` to `9`, the arrows, `+` and `-`. The `pasos` example takes a sum you type and lights up, step by step, the gates that work on it. The layout itself, `misiri_chip.gds.gz`, is on the [releases page](https://github.com/noescine/misiri-core/releases). How it was made, how to study it and what is missing to fabricate it is in [`chip/`](chip/README.md).
 
 ---
 

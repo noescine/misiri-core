@@ -12,28 +12,28 @@ Un procesador es la pieza que obedece a los programas: hay uno en cada teléfono
 
 > **¿Vienes a usarlo, a cambiarlo o a fabricarlo?** Pasa directo al [software](sw/README.md), al [circuito](rtl/README.md) o al [chip](chip/README.md); qué hay en cada uno está en [¿A qué vienes?](#a-qué-vienes)
 
-![Un chip abierto en capas que flotan una sobre otra: abajo la placa con sus hilos dorados, encima las compuertas y las memorias, y arriba cinco metales y una cuadrícula naranja; a la izquierda, la lista de las nueve capas](docs/img/maqueta.png)
+![El chip visto desde arriba, sobre una tarjeta verde: 23 bloques de memoria, en medio una mancha de colores que son sus compuertas y, en la orilla, las patas; a la izquierda se explica lo que se ve](docs/img/maqueta.png)
 
-*El chip de MISIRI abierto en capas, dibujado por el propio MISIRI.*
+*El chip de MISIRI, a escala, dibujado por el propio MISIRI. Lleva unos 10.6 millones de transistores: nueve de cada diez guardan datos.*
 
 ## El chip ya tiene plano: recórrelo capa por capa
 
-Un chip se fabrica por capas, una encima de otra, y el plano dice qué lleva cada una. Estas son las nueve de MISIRI. En cada imagen, a la izquierda está la capa completa y a la derecha, un pedacito ampliado, tal como va en el plano: en las seis primeras mide menos que el grueso de un cabello.
+Un chip se fabrica por capas, una encima de otra, y el plano dice qué lleva cada una. Estas son las nueve de MISIRI. En cada imagen, a la izquierda está la capa completa y a la derecha, un pedacito ampliado, tal como va en el plano: en las siete primeras mide menos que el grueso de un cabello. Un clic abre la capa completa en `.svg`, que se puede ampliar sin que pierda detalle; en **[las capas del chip](docs/capas/README.md)** están todas, y cómo verlas encimadas.
 
 | | | |
 |---|---|---|
-| ![Las compuertas del chip, agrupadas por color, y un recuadro con transistores en rojo y verde](docs/img/capa1.png) | ![Las 23 memorias del chip en azul y de otros colores, y un recuadro con las celdas de sus bits](docs/img/capa2.png) | ![Los rieles del primer metal, en azul, y un recuadro con el dibujo de las compuertas](docs/img/capa3.png) |
-| **1 · Compuertas.** 90,675, cada una del color de su parte. En el recuadro, 8 milésimas de milímetro: donde el rojo cruza el verde hay un transistor | **2 · Memorias.** 23, con los 160 KiB del programa y sus datos, y las colas. En el recuadro, los bits: cada uno son seis transistores | **3 · Metal 1.** 0.85 metros de rieles, que le llevan corriente a cada fila, y el dibujo interior de cada compuerta |
-| ![Los cables del segundo metal, en rosa, y un recuadro donde se ven uno por uno](docs/img/capa4.png) | ![Los cables del tercer metal, en verde, y un recuadro donde se ven uno por uno](docs/img/capa5.png) | ![Los cables del cuarto metal, en amarillo, y un recuadro con los que cruzan de arriba a abajo](docs/img/capa6.png) |
-| **4 · Metal 2.** 1.80 metros de cable, de arriba a abajo. Cada uno mide 0.2 milésimas de milímetro de ancho; un cabello, unas 70 | **5 · Metal 3.** 2.47 metros, de lado a lado: es el que más cable lleva. Donde hay un punto, la señal cambia de piso | **6 · Metal 4.** 0.67 metros, para los viajes largos |
-| ![El quinto metal, en morado, sobre las memorias, y un recuadro con sus cables](docs/img/capa7.png) | ![Una cuadrícula naranja que cubre el chip, y un recuadro con sus barras](docs/img/capa8.png) | ![Las patas del borde del chip con sus hilos dorados, y un recuadro con una pata](docs/img/capa9.png) |
-| **7 · Metal 5.** 0.71 metros, y la corriente de las memorias | **8 · Alimentación.** Los dos metales más gruesos, en cuadrícula: reparten la corriente a todo el chip | **9 · Patas e hilos.** 152: 123 llevan una señal y 29 lo alimentan. En el recuadro claro se suelda el hilo de oro |
+| [![Las compuertas del chip, agrupadas por color, y al lado una ampliación con transistores en rojo y verde](docs/img/capa1.png)](docs/capas/chip/1_compuertas.svg?raw=true) | [![Las 23 memorias del chip en azul y de otros colores, y al lado las celdas de sus bits](docs/img/capa2.png)](docs/capas/chip/2_memorias.svg?raw=true) | [![Los rieles del primer metal, en azul, y al lado el dibujo interior de las compuertas](docs/img/capa3.png)](docs/capas/chip/3_metal_1.svg?raw=true) |
+| **1 · Compuertas.** 95,736, cada una del color de su parte. En la ampliación, donde el rojo cruza el verde hay un transistor | **2 · Memorias.** 23, con los 160 KiB del programa y sus datos, y las colas. En la ampliación, los bits: cada uno son seis transistores | **3 · Metal 1.** 0.85 metros de rieles, que le llevan corriente a cada fila, y el dibujo interior de cada compuerta |
+| [![Los cables del segundo metal, en rosa, y al lado una ampliación donde se ven uno por uno](docs/img/capa4.png)](docs/capas/chip/4_metal_2.svg?raw=true) | [![Los cables del tercer metal, en verde, y al lado una ampliación donde se ven uno por uno](docs/img/capa5.png)](docs/capas/chip/5_metal_3.svg?raw=true) | [![Los cables del cuarto metal, en amarillo, y al lado los que cruzan de arriba a abajo](docs/img/capa6.png)](docs/capas/chip/6_metal_4.svg?raw=true) |
+| **4 · Metal 2.** 1.87 metros de cable, de arriba a abajo. Cada uno mide 0.2 milésimas de milímetro de ancho; un cabello, unas 70 | **5 · Metal 3.** 2.53 metros, de lado a lado: es el que más cable lleva. Donde hay un punto, la señal cambia de piso | **6 · Metal 4.** 0.66 metros, para los viajes largos |
+| [![El quinto metal, en morado, sobre las memorias, y al lado sus cables](docs/img/capa7.png)](docs/capas/chip/7_metal_5.svg?raw=true) | [![Una cuadrícula naranja que cubre el chip, y al lado sus barras dobles](docs/img/capa8.png)](docs/capas/chip/8_alimentacion.svg?raw=true) | [![Las patas del borde del chip, y al lado una de ellas](docs/img/capa9.png)](docs/capas/chip/9_patas.svg?raw=true) |
+| **7 · Metal 5.** 0.73 metros, y la corriente de las memorias | **8 · Alimentación.** Los dos metales más gruesos, en cuadrícula: reparten la corriente a todo el chip | **9 · Patas.** 152: 123 llevan una señal y 29 lo alimentan. En el cuadro claro se suelda el hilo de oro |
 
 | Es | Por qué se puede decir |
 |---|---|
 | **Fabricable** | Está hecho con las celdas, las memorias y las reglas de un proceso real de 130 nanómetros, el SG13G2 de IHP, y pasa sus revisiones con 0 fallas: anchos y separaciones (DRC), que el dibujo sea el mismo circuito (LVS), antenas y densidad de metal |
-| **Explorable** | El ejemplo `maqueta` hace este recorrido en 3D, en una PC con [`MISIRI.exe`](https://github.com/noescine/misiri-core/releases) o en la placa. [`chip/`](chip/README.md) explica cada paso, y GitHub puede volver a hacer el plano desde el principio |
-| **Viable** | El mismo circuito ya trabaja en la placa. Las compuertas del plano corren doce programas, en simulación, en los mismos ciclos; se calcula que irán a 27.6 MHz y gastarán de 89 a 261 miliwatts |
+| **Explorable** | El ejemplo `maqueta` lo recorre en 3D, del chip completo a un transistor, y `pasos` enseña cómo hace una suma, en una PC con [`MISIRI.exe`](https://github.com/noescine/misiri-core/releases) o en la placa. El plano se descarga completo y [se ve capa por capa](docs/capas/README.md). [`chip/`](chip/README.md) explica cada paso, y GitHub puede volver a hacerlo desde el principio |
+| **Viable** | El mismo circuito ya trabaja en la placa. Las compuertas del plano corren doce programas, en simulación, en los mismos ciclos; se calcula que irán a 27.6 MHz y gastarán de 90 a 261 miliwatts |
 
 **Lo que falta es fabricarlo.** Hasta entonces, la velocidad y el consumo son cálculos, y la última palabra es la revisión de la propia fábrica. [Cuánto costaría](#qué-falta-y-qué-se-lograría-con-apoyo) está más abajo.
 
@@ -120,7 +120,13 @@ Todo esto lo dibujan programas de MISIRI: el núcleo decide, la GPU pinta y sale
 
 **`faro`** lo usa todo a la vez: cada `ping` que le llega a la placa por la red es un barco que entra a la bahía con su campana, mientras suena una barcarola, el faro gira a 60 cuadros por segundo, los LEDs dicen hacia dónde apunta, un LED en J9 se enciende cuando te da en la cara y el display cuenta los barcos.
 
-**`maqueta`**, la imagen con que empieza esta página, es el [chip de 130 nanómetros](chip/README.md) hecho con este mismo circuito, a escala: sus 23 memorias, sus compuertas donde quedaron y cuánto cable lleva cada metal. Gira sola, señala cada parte y luego recorre las nueve capas: quita las que tapan a la que sigue, se le acerca y abre un recuadro con sus transistores o sus cables, copiados del plano. Con `n` pasa a la siguiente, con el espacio se detiene ahí y con `1` a `9` se prenden y se apagan, para verlas juntas.
+**`maqueta`**, la imagen con que empieza esta página, es el [chip de 130 nanómetros](chip/README.md) hecho con este mismo circuito, a escala y con sus alturas verdaderas. Sola, da un recorrido guiado: las ocho partes y luego las nueve capas, cada una de lejos y tan de cerca que se ve cada transistor y cada cable. También se va por donde uno quiera: con `1` a `9` se vuela a una capa, con `m` se escoge una parte, y con las flechas, `+` y `-` se camina y se acerca. Un renglón dice siempre qué hay en el centro.
+
+![Barras rosas que cruzan de arriba a abajo, con postes grises que bajan hacia barras azules; a la izquierda se explica que por los postes baja la señal al metal 1](docs/img/maqueta_cerca.png)
+
+**`pasos`** es para quien nunca ha visto trabajar a un procesador. Se le escribe una cuenta, como `25*17`, el núcleo la hace, y en el plano se encienden, en ocho pasos, las compuertas que trabajan: el contador, la memoria, el decodificador, los registros, la sumadora o el multiplicador. Las ocho cosas pasan en un solo tic del reloj.
+
+![El plano del núcleo con sus secciones por nombre; la sumadora, encendida en rojo, y los cables que le llegan de los registros. A la derecha, los ocho pasos y la cuenta en binario](docs/img/pasos.png)
 
 ![Una tira de papel perforado pasa por un peine de metal; el diente que suena está levantado. Abajo, 128 neuronas de colores y 48 barras, con la escogida en naranja](docs/img/tonadas.png)
 
@@ -201,13 +207,13 @@ El mismo circuito de la placa, hecho para un chip de 130 nanómetros con herrami
 | Qué | Cuánto |
 |---|---|
 | Lleva | El núcleo con su punto flotante, 32 KiB para el programa y 128 para los datos, la GPU, el video, el sonido, los pines y la carga de programas. El conector de red y `producto`, el circuito que usan `modelo` y `tonadas`, se quedan en la placa |
-| Mide | 4.09 × 3.66 mm, con 90,675 compuertas, 23 memorias, 152 patas y 5.70 metros de cable |
+| Mide | 4.09 × 3.66 mm, con 95,736 compuertas, 23 memorias, 152 patas y 5.81 metros de cable. Son unos 10.6 millones de transistores, y nueve de cada diez están en las memorias |
 | Reloj | 27.6 MHz para el núcleo y 74.25 para el video, en el peor caso de fabricación, voltaje y temperatura |
-| Consumo | 89 mW al calcular y 261 al dibujar con la GPU |
+| Consumo | 90 mW al calcular y 261 al dibujar con la GPU |
 | Afuera necesita | Dos SDRAM para las imágenes, una flash con el programa, dos osciladores y un transmisor de DVI |
 | Comprobado | El dibujo cumple las reglas de la fábrica (DRC), es el mismo circuito que la red de compuertas (LVS), y esas compuertas corren doce programas en los mismos ciclos que el RTL |
 
-Cómo se hizo, qué cambia contra la placa, cómo verlo por capas y qué falta para fabricarlo está en **[`chip/`](chip/README.md)**, que es también una guía para estudiarlo.
+El dibujo completo, `misiri_chip.gds.gz`, está en la [página de versiones](https://github.com/noescine/misiri-core/releases). Cómo se hizo, qué cambia contra la placa, cómo verlo por capas y qué falta para fabricarlo está en **[`chip/`](chip/README.md)**, que es también una guía para estudiarlo.
 
 ---
 

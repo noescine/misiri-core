@@ -19,6 +19,7 @@ El [manual del programador](../docs/MANUAL_DEL_PROGRAMADOR.pdf) es la guía comp
 
 | Quieres | Lee | Y abre |
 |---|---|---|
+| Ver cómo trabaja un procesador, sin saber nada antes | Nada: se explica solo | `pasos` |
 | Tu primer programa | Secciones 1 a 3 | El ejemplo de la portada |
 | Un juego en 2D | 4 a 7: la máquina, cómo está hecho un programa y un juego paso a paso | `atrapa`, `mundo` |
 | Un juego en 3D | 8 | `plaza`, `laberinto` |
