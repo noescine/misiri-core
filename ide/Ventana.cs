@@ -128,7 +128,7 @@ class Ventana : Form
             new[] { "Pe&riféricos", "grabador", "pines", "red", "sonido", "temperatura" },
             new[] { "&Redes de neuronas", "modelo", "tonadas" },
             new[] { "&Cálculo", "flops", "matrices", "pi", "sha256" },
-            new[] { "&Núcleo, paso a paso", "avisos", "ciclos", "depurar", "ensamblador", "raros" },
+            new[] { "&Núcleo, paso a paso", "pasos", "avisos", "ciclos", "depurar", "ensamblador", "raros" },
             new[] { "&GPU, paso a paso", "cola", "costos", "cuadro", "estirar", "rombo" },
             new[] { "&Pruebas del núcleo", "enteros", "flash", "flotantes", "funciones", "interrupciones", "mandelbrot", "memoria", "tiempos", "trampas" } };
         var submenus = grupos.Select(g => new ToolStripMenuItem(g[0])).ToArray();
