@@ -11,7 +11,7 @@
 `define OP_SUB    4'h3      // SUB Rd, Rs    Rd = Rd - Rs, y 1 menos si C = 0
 `define OP_ADI    4'h4      // ADI Rd, n     Rd = Rd + n
 `define OP_ESP    4'h5      // Las especiales: instr[3:0] dice cuál
-                            // 4'h6 y 4'h7 están libres: no hacen nada
+                            // 4'h6 y 4'h7 están libres: son para tu proyecto final
 `define OP_IN     4'h8      // IN  Rd, p     Rd = lo que hay en la entrada p
 `define OP_OUT    4'h9      // OUT p, Rs     saca Rs por la salida p
 `define OP_JMP    4'hA      // JMP a         sigue en a

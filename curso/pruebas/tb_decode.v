@@ -1,6 +1,6 @@
 `timescale 1ns / 1ps
 `include "instrucciones.v"
-// Prueba 7: las 4,096 instrucciones posibles, con C y Z en 0 y en 1: 16,384 casos
+// Prueba 7: todas las instrucciones posibles, con C y Z en 0 y en 1: 14,336 casos. De los códigos 6 y 7, libres, no dice nada
 module tb_decode;
     reg  [11:0] instr;
     reg         c, z;
@@ -22,7 +22,7 @@ module tb_decode;
     endtask
 
     initial begin
-        for (k = 0; k < 16384; k = k + 1) begin
+        for (k = 0; k < 16384; k = k + 1) if (k[11:9] != 3'b011) begin
             {c, z, instr} = k[13:0]; #1;
             op = 3'bxxx; src = 1'bx; {rw, cw, in, out, j, ca, re} = 0; nombre = "----";
             case (instr[11:8])

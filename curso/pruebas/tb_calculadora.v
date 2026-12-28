@@ -30,8 +30,10 @@ module tb_calculadora;
         end
     endtask
 
-    integer quieto = 0;
+    integer quieto = 0, apagado = 0, mas = 0;     // mas: los ciclos que el display estuvo apagado en la cuenta más larga
     always @(posedge clk) begin
+        apagado = |digitos ? 0 : apagado + 1;
+        if (apagado > mas) mas = apagado;
         quieto = digitos[0] === 1'b1 ? 0 : quieto + 1;
         if (quieto > 400000) begin $display("FALTA: el primer dígito no se enciende"); $finish(0); end
     end
@@ -82,7 +84,7 @@ module tb_calculadora;
     initial begin
         repeat (4) @(posedge clk); rst_n = 1; vueltas(18);
         if ($value$plusargs("teclas=%s", teclas)) begin
-            escribe(teclas); $display("%0s", teclas); dibuja;
+            escribe(teclas); $display("%0s", teclas); dibuja; $display("Display apagado mientras calcula: %0d ciclos", mas);
         end else begin
             cuenta("",           "0000");
             cuenta("7",          "0007");
@@ -102,7 +104,8 @@ module tb_calculadora;
                 cuenta({"C", cuatro(a), op == 0 ? "+" : op == 1 ? "-" : op == 2 ? "x" : "/", cuatro(b), "="},
                        r < 0 || r > 9999 ? "E   " : cuatro(r));
             end
-            if (errores == 0) $display("APROBADO: %0d cuentas", cuentas); else $display("FALTA: %0d de %0d cuentas mal", errores, cuentas);
+            if (errores == 0) $display("APROBADO: %0d cuentas; la más larga, en %0d ciclos", cuentas, mas);
+            else $display("FALTA: %0d de %0d cuentas mal", errores, cuentas);
         end
         $finish(0);
     end
