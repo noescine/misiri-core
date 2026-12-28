@@ -60,6 +60,10 @@ El núcleo, la GPU y los aparatos son **el mismo Verilog**, [`rtl/misiri_complet
 
 Las instrucciones tardan los mismos ciclos que en la placa. Lo que cambia es cuánto dura cada ciclo.
 
+Hay tres archivos más que este chip no usa: [`enlace.v`](enlace.v), [`puente_nucleo.v`](puente_nucleo.v) y [`puente_aparatos.v`](puente_aparatos.v). Sirven para partirlo en dos, el núcleo en uno y los aparatos en otro, con 22 líneas entre ellos.
+
+El plano es el del circuito de la 2.0.0. El punto de paro y la interrupción 5 llegaron en la 2.1.0 y todavía no están dibujados.
+
 ### 4. Sigue el camino, del Verilog al dibujo
 
 Cada paso toma lo que dejó el anterior. [`chip.yml`](../.github/workflows/chip.yml) los corre todos, en orden, y es buen resumen.
@@ -90,7 +94,7 @@ Son las que más costaron. Cada una se contesta leyendo el archivo que va al fin
 
 | Qué | Cómo | Tarda |
 |---|---|---|
-| Probar el controlador de la SDRAM | `bash scripts/verilator.sh tb_sdram`, en Linux y con Verilator 5 | Un minuto |
+| Probar el controlador de la SDRAM y el puente entre dos chips | `bash scripts/verilator.sh tb_sdram tb_puente`, en Linux y con Verilator 5 | Unos minutos |
 | Sacar las compuertas | `PDK_ROOT=... yosys -c chip/sintesis.tcl`, con el proceso de IHP instalado. Deja `chip/red.v` y dice cuánto ocupa | Minutos |
 | Correr los programas en esas compuertas | `PDK_ROOT=... bash chip/simular.sh chip/red.v` | Una hora |
 | Dibujarlo completo | En tu copia del repo en GitHub, *Actions › chip › Run workflow*. Instala todo solo, con las versiones exactas que se usaron | De siete a diez horas |

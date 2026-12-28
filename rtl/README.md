@@ -69,6 +69,7 @@ Puertos de `misiri_soc`:
 | `x_req` | salida | 1 | Hay un acceso al bus externo. Se sostiene, con su dirección y su dato, hasta que `x_ready` vale 1; si baja antes, el acceso se canceló |
 | `x_rdata` | entrada | 32 | Dato que llega de afuera, junto con `x_ready` |
 | `x_ready` | entrada | 1 | El aparato ya contestó. Si siempre contesta en el mismo ciclo, va fijo en 1 |
+| `x_firme` | entrada | 1 | Una interrupción ya no puede cortar el acceso en curso. Lo usa el puente entre dos chips; si no, va fijo en 0 |
 | `flash_sck` `flash_cs_n` `flash_mosi` | salida | 1 | Reloj, selección y dato hacia la flash |
 | `flash_miso` | entrada | 1 | Dato que viene de la flash |
 
@@ -80,7 +81,8 @@ Parámetros: `IMEM_FILE` es el programa, en hexadecimal; `IMEM_WORDS` y `DMEM_WO
 |---|---|
 | `0x00000000` a `0x00007FFF` | `imem`: el programa y sus constantes, de solo lectura |
 | `0x10000000` a `0x1001FFFF` | `dmem`: los datos |
-| `0x20000000` a `0x2FFFFFFF` | El bus externo; en la placa, de `0x28000000` en adelante, la imagen de HDMI1 en la DDR3, y de `0x20000040` a `0x2000009C`, los pines, el PWM, el sonido, el I2C, la red y los productos de `modelo` |
+| `0x20000000` a `0x20001FFF` | El bus externo, los aparatos: la consola, la pantalla, la GPU y, en la placa, de `0x20000040` a `0x2000009C`, los pines, el PWM, el sonido, el I2C, la red y los productos de `modelo` |
+| `0x28000000` a `0x2FFFFFFF` | El bus externo, la imagen: solo se escribe. En la placa está en la DDR3 |
 | `0x30000000` a `0x30FFFFFF` | La flash, de solo lectura: programas y datos |
 | `0x40000000` a `0x4000000F` | El temporizador, y el SPI para borrar y grabar la flash |
 | Cualquier otra | Una trampa: ahí no hay nada |
@@ -149,7 +151,7 @@ Cada prueba compara el RTL con un modelo de referencia escrito aparte, salvo `tb
 | `tb_perifericos` | Los pines, el PWM contra una cuenta hecha aparte, el sonido a su paso y en orden, por los pines y hacia HDMI1, y el I2C contra un modelo de una EEPROM y de un sensor que revisa sus tiempos, estira el reloj y a veces no contesta | 400 cambios al azar de los temporizadores y 322 muestras |
 | `tb_producto` | La unidad que multiplica pesos por un vector contra la misma cuenta hecha con enteros: vectores de todos los largos, valores al azar y los de las orillas, con y sin huecos entre palabras |
 | `tb_red` | La red contra un chip que le regresa lo que manda, con el reloj a la par del dato y 2 ns atrás: los bytes, el largo y el CRC contra uno calculado aparte; que ningún dato cambie cerca de los flancos del reloj; que una trama dañada no llegue, y que una que llega sin recoger la anterior se pierda sin tocarla | Tramas de 60 a 1514 bytes |
-| `tb_oficiales` | [`riscv-tests`](https://github.com/riscv-software-src/riscv-tests), de la organización de RISC-V | 73 pruebas: todas las que aplican |
+| `tb_oficiales` | [`riscv-tests`](https://github.com/riscv-software-src/riscv-tests), de la organización de RISC-V | 74 pruebas: todas las que aplican |
 
 **Compruébalo en tu placa.** Estos ejemplos vienen en `MISIRI.exe` y sirven para saber si una placa, otro `.bit` o un cambio en el circuito está bien:
 
@@ -164,7 +166,7 @@ Cada prueba compara el RTL con un modelo de referencia escrito aparte, salvo `tb
 | `sonido`, `arbolito` | El sonido por HDMI1, con un monitor que tenga bocinas o salida de audífonos | Una caja de música; 45 piezas, con cada LED del árbol a tiempo |
 | `red` | El conector de red, con el cable en un módem | Una dirección y `contesta ping`; y el `ping` desde una computadora de esa red |
 | `faro` | La red, el sonido, la GPU, un PWM, los LEDs y el display en el mismo programa | Un barco por cada `ping` y, al terminar con `q`, `0 tarde`: ningún cuadro se atrasó |
-| `depurar` | GDB, por la UART: paso a paso, puntos de paro y vigilar una variable, sin nada en el circuito | Que `watch todo.suma` se detenga en `llenar`, con la suma en 70 |
+| `depurar` | GDB, por la UART: paso a paso, puntos de paro (uno, en el circuito) y vigilar una variable | Que `watch todo.suma` se detenga en `llenar`, con la suma en 70 |
 | Los ocho juegos | Todo a la vez, durante el tiempo que se quiera | Que sigan jugando solos, sin trabarse, ensuciar la imagen ni cortar el sonido |
 
 `enteros`, `flotantes`, `funciones`, `memoria` e `interrupciones` se revisan en el simulador, que dice si terminaron bien.
