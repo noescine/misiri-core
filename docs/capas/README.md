@@ -13,7 +13,9 @@ Aquí está el plano del chip de MISIRI, una capa por archivo. Son `.svg`: guard
 1. Descarga `misiri_capas.zip` de la [página de versiones](https://github.com/noescine/misiri-core/releases), o el repositorio con *Code › Download ZIP*, y descomprímelo.
 2. Abre `visor.html` con doble clic (en el repositorio está en `docs/capas/`). Corre en el navegador, sin internet y sin instalar nada.
 
-La rueda del ratón acerca, arrastrar mueve, `1` a `9` dejan una sola capa y `0` las regresa todas.
+Para verlas en 3D, con los transistores y diciendo qué es cada cosa, está `MISIRI_explorador.exe`, en la misma página de versiones; [`chip/`](../../chip/README.md#1-míralo) dice cómo se usa.
+
+En el visor, la rueda del ratón acerca, arrastrar mueve, `1` a `9` dejan una sola capa y `0` las regresa todas.
 
 ## Una por una
 
