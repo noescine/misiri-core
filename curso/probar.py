@@ -42,11 +42,12 @@ def correr(piezas, numero, *mas):
     fuentes = [AQUI / "pruebas" / f"{prueba}.v", *(piezas / f"{a}.v" for a in archivos)]
     if "calculadora" in archivos:     # Su programa se traduce y se vuelve un circuito más
         programa = armado / "programa.v"
-        r = subprocess.run([sys.executable, AQUI / "ensamblador.py", piezas / "calculadora.asm", programa, "ESPERA=15"],
-                           capture_output=True, text=True, encoding="utf-8")
-        if r.returncode:
-            return r.stdout + r.stderr
-        antes = r.stdout
+        try:
+            palabras = ensamblador.ensamblar((piezas / "calculadora.asm").read_text(encoding="utf-8"), ["ESPERA=15"])
+        except (ensamblador.Error, OSError) as e:
+            return f"calculadora.asm: {e}"
+        programa.write_text(ensamblador.en_verilog(palabras, "calculadora.asm"), encoding="utf-8", newline="\n")
+        antes = f"calculadora.asm: {len(palabras)} de 256 instrucciones\n"
         fuentes.append(programa)
     for f in fuentes:
         if not f.exists():
