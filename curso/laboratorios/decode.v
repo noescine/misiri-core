@@ -6,18 +6,19 @@
 // Prueba: python3 probar.py 7
 // -----------------------------------------------------------------------------
 module decode (
-    input  wire [11:0] instr,
-    input  wire        c,              // El acarreo que se guardó
-    input  wire        z,              // El último resultado fue 0
-    output reg  [2:0]  alu_op,
-    output reg         alu_src,        // Segundo operando de la ALU: 0 = Rs, 1 = el número que trae la instrucción
-    output reg         reg_write,      // Guarda el resultado en Rd
-    output reg         c_write,        // Guarda el acarreo
-    output reg         in_en,          // Lee una entrada
-    output reg         out_en,         // Escribe una salida
-    output reg         jump,
-    output reg         call,
-    output reg         ret
+    input  wire [3:0] op,              // Qué hacer: la primera cifra de la instrucción
+    input  wire [3:0] n,               // La última: en las especiales, cuál
+    input  wire       c,               // El acarreo que se guardó
+    input  wire       z,               // El último resultado fue 0
+    output reg  [2:0] alu_op,
+    output reg        alu_src,         // Segundo operando de la ALU: 0 = Rs, 1 = el número que trae la instrucción
+    output reg        reg_write,       // Guarda el resultado en Rd
+    output reg        c_write,         // Guarda el acarreo
+    output reg        in_en,           // Lee una entrada
+    output reg        out_en,          // Escribe una salida
+    output reg        jump,
+    output reg        call,
+    output reg        ret
 );
     always @(*) begin
         // Lo que pasa si la instrucción no dice otra cosa: nada
@@ -30,7 +31,7 @@ module decode (
         jump      = 1'b0;
         call      = 1'b0;
         ret       = 1'b0;
-        case (instr[11:8])
+        case (op)
             `OP_MOV: reg_write = 1'b1;
             `OP_LDI: begin reg_write = 1'b1; alu_src = 1'b1; end
             // AQUÍ VAN LAS DEMÁS

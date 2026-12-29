@@ -1,12 +1,12 @@
 `timescale 1ns / 1ps
 `include "instrucciones.v"
-// Prueba 7: todas las instrucciones posibles, con C y Z en 0 y en 1: 14,336 casos. De los códigos 6 y 7, libres, no dice nada
+// Prueba 7: todas las instrucciones, con C y Z en 0 y en 1: 896 casos. De los códigos 6 y 7, que están libres, no dice nada
 module tb_decode;
-    reg  [11:0] instr;
-    reg         c, z;
-    wire [2:0]  alu_op;
-    wire        alu_src, reg_write, c_write, in_en, out_en, jump, call, ret;
-    decode u (.instr(instr), .c(c), .z(z), .alu_op(alu_op), .alu_src(alu_src), .reg_write(reg_write), .c_write(c_write),
+    reg  [3:0] codigo, n;
+    reg        c, z;
+    wire [2:0] alu_op;
+    wire       alu_src, reg_write, c_write, in_en, out_en, jump, call, ret;
+    decode u (.op(codigo), .n(n), .c(c), .z(z), .alu_op(alu_op), .alu_src(alu_src), .reg_write(reg_write), .c_write(c_write),
               .in_en(in_en), .out_en(out_en), .jump(jump), .call(call), .ret(ret));
 
     // Lo que debe salir. En los de alu_op y alu_src, una x quiere decir que da igual
@@ -17,21 +17,21 @@ module tb_decode;
     task mira(input [71:0] cual, input sale, input debe);
         if (debe !== 1'bx && sale !== debe) begin
             errores = errores + 1;
-            if (errores <= 10) $display("%0s (%h, C=%b, Z=%b): %0s = %b, y debe ser %b", nombre, instr, c, z, cual, sale, debe);
+            if (errores <= 10) $display("%0s (op=%h, n=%h, C=%b, Z=%b): %0s = %b, y debe ser %b", nombre, codigo, n, c, z, cual, sale, debe);
         end
     endtask
 
     initial begin
-        for (k = 0; k < 16384; k = k + 1) if (k[11:9] != 3'b011) begin
-            {c, z, instr} = k[13:0]; #1;
+        for (k = 0; k < 1024; k = k + 1) if (k[7:5] != 3'b011) begin
+            {c, z, codigo, n} = k[9:0]; #1;
             op = 3'bxxx; src = 1'bx; {rw, cw, in, out, j, ca, re} = 0; nombre = "----";
-            case (instr[11:8])
+            case (codigo)
                 `OP_MOV:  begin nombre = "MOV";  op = `ALU_COPIA; src = 0; rw = 1; end
                 `OP_LDI:  begin nombre = "LDI";  op = `ALU_COPIA; src = 1; rw = 1; end
                 `OP_ADD:  begin nombre = "ADD";  op = `ALU_ADD;   src = 0; rw = 1; cw = 1; end
                 `OP_SUB:  begin nombre = "SUB";  op = `ALU_SUB;   src = 0; rw = 1; cw = 1; end
                 `OP_ADI:  begin nombre = "ADI";  op = `ALU_ADI;   src = 1; rw = 1; cw = 1; end
-                `OP_ESP:  case (instr[3:0])
+                `OP_ESP:  case (n)
                     `ESP_DAA: begin nombre = "DAA"; op = `ALU_DAA; rw = 1; cw = 1; end
                     `ESP_DAS: begin nombre = "DAS"; op = `ALU_DAS; rw = 1; cw = 1'bx; end
                     `ESP_CLC: begin nombre = "CLC"; op = `ALU_CLC; cw = 1; end

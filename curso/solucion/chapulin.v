@@ -23,8 +23,8 @@ module chapulin (
     wire [2:0] alu_op;
     wire       alu_src, reg_write, c_write, in_en, jump, call, ret;
     decode u_decode (
-        .instr(instr), .c(c), .z(z), .alu_op(alu_op), .alu_src(alu_src), .reg_write(reg_write), .c_write(c_write),
-        .in_en(in_en), .out_en(out_en), .jump(jump), .call(call), .ret(ret)
+        .op(instr[11:8]), .n(instr[3:0]), .c(c), .z(z), .alu_op(alu_op), .alu_src(alu_src), .reg_write(reg_write),
+        .c_write(c_write), .in_en(in_en), .out_en(out_en), .jump(jump), .call(call), .ret(ret)
     );
 
     // ---- Qué instrucción sigue

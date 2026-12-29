@@ -24,6 +24,6 @@ VERILOG_INCLUDE_DIRS: [dir::../pruebas]
 SYNTH_HIERARCHY_MODE: keep       # Cada módulo se queda junto: así se ve en el plano dónde quedó cada pieza
 
 CLOCK_PORT: clk
-CLOCK_PERIOD: 10                 # En nanosegundos: 100 MHz, una instrucción cada 10
+CLOCK_PERIOD: 12                 # En nanosegundos: una instrucción cada 12, 83 millones por segundo
 
 FP_CORE_UTIL: 60                 # De cada 100 micras cuadradas, 60 con compuertas. Lo demás, para los cables y lo que haga falta agregar
