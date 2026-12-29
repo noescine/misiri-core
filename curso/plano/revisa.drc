@@ -1,0 +1,45 @@
+# -----------------------------------------------------------------------------
+# revisa.drc: las dos revisiones de un plano, en chiquito (capítulo 16). Se corre en KLayout sobre lo que esté abierto:
+# Tools › DRC › New DRC Script, se pega esto en lugar de lo que traiga, y Mayús + F5. Lo que escribe sale abajo, en la consola.
+# -----------------------------------------------------------------------------
+source($plano, $celda) if $plano     # Para correrlo sin ventana: klayout -b -rd plano=x.gds -rd celda=y -r revisa.drc
+
+activo = input(1, 0)
+poli   = input(5, 0)
+dop_p  = input(14, 0)
+cont   = input(6, 0)
+metal1 = input(8, 0)
+metal2 = input(10, 0)
+
+# 1. ¿Se puede fabricar? Cada regla deja marcados los lugares que no cumplen
+report("Mis reglas")
+canal = poli & activo                # Donde se cruzan hay un transistor
+puts "cruces de polisilicio y activo: #{canal.count}"
+{ "canal de menos de 0.13"               => canal.width(0.13.um),
+  "contacto de menos de 0.16"            => cont.width(0.16.um),
+  "metal 1 de menos de 0.16"             => metal1.width(0.16.um),
+  "metal 1 a menos de 0.18 del vecino"   => metal1.space(0.18.um),
+  "metal 2 de menos de 0.20"             => metal2.width(0.20.um),
+  "metal 2 a menos de 0.21 del vecino"   => metal2.space(0.21.um) }.each do |regla, malos|
+  puts "#{regla}: #{malos.count}"
+  malos.output(regla)
+end
+
+# 2. ¿Es el circuito que querías? Se saca del dibujo; solo de una celda, que el chip completo no se puede leer de corrido
+if canal.count < 100
+  lados  = activo - poli             # Lo que queda a cada lado del canal
+  n, p   = lados - dop_p, lados & dop_p
+  extract_devices(mos3("nMOS"), "SD" => n, "G" => canal - dop_p, "P" => poli)
+  extract_devices(mos3("pMOS"), "SD" => p, "G" => canal & dop_p, "P" => poli)
+  [n, p, poli, metal1].each { |capa| connect(capa, cont) }
+  connect(metal1, labels(8, 25))     # Los nombres de las patas
+  netlist.make_top_level_pins
+  netlist.purge
+  netlist.each_circuit do |c|
+    c.combine_devices                # Los dedos de un transistor ancho son uno
+    c.each_device do |t|
+      s, g, d = %w(S G D).map { |pata| t.net_for_terminal(pata).expanded_name }
+      puts "#{t.device_class.name}  compuerta #{g}, entre #{s} y #{d}, ancho #{t.parameter("W").round(2)}"
+    end
+  end
+end
