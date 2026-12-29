@@ -27,6 +27,7 @@ jobs:
           python3 curso/probar.py 1 2 3 4 5 6 7 8 9 $([ $PIEZAS = laboratorios ] || echo --solucion)
           printf 'LDI R0, 3\nADI R0, 2\nOUT 0, R0\nfin: JMP fin\n' > cinco.asm
           python3 curso/probar.py corre cinco.asm | grep "sale 5 por la salida 0"
+          python3 curso/probar.py misiri sw/hex/basico.hex | grep "20 instrucciones en 27 ciclos"
       - name: Del Verilog al plano
         run: |
           pip install -q librelane==3.1.1

@@ -6,6 +6,7 @@
   python3 probar.py 3 --ondas               guarda además todas las señales de la prueba, para verlas con gtkwave
   python3 probar.py calculadora "12+34="    aprieta esas teclas en tu calculadora y dibuja el display
   python3 probar.py corre suma.asm          corre un programa tuyo en el Chapulín ya resuelto y dice qué hizo cada instrucción
+  python3 probar.py misiri ../sw/hex/basico.hex    lo mismo en MISIRI, con el Verilog de rtl/, y cuántos ciclos tardó cada una
 
 Necesita Icarus Verilog (iverilog y vvp), que viene en OSS CAD Suite.
 """
@@ -112,6 +113,18 @@ def corre(programa):
     print(f"{len(pasos)} instrucciones" + (", y sigue" if len(pasos) == 300 else ""))
 
 
+def misiri(programa):
+    """Lo mismo en MISIRI. Cada módulo está en un archivo con su nombre: iverilog los encuentra solo."""
+    if not programa.exists():
+        sys.exit(f"No existe {programa}")
+    rtl, salida = AQUI.parent / "rtl", AQUI / "build" / "misiri.vvp"
+    if subprocess.run(["iverilog", "-g2012", "-grelative-include", "-I", rtl, "-y", rtl, *(f"-y{d}" for d in rtl.glob("*/")),
+                       "-o", salida, AQUI / "pruebas" / "tb_misiri.v"]).returncode:
+        sys.exit("No compila")
+    r = subprocess.run(["vvp", "-n", salida, f"+programa={programa.name}"], cwd=programa.parent, capture_output=True, text=True, encoding="utf-8")
+    print(re.sub(r"^WARNING.*\n", "", r.stdout, flags=re.M), end="")     # Avisa que el programa no llena la memoria
+
+
 def main(que):
     for salida in sys.stdout, sys.stderr:
         salida.reconfigure(encoding="utf-8")
@@ -123,6 +136,9 @@ def main(que):
     que = [q for q in que if q not in ("--solucion", "--ondas")]
     if que[:1] == ["corre"]:
         corre(pathlib.Path(que[1]))
+        return
+    if que[:1] == ["misiri"]:
+        misiri(pathlib.Path(que[1]))
         return
     if que[:1] == ["calculadora"]:
         print(correr(piezas, 9, "+teclas=" + que[1], ondas=ondas))
