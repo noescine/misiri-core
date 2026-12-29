@@ -16,7 +16,10 @@ jobs:
         with: {python-version: "3.12"}
       - run: sudo apt-get update -qq && sudo apt-get install -y -qq iverilog
       - name: Las pruebas, antes de nada
-        run: python3 curso/probar.py --solucion
+        run: |
+          python3 curso/probar.py --solucion
+          printf 'LDI R0, 3\nADI R0, 2\nOUT 0, R0\nfin: JMP fin\n' > cinco.asm
+          python3 curso/probar.py corre cinco.asm | grep "sale 5 por la salida 0"
       - name: Del Verilog al plano
         run: |
           pip install -q librelane==3.1.1

@@ -99,7 +99,8 @@ endmodule
 
 
 if __name__ == "__main__":
-    sys.stdout.reconfigure(encoding="utf-8")
+    for salida in sys.stdout, sys.stderr:
+        salida.reconfigure(encoding="utf-8")
     if len(sys.argv) < 3:
         sys.exit(__doc__)
     entra, sale = map(pathlib.Path, sys.argv[1:3])

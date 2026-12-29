@@ -47,7 +47,8 @@ def cifras(modulos, nombre):
 
 
 def main(que):
-    sys.stdout.reconfigure(encoding="utf-8")
+    for salida in sys.stdout, sys.stderr:
+        salida.reconfigure(encoding="utf-8")
     if not shutil.which("yosys"):
         sys.exit("No encuentro yosys. Abre la consola con start.bat de OSS CAD Suite, o corre antes su environment")
     piezas = "solucion" if "--solucion" in que else "laboratorios"
