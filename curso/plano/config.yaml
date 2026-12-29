@@ -1,6 +1,10 @@
 # -----------------------------------------------------------------------------
 # config.yaml: la calculadora, del Verilog a su plano de fabricación con LibreLane y el proceso SG13G2 de IHP, de 130 nm.
-# Para hacer el plano de la tuya, cambia solucion por laboratorios. Se corre desde la raíz del repositorio:
+# Para hacer el plano de la tuya, cambia solucion por laboratorios, o pídelo en la pestaña Actions de tu copia del repositorio
+# (.github/workflows/curso.yml). calculadora.gds.gz es el que sale de aquí, ya hecho, y capas.lyp le pone nombre y color a sus
+# capas en KLayout. El GDS lleva dentro las celdas de IHP, con su licencia, Apache 2.0: chip/LICENCIA_IHP.txt.
+#
+# Se corre desde la raíz del repositorio:
 #
 #   python3 curso/ensamblador.py curso/solucion/calculadora.asm curso/plano/programa.v
 #   librelane --dockerized --pdk ihp-sg13g2 curso/plano/config.yaml
