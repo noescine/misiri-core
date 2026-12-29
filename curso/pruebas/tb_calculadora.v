@@ -12,8 +12,10 @@ module tb_calculadora;
     reg        aprieta = 0, rebota = 0;
     reg  [1:0] col = 0, ren = 0;
     assign renglones = (aprieta & ~rebota & digitos[col]) ? 4'b0001 << ren : 4'b0000;
+    reg primero = 0;                       // el primer dígito, visto con el reloj: en las compuertas parpadea al pasar del 2 al 3
+    always @(posedge clk) primero <= digitos[0];
     task vueltas(input integer n);         // el tiempo se cuenta en vueltas del display, dure lo que dure cada una
-        repeat (n) @(posedge digitos[0]);
+        repeat (n) @(posedge primero);
     endtask
     task tecla(input [7:0] t);
         begin
