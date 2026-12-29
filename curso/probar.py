@@ -3,6 +3,7 @@
   python3 probar.py                         todos, con lo que hay en laboratorios/
   python3 probar.py 3                       solo el 3, con lo que imprime y lo que Verilator ve raro
   python3 probar.py --solucion [3]          lo mismo, con las piezas ya hechas de solucion/ (el proyecto final no la tiene)
+  python3 probar.py 3 --ondas               guarda además todas las señales de la prueba, para verlas con gtkwave
   python3 probar.py calculadora "12+34="    aprieta esas teclas en tu calculadora y dibuja el display
   python3 probar.py corre suma.asm          corre un programa tuyo en el Chapulín ya resuelto y dice qué hizo cada instrucción
 
@@ -34,7 +35,7 @@ LABORATORIOS = [                      # Número, nombre, prueba y archivos que u
 ]
 
 
-def correr(piezas, numero, *mas):
+def correr(piezas, numero, *mas, ondas=False):
     """Devuelve lo que imprimió la prueba."""
     _, _, prueba, archivos = LABORATORIOS[numero - 1]
     antes = ""
@@ -49,6 +50,10 @@ def correr(piezas, numero, *mas):
         programa.write_text(ensamblador.en_verilog(palabras, "calculadora.asm"), encoding="utf-8", newline="\n")
         antes = f"calculadora.asm: {len(palabras)} de 256 instrucciones\n"
         fuentes.append(programa)
+    if ondas:                         # Un módulo más, que guarda todo lo que se mueve en la prueba
+        guarda = armado / "ondas.v"
+        guarda.write_text(f'module ondas; initial begin $dumpfile("build/{piezas.name}/{numero}.fst"); $dumpvars(0, {prueba}); end endmodule\n')
+        fuentes.append(guarda)
     for f in fuentes:
         if not f.exists():
             return f"No existe {f.relative_to(AQUI)}"
@@ -57,8 +62,8 @@ def correr(piezas, numero, *mas):
                         "-o", salida, *fuentes], capture_output=True, text=True, encoding="utf-8", errors="replace")
     if r.returncode:
         return r.stderr.replace(str(AQUI), "").strip() + "\nNo compila"
-    r = subprocess.run(["vvp", "-n", salida, *mas], capture_output=True, text=True, encoding="utf-8", errors="replace")
-    return antes + (r.stdout + r.stderr).rstrip()
+    r = subprocess.run(["vvp", "-n", salida, *["-fst"][:ondas], *mas], cwd=AQUI, capture_output=True, text=True, encoding="utf-8", errors="replace")
+    return antes + re.sub(r"^FST info.*\n", "", r.stdout + r.stderr, flags=re.M).rstrip()
 
 
 def avisos(piezas, numero):
@@ -114,16 +119,17 @@ def main(que):
         sys.exit("No encuentro iverilog. Abre la consola con start.bat de OSS CAD Suite, o corre antes su environment")
     piezas = AQUI / ("solucion" if "--solucion" in que else "laboratorios")
     (AQUI / "build" / piezas.name).mkdir(parents=True, exist_ok=True)
-    que = [q for q in que if q != "--solucion"]
+    ondas = "--ondas" in que
+    que = [q for q in que if q not in ("--solucion", "--ondas")]
     if que[:1] == ["corre"]:
         corre(pathlib.Path(que[1]))
         return
     if que[:1] == ["calculadora"]:
-        print(correr(piezas, 9, "+teclas=" + que[1]))
+        print(correr(piezas, 9, "+teclas=" + que[1], ondas=ondas))
         return
     lista = [l for l in LABORATORIOS if str(l[0]) in que or not que and (l[0] < 10 or piezas.name != "solucion")]
     with ThreadPoolExecutor() as a_la_vez:
-        salidas = list(a_la_vez.map(lambda l: correr(piezas, l[0]), lista))
+        salidas = list(a_la_vez.map(lambda l: correr(piezas, l[0], ondas=ondas), lista))
     bien = 0
     for (n, nombre, _, _), s in zip(lista, salidas):
         ultima = s.splitlines()[-1] if s else "No imprimió nada"
@@ -132,6 +138,8 @@ def main(que):
             print(f"--- {n}. {nombre}", *avisos(piezas, n), s, sep="\n")
         else:
             print(f"{n:2}. {nombre:30} {ultima}")
+    if ondas:
+        print("Para ver las señales:", *(f"gtkwave build/{piezas.name}/{l[0]}.fst" for l in lista), sep="\n  ")
     if not que:
         print(f"\n{bien} de {len(lista)} aprobados")
     sys.exit(bien != len(lista))
