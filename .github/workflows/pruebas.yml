@@ -1,4 +1,4 @@
-# Las simulaciones de tb/ en cada PR, con Verilator: Vivado no está aquí. Cada vez empieza en otra semilla
+# Las simulaciones de tb/ en cada PR, con Verilator (Vivado no está aquí; cada vez empieza en otra semilla), y las del curso
 name: pruebas
 on: pull_request
 permissions:
@@ -19,3 +19,11 @@ jobs:
           python3 scripts/sw/oficiales.py build/riscv-tests
       - name: Verilator
         run: SEMILLA=${{ github.run_number }}000 bash scripts/verilator.sh
+  curso:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - run: sudo apt-get update -qq && sudo apt-get install -y -qq iverilog
+      - run: python3 curso/probar.py --solucion
+      - run: python3 curso/probar.py misiri sw/hex/basico.hex | grep "20 instrucciones en 27 ciclos"

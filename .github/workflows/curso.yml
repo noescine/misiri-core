@@ -1,0 +1,37 @@
+# El procesador del curso, del Verilog al plano, para quien no tiene Linux: se pide a mano en la pestaña Actions de tu copia del
+# repositorio y a los minutos deja el plano, listo para abrirse en KLayout
+name: curso
+on:
+  workflow_dispatch:
+    inputs:
+      piezas:
+        description: El plano de cuáles piezas
+        type: choice
+        options: [laboratorios, solucion]
+permissions:
+  contents: read
+jobs:
+  plano:
+    runs-on: ubuntu-24.04
+    env:
+      PIEZAS: ${{ inputs.piezas }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: {python-version: "3.12"}
+      - run: sudo apt-get update -qq && sudo apt-get install -y -qq iverilog
+      - name: Las pruebas, antes de nada
+        run: |
+          python3 curso/probar.py 1 2 3 4 5 6 7 8 9 $([ $PIEZAS = laboratorios ] || echo --solucion)
+          printf 'LDI R0, 3\nADI R0, 2\nOUT 0, R0\nfin: JMP fin\n' > cinco.asm
+          python3 curso/probar.py corre cinco.asm | grep "sale 5 por la salida 0"
+          python3 curso/probar.py misiri sw/hex/basico.hex | grep "20 instrucciones en 27 ciclos"
+      - name: Del Verilog al plano
+        run: |
+          pip install -q librelane==3.1.1
+          python3 curso/ensamblador.py curso/$PIEZAS/calculadora.asm curso/plano/programa.v
+          sed -i "s#\.\./solucion/#../$PIEZAS/#" curso/plano/config.yaml
+          librelane --docker-no-tty --dockerized --pdk ihp-sg13g2 --run-tag plano curso/plano/config.yaml
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: {name: plano, path: curso/plano/runs/plano}
