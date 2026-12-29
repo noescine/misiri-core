@@ -106,6 +106,7 @@ En términos técnicos, MISIRI es un RISC-V de 32 bits en Verilog, RV32IM con Zi
 
 | Vienes por | Empieza en | Ahí está |
 |---|---|---|
+| **Aprender desde cero**: cómo se diseña un chip | **[El curso](curso/CURSO.pdf)** | Del transistor a un procesador de 4 bits hecho por ti, con su calculadora y su plano. Diecinueve capítulos y diez laboratorios que se revisan solos, con herramientas gratuitas; una placa ayuda, pero no hace falta |
 | **El software**: hacer un juego o un programa, o nada más probarlo | **[`sw/`](sw/README.md)** | Cómo escribir, simular y mandar un programa con `MISIRI.exe`, los ejemplos y qué leer del manual. No pide saber de circuitos, y sin placa también se puede |
 | **El RTL**: entender el circuito, cambiarlo o usarlo en otro diseño | **[`rtl/`](rtl/README.md)** | En qué orden leer el Verilog, el camino de los datos, los puertos, las instrucciones, las pruebas y cómo se sintetiza |
 | **La fabricación del chip**: ver cómo un Verilog se vuelve silicio | **[`chip/`](chip/README.md)** | El diseño para una fábrica, sus cifras, y una guía para estudiarlo paso a paso |

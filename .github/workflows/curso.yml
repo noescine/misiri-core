@@ -8,15 +8,13 @@ on:
         description: El plano de cuáles piezas
         type: choice
         options: [laboratorios, solucion]
-  push:
-    branches: [feature/curso]
 permissions:
   contents: read
 jobs:
   plano:
     runs-on: ubuntu-24.04
     env:
-      PIEZAS: ${{ inputs.piezas || 'solucion' }}
+      PIEZAS: ${{ inputs.piezas }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
