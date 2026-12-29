@@ -39,7 +39,7 @@ if canal.count < 100
     c.combine_devices                # Los dedos de un transistor ancho son uno
     c.each_device do |t|
       s, g, d = %w(S G D).map { |pata| t.net_for_terminal(pata).expanded_name }
-      puts "#{t.device_class.name}  compuerta #{g}, entre #{s} y #{d}, ancho #{t.parameter("W").round(2)}"
+      puts "#{t.device_class.name}  puerta #{g}, entre #{s} y #{d}, ancho #{t.parameter("W").round(2)}"
     end
   end
 end
