@@ -62,6 +62,7 @@ What is missing is to fabricate it: at the [2026 prices](https://europractice-ic
 
 | You come for | Start at | What is there |
 |---|---|---|
+| **Learning from scratch**: how a chip is designed | **[The course](curso/CURSO.pdf)** | From one transistor to a 4-bit processor of your own, with its calculator and its layout. Nineteen chapters and ten labs that check themselves, with free tools; no board needed |
 | **The software**: make a game or a program, or just try it | **[`sw/`](sw/README.md)** | How to write, simulate and send a program with `MISIRI.exe`, the examples, and what to read in the manual. No board needed |
 | **The RTL**: understand the circuit, change it or use it in your own design | **[`rtl/`](rtl/README.md)** | The order to read the Verilog in, the data path, the ports, the instructions, the tests and how to synthesize it |
 | **The chip**: see how Verilog becomes silicon | **[`chip/`](chip/README.md)** | The design for a foundry, its figures, and a step-by-step guide to study it |
